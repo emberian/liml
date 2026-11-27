@@ -1,0 +1,97 @@
+"""Link the shipped CakeML worker, or regenerate its machine code with CAKE_DIR."""
+
+import argparse
+import gzip
+import hashlib
+import os
+from pathlib import Path
+import platform
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+CAKE = Path(__file__).resolve().parent
+GENERATED = CAKE / "generated"
+TARGETS = {"arm64": "arm8", "aarch64": "arm8", "x86_64": "x64", "amd64": "x64"}
+
+
+def compile_archives(check):
+    toolchain = os.environ.get("CAKE_DIR")
+    if not toolchain:
+        raise SystemExit("Set CAKE_DIR to the bootstrapped CakeML v3400 directory")
+    ffi = Path(toolchain) / "basis_ffi.c"
+    if ffi.read_bytes() != (GENERATED / "basis_ffi.c").read_bytes():
+        raise SystemExit("CAKE_DIR has a different FFI implementation")
+    with tempfile.TemporaryDirectory(dir=GENERATED) as temp:
+        temp = Path(temp)
+        for target in ("arm8", "x64"):
+            assembly = temp / f"worker-{target}.S"
+            subprocess.run([CAKE / "compile-native.sh", "--assembly", target,
+                            CAKE / "kernel.sexp", CAKE / "harness.cml", assembly],
+                           check=True)
+            archive = GENERATED / (assembly.name + ".gz")
+            if check:
+                if gzip.decompress(archive.read_bytes()) != assembly.read_bytes():
+                    raise SystemExit(f"{archive.name} differs from compiler output")
+            else:
+                with (temp / archive.name).open("wb") as packed:
+                    with gzip.GzipFile(filename="", mode="wb", fileobj=packed, mtime=0) as out:
+                        out.write(assembly.read_bytes())
+        if not check:
+            for packed in temp.glob("*.gz"):
+                os.replace(packed, GENERATED / packed.name)
+
+
+def native_worker():
+    target = TARGETS.get(platform.machine().lower())
+    if target is None or sys.platform not in ("darwin", "linux"):
+        raise SystemExit("Bundled worker targets Linux and macOS on arm64 or x86_64")
+    cc = shlex.split(os.environ.get("CC", "cc"))
+    archive = GENERATED / f"worker-{target}.S.gz"
+    ffi = GENERATED / "basis_ffi.c"
+    # Select the cache by input bytes, including the compiler command and linker
+    # arguments, so switching checkouts or compilers cannot reuse a stale worker.
+    # The upstream FFI needs the timeval declaration explicitly on musl.
+    c_flags = ["-O2", "-include", "sys/time.h"]
+    link_flags = ["-lm"]
+    if sys.platform == "linux":
+        link_flags += ["-Wl,-z,noexecstack"]
+    inputs = (sys.platform.encode(), target.encode(), os.fsencode(repr((cc, c_flags, link_flags))),
+              archive.read_bytes(), ffi.read_bytes())
+    tag = hashlib.sha256(b"\0".join(inputs)).hexdigest()[:20]
+    cache = CAKE.parent / "build" / "native"
+    binary = cache / f"vat-worker-{tag}"
+    if not binary.is_file():
+        cache.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache) as temp:
+            temp = Path(temp)
+            assembly = temp / "worker.S"
+            with gzip.open(archive, "rb") as src, assembly.open("wb") as out:
+                shutil.copyfileobj(src, out)
+            obj = temp / "basis_ffi.o"
+            subprocess.run([*cc, *c_flags, "-c", ffi, "-o", obj], check=True)
+            subprocess.run([*cc, assembly, obj, *link_flags, "-o", temp / "worker"], check=True)
+            os.replace(temp / "worker", binary)
+    return binary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--build", action="store_true", help="build locally and print the executable path")
+    group.add_argument("--regenerate", action="store_true", help="regenerate both architecture archives")
+    group.add_argument("--check", action="store_true", help="compare both archives with compiler output")
+    args = parser.parse_args()
+    if args.check or args.regenerate:
+        compile_archives(args.check)
+    elif args.build:
+        print(native_worker())
+    else:
+        binary = native_worker()
+        os.execv(binary, [str(binary)])
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,24 @@
+(* The wire consists of whitespace-separated natural numbers. The verified
+   function decides which commands, opcodes, and packet shapes are valid. *)
+fun digits s i n =
+  if i = String.size s then Some n
+  else
+    let val d = Char.ord (String.sub s i) - Char.ord #"0" in
+      if 0 <= d andalso d <= 9 then digits s (i + 1) (10 * n + d)
+      else None
+    end;
+
+fun readTokens words acc =
+  case words of
+    [] => Some (List.rev acc)
+  | token::rest =>
+      (case digits token 0 0 of
+         None => None
+       | Some n => readTokens rest (n::acc));
+
+val input = TextIO.inputAll (TextIO.openStdIn ());
+val result =
+  case readTokens (String.tokens Char.isSpace input) [] of
+    None => [2]
+  | Some xs => vat_wire xs;
+val _ = print (String.concatWith " " (List.map Int.toString result) ^ "\n");

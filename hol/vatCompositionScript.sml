@@ -88,6 +88,34 @@ Proof
   Cases >> rw[issue_def, walk_normal_form] >> Cases_on `s` >> simp[]
 QED
 
+Theorem pull_old_onto:
+  !e p. ?q. pull e (Old q) = Old p
+Proof
+  Cases >> Cases >> simp[pull_def, opposite_def] >> metis_tac[flip_side_def]
+QED
+
+Theorem pull_run_old_onto:
+  !es p. ?q. pull_run es (Old q) = Old p
+Proof
+  Induct >> simp[pull_run_def] >> metis_tac[pull_old_onto]
+QED
+
+(* The host admits a pending image by asking for its candidate lifts.
+   Every old port has an old lift through every healthy history. *)
+Theorem pending_nonempty_iff_healthy:
+  candidates run image <> [] <=> healthy run
+Proof
+  Cases_on `image` >> rename1 `Saved code p` >>
+  Cases_on `healthy run`
+  >- (`?q. pull_run run (Old q) = Old p` by metis_tac[pull_run_old_onto] >>
+      `MEM (Old q) (candidates run (Saved code p))` by
+        (rewrite_tac[candidates_def, MEM_FILTER] >>
+         simp[issue_def, walk_normal_form, anchor_def] >>
+         Cases_on `q` >> simp[]) >>
+      metis_tac[listTheory.MEM]) >>
+  simp[candidates_def, issue_def]
+QED
+
 (* This instantiates the abstract bijection on the complete target list that
    the translated vat exposes, including any new arrival created by Grow. *)
 Theorem candidate_carry_composition:

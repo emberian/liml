@@ -1,0 +1,74 @@
+# Live Image ML
+
+A vat can capture a pending computation, send a working copy to another member of a trusted cluster, and resume it with evidence of the route it took. A vat reference survives a handoff. Forking allocates a new reference and gives the child its own copy of the suspended turn.
+
+The first image contains an address program, a captured slot, an ordered history, and a pending or settled continuation. It is an executable snapshot of this small machine. Programs and environments travel as data. The HOL4 development defines the instructions, carry validation, and resumption. The worker runs a CakeML translation of those definitions. Python hosts the worker and routes turns between members.
+
+## Run the machine
+
+From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make.
+
+```sh
+make demo
+make test
+```
+
+The demo links the shipped CakeML assembly locally and uses the cluster's normal JSON-line entry point. It starts workers in separate processes. To place one on another trusted machine, pass a member configuration to `python3 examples/living_image.py members.json`. Each member needs its own runtime and ML worker. See [cluster setup and protocol](cluster/README.md).
+
+## What survives a chronoport?
+
+At departure the board has left and right ports. A chronoport adds an arrival that restricts to the left port of the immediately preceding board. A saved left slot can now have two lifts. The growth law permits one such event per history. The receipt records the port at each step. Its receiver checks each edge against the receiver's own history before running the continuation.
+
+Which questions about the grown board can the old board still answer? HOL4 proves that a predicate `Q` on grown addresses descends exactly when `Q(arrival) = Q(old-left)`. The old board then uses the explicit decoder `p ↦ Q(old p)`. “Descends from the left” survives. “Is the new arrival” distinguishes two addresses with the same ancestor. A program running on a carried image can use that distinction.
+
+Both columns below start from the **same saved program and left slot**. Both have the **same entire function restricting final addresses back to departure**.
+
+| | Straight branch | Crossed branch |
+|---|---|---|
+| Events in time order | idle, idle, grow | swap, swap, grow |
+| Candidates before growth | old left | old left |
+| Candidates after growth | old left, arrival | old left, arrival |
+| Selected destination | arrival | arrival |
+| Validated trail in time order | old left, old left, arrival | old right, old left, arrival |
+| Program result | **old left** | **old right** |
+
+The program is `["tip", "first", "home", "if-arrival"]`. It tests the destination. For an arrival it returns the first post-departure position in the validated trail. For a retained port it returns home. It never inspects a straight/crossed flag. The HOL theorem `no_composite_only_resume` shows why an endpoint-only serializer loses information. Even an observer that knows the saved image, target, all candidates and the entire composite restriction cannot reproduce every successful result. A forged intermediate port on the correct route is refused.
+
+## Author a continuation
+
+The instruction stream starts with an empty stack and must finish with one address. `home`, `first` and `tip` push the captured, first post-departure and destination addresses respectively. A zero-step run uses home for all three. The theorem `program_observations_exact` characterizes the language. Two carries return identical results for every valid program exactly when these three addresses agree. If any one differs, its single push instruction distinguishes the carries. `flip` exchanges the two old positions and fixes arrival. Postfix `if-arrival` pops an else value, a then value, and a test, and pushes the chosen value. The runtime also accepts `echo` and `other` for the original continuations. At installation and before evaluation the kernel validates submitted code. Each vat process keeps the image and launches the native CakeML kernel for semantic operations. The image format supports this five-instruction language. Importing an arbitrary Standard ML heap or native closure requires a different representation and a new adequacy proof.
+
+For an interactive session run `python3 cluster/host.py`, send one JSON object per line, and retain the reference returned by `spawn`. The worker's `snapshot` is a JSON string that can be saved and installed in a fresh process. The encoded histories and trails in receipts run newest-first; the user-facing event list and the table above run oldest-first.
+
+## Mechanized layers
+
+| Layer | Checked contract |
+|---|---|
+| [Carry algebra](hol/carryAlgebraScript.sml) | For partial restrictions, carrying directly and carrying in two stages give a bijection of successful lifts, including under a run index. |
+| [Two ports and growth](hol/portViewScript.sml) | Renaming an ordinary board and filling a selected port commute. Once growth marks left, no injective relabeling of the grown board can implement the old swap over that fixed restriction. |
+| [Images and paths](hol/liveVatScript.sml) and [composition](hol/vatCompositionScript.sml) | The receiver accepts exactly the valid trails the issuer can construct. Constructing and checking a trail compose at an arbitrary cut in the event list. A pending image has a candidate exactly when its history satisfies the growth rule. |
+| [Programs](hol/vatProgramScript.sml) and [turns](hol/vatTurnsScript.sml) | Stack validation checks that the program returns an address. In a serial mailbox, an accepted settlement is absorbing. Every settled result has a matching accepted receipt. |
+| [Wire function](cake/vatWireScript.sml) and [CakeML translation](cake/vatTranslationScript.sml) | A translator certificate covers the worker function on every list of naturals. Separate theorems identify its closure in the translated environment and recover the translated declarations from the compiler input. The differential test compares native I/O against HOL evaluation. |
+| [Candle](candle/) | An independent HOL Light development restates carry and path laws. Candle has its own theorem-export boundary. |
+| [Cluster host](cluster/host.py) | One trusted coordinator serializes requests to each vat. Independent vats can run concurrently. Move installs the image before switching the route. Fork makes a new branch. Process tests exercise these protocol decisions. |
+
+The earlier Cubical Agda constructions motivated this model. HOL4 represents run paths, intermediate positions and the action of a renaming explicitly as data and functions. The set-level carry theorem here concerns valid lifts of partial functions. General univalence and homotopy fibers of arbitrary types are stronger than that theorem.
+
+## Recheck the proof and compiler boundaries
+
+`make test` exercises the normal executable without a prover installation. For HOL proofs use a built HOL4 checkout. For translation also build the CakeML translator and its `misc/cakeml-heap`, HOL4’s `examples/formal-languages/context-free/simpleSexpParseTheory.uo`, and CakeML’s `compiler/parsing/fromSexpTheory.uo`. If the parser theories were built in a separate directory, set `CAKE_SEXP_LIB` to it. The pins used for this development are HOL4 `a9846ebe221d7c6617188a6bf66f30d5d8136b84` and CakeML `ed31510b3b0d0523283b68ef7066882526d77df9`.
+
+```sh
+export HOLDIR=/absolute/path/to/HOL
+export CAKEMLDIR=/absolute/path/to/cakeml
+make proof
+make differential
+```
+
+Translation also checks the saved compiler input byte for byte on a warm proof cache. To update the generated files after editing the kernel, run `VAT_REGENERATE_KERNEL=1 make translation` and then `python3 cake/replay.py --regenerate` with `CAKE_DIR` set.
+
+The bootstrap compiler used for the native artifacts is CakeML v3400. To obtain it in a fresh directory, run `cake/compile-native.sh --bootstrap /path/to/new-toolchain`. With its release directory in `CAKE_DIR`, `make check-assembly` recompiles the exported declarations and stdin harness for both bundled targets and compares the assembly. Compiler inputs, the small C FFI, assembler/linker, OS, JSON host, and the cluster coordinator each have their own trust boundary. This release assumes cooperating cluster members. Its runtime evidence is a checked structural carry. Physical issuer identity, network consensus and durable coordinator recovery are outside the model.
+
+## Next machine boundary
+
+A single image currently owns one suspended turn. A long-lived resident will also need heap locations, a mailbox captured at a turn boundary, and the ability for a resumed program to suspend again. The next adequacy test is to move a resident with two outstanding replies during the first resumption and show that the second addresses the same logical slot after migration.

@@ -47,3 +47,33 @@ Proof
     by metis_tac[only_old_right_restricts_to_right] >>
   metis_tac[addr_distinct]
 QED
+
+(* An observer on the old board can query either side. Restricting a grown
+   predicate Q to the two surviving addresses gives its only possible
+   decoder, p |-> Q (Old p). The remaining obligation is the new arrival. *)
+Theorem grow_predicate_decoder:
+  !Q:addr -> bool.
+    (!a p. pull Grow a = Old p ==> (Q a = Q (Old p))) <=>
+    (Q Arrival = Q (Old Lhs))
+Proof
+  gen_tac >> eq_tac
+  >- (strip_tac >> metis_tac[pull_def])
+  >> strip_tac >> Cases >> simp[pull_def] >> metis_tac[]
+QED
+
+Theorem grow_predicate_descends_iff:
+  !Q:addr -> bool.
+    (?P:side -> bool. !a p. pull Grow a = Old p ==> (Q a = P p)) <=>
+    (Q Arrival = Q (Old Lhs))
+Proof
+  gen_tac >> eq_tac
+  >- (strip_tac >> metis_tac[pull_def])
+  >> strip_tac >> qexists_tac `\p. Q (Old p)` >>
+     simp[] >> metis_tac[grow_predicate_decoder]
+QED
+
+Theorem arrival_predicate_does_not_descend:
+  ~(?P:side -> bool. !a p. pull Grow a = Old p ==> ((a = Arrival) = P p))
+Proof
+  mp_tac (Q.SPEC `\a. a = Arrival` grow_predicate_descends_iff) >> simp[]
+QED
