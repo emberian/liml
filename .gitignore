@@ -1,0 +1,8 @@
+/build/
+.hol/
+*.dumpedheap
+*.uo
+*.ui
+*.pyc
+__pycache__/
+.DS_Store
