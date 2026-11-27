@@ -69,3 +69,5 @@ A simultaneous presentation across contexts would need a conversion of a request
 ## Build
 
 Use the HOL4 and CakeML settings in the [repository build instructions](README.md#recheck-the-proof-and-compiler-boundaries). Set `AGDA` to Agda 2.8.0 and `CUBICAL_DIR` to the cubical v0.9 source directory (or register that library locally). `make metatheory` checks all HOL4 theories, checks the CakeML translation against the shipped compiler input, and checks the safe cubical modules. The public ground checker runs with the packaged native worker through `python3 -m calculus.check`.
+
+The four-sort induction is the expensive cold step. On the development host Agda reached about 31 GB RSS while checking `PurePresentation.agda`. Keeping its compiled interface makes subsequent changes to handlers and models substantially cheaper. The combined initiality theorem checked with a 4 GiB heap limit against the cached pure proof.
