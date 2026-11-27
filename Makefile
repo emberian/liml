@@ -2,13 +2,10 @@ PYTHON ?= python3
 HOLMAKE ?= $(if $(HOLDIR),$(HOLDIR)/bin/Holmake,Holmake)
 HOL ?= $(if $(HOLDIR),$(HOLDIR)/bin/hol,hol)
 
-VAT_THEORIES = carryAlgebra liveVat vatComposition portView vatTurns vatProgram traceView \
-               residentExpr residentSource residentRefine historyExtension foliationClock \
-               fiberEvidence regraftGuard foliationSettlement observerRepair observerCalibration \
-               commonWitness clockClass witnessBinding witnessHole witnessInventory transportSource \
-               witnessTransport transportPolicy escrowLedger
+# Every checked theory in a layer participates in its public build.
+theory_targets = $(patsubst %Script.sml,%Theory.uo,$(notdir $(wildcard $(1)/*Script.sml)))
 
-.PHONY: demo resident observe refoliate witness transport spatial escrow test kernel proof translation differential check-assembly
+.PHONY: demo resident observe refoliate witness transport spatial escrow test kernel proof translation differential check-assembly cubical metatheory
 
 demo: kernel
 	$(PYTHON) -B examples/living_image.py
@@ -42,15 +39,20 @@ test: kernel
 	$(PYTHON) -B cluster/test_cluster.py -v
 
 proof:
-	cd hol && "$(HOLMAKE)" --nolmbc -j1 $(addsuffix Theory.uo,$(VAT_THEORIES))
+	cd hol && "$(HOLMAKE)" --nolmbc -j1 $(call theory_targets,hol)
 
 translation: proof
 	@test -n "$(CAKEMLDIR)" || { echo "Set CAKEMLDIR to a built CakeML source tree." >&2; exit 1; }
-	cd cake && "$(HOLMAKE)" --nolmbc --no_prereqs -j1 foliationExecutionTheory.uo foliationAdmissionTheory.uo witnessAdmissionTheory.uo transportExecutionTheory.uo authoredRouteTheory.uo vatTranslationTheory.uo
+	cd cake && "$(HOLMAKE)" --nolmbc --no_prereqs -j1 $(call theory_targets,cake)
 	"$(HOL)" run -q -b "$(CAKEMLDIR)/misc/cakeml-heap" cake/exportKernel.sml
 
 differential: translation kernel
 	$(PYTHON) -B tests/check_kernel.py
+
+cubical:
+	cubical/check.sh
+
+metatheory: translation cubical
 
 check-assembly:
 	$(PYTHON) cake/replay.py --check

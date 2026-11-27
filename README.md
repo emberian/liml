@@ -2,6 +2,10 @@
 
 A resident can ask another world a question, inspect both the answer and the question it answered, and use those grounds to decide what to ask next. It can return an open program that someone else can change and run. Each world owns its journal. The implementation targets a cooperating cluster.
 
+## The language
+
+A saved continuation may depend on every answer that brought it to its current cut. The resident calculus gives that continuation a source telescope, lets another resident reconstruct it, and describes which evidence a change of fiber requires. The [metatheory](METATHEORY.md) starts with the formation rules and derives composition, suspension and reconstruction. The [ground-language reference](calculus/README.md) explains how to check and execute an authored program with the packaged CakeML worker.
+
 ## Try changing the instrument
 
 From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make. The packaged CakeML kernel links locally on supported arm64 and x86-64 hosts.
@@ -67,7 +71,7 @@ For an interactive session run `python3 cluster/host.py`, send one JSON object p
 | [Candle](candle/) | An independent HOL Light development restates carry and path laws. Candle has its own theorem-export boundary. |
 | [Cluster host](cluster/host.py) | One trusted coordinator serializes requests to each vat. Independent vats can run concurrently. Move installs the image before switching the route. Fork makes a new branch. Process tests exercise these protocol decisions. |
 
-The earlier Cubical Agda constructions motivated this model. HOL4 represents run paths, intermediate positions and the action of a renaming explicitly as data and functions. The set-level carry theorem here concerns valid lifts of partial functions. General univalence and homotopy fibers of arbitrary types are stronger than that theorem.
+The [cubical source calculus](cubical/ResidentLanguage.agda) gives a proof-relevant interpretation of open programs alongside this HOL4 model. HOL4 represents run paths, intermediate positions and the action of a renaming explicitly as data and functions. The set-level carry theorem here concerns valid lifts of partial functions. General univalence and homotopy fibers of arbitrary types are stronger than that theorem.
 
 ## Recheck the proof and compiler boundaries
 

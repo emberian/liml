@@ -1,0 +1,40 @@
+{-# OPTIONS --cubical --safe --guardedness #-}
+module Resident where
+
+import ResidentLanguage
+import ProtocolInitiality
+import ResidentReconstruction
+import SourceInitiality
+import SourceEquations
+import GroundEmbedding
+import GrowthResident
+import FiberGrowth
+import ExchangeCube
+
+-- Author a typed source image, assemble its repairs, and interpret its runs.
+module Language = ResidentLanguage.Machine
+module Reconstruction = ResidentReconstruction.Rebuild
+module ViewChange = ProtocolInitiality.ViewChange
+module Interpretations = SourceInitiality.For
+module Equations = SourceEquations.Laws
+
+-- Interpretations at particular signatures.
+module Ground = GroundEmbedding.Ground
+module GrowingFiber = GrowthResident.Growth
+module Descent = FiberGrowth.Growth
+module Exchange = ExchangeCube.MachineCube
+
+import PersistentImage
+import PresentedImage
+import ResidentUniverse
+import LayerMaps
+import PureAlgebra
+import LanguageInitiality
+import TypedHandoff
+import ModalCubes
+import ResidentModel
+
+module Persistent = PersistentImage.Persistent
+module Presentation = PresentedImage.At
+module RawAlgebra = LanguageInitiality.Fixed
+module Universe = ResidentUniverse.Hierarchy
