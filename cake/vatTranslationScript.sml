@@ -1,6 +1,6 @@
 Theory vatTranslation
 Ancestors
-  liveVat vatTurns vatProgram vatWire std_prelude exportEncoding
+  liveVat vatTurns vatProgram residentExpr residentExecution vatWire std_prelude exportEncoding
 Libs
   preamble ml_translatorLib
 
@@ -11,7 +11,7 @@ val _ = use_full_type_names := false;
    destination's once-only gate. Each translation creates a closure theorem. *)
 val _ = map translate [
   ml_translatorTheory.MEMBER_def, optionTheory.OPTION_MAP_DEF, optionTheory.IS_SOME_DEF,
-  listTheory.FILTER, listTheory.MAP, listTheory.APPEND,
+  listTheory.FILTER, listTheory.MAP, listTheory.APPEND, listTheory.LENGTH,
   liveVatTheory.flip_side_def, liveVatTheory.opposite_def, liveVatTheory.pull_def,
   (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] liveVatTheory.healthy_def), liveVatTheory.anchor_def, liveVatTheory.tip_def,
   liveVatTheory.walk_def, liveVatTheory.checks_def, liveVatTheory.issue_def,
@@ -26,7 +26,14 @@ val _ = map translate [
   vatWireTheory.cut_field_def, vatWireTheory.encode_receipt_def,
   vatWireTheory.do_issue_def, vatWireTheory.read_delivery_def,
   vatWireTheory.encode_result_def, vatWireTheory.do_settle_def,
-  vatWireTheory.settle_program_def, vatWireTheory.do_program_def
+  vatWireTheory.settle_program_def, vatWireTheory.do_program_def,
+  residentExprTheory.row_matches_def, residentExprTheory.admit_row_def,
+  residentExprTheory.safe_index_def, residentExprTheory.read_field_def,
+  residentExprTheory.expr_step_def, residentExprTheory.expr_run_def,
+  residentExprTheory.eval_expr_def,
+  vatWireTheory.image_wire_def, vatWireTheory.split_prefix_def,
+  vatWireTheory.read_rows_def, vatWireTheory.do_admit_row_def,
+  vatWireTheory.do_eval_expr_def
 ];
 
 val _ = next_ml_names := ["vat_wire"];

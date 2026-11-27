@@ -1,0 +1,244 @@
+"""Open resident programs over the statements returned by earlier asks.
+
+Indices name ask results in source order. Named parameters substitute expressions.
+All value computations and exact-question checks go through the CakeML worker.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import subprocess
+
+
+FIELDS = ("caller", "branch", "slot", "world", "root", "method", "arg", "answer")
+OPERANDS = {"ask": ("world", "root", "method", "arg"), "put": ("key", "version", "value")}
+OPERATORS = {"add": (2, 2), "eq": (2, 3), "if": (3, 4)}
+INSTRUCTION_KEYS = {
+    "ask": set(OPERANDS["ask"]),
+    "put": {*OPERANDS["put"], "cite"},
+    "emit": {"program", "bind", "cite"},
+}
+
+
+def expression_fields(kind, args):
+    """Mutable container and expression keys in this instruction's own scope."""
+    if kind == "emit":
+        return args["bind"], tuple(args["bind"])
+    return args, OPERANDS[kind]
+
+
+def _natural(value):
+    return type(value) is int and value >= 0
+
+
+def _vector(value, size):
+    return isinstance(value, (list, tuple)) and len(value) == size and all(_natural(x) for x in value)
+
+
+def _one_form(source):
+    if not isinstance(source, dict) or len(source) != 1:
+        raise ValueError("expected a single source operator")
+    return next(iter(source.items()))
+
+
+def _param_name(name):
+    return isinstance(name, str) and bool(name.strip())
+
+
+@dataclass
+class _Operand:
+    source: object
+    tape: list[int]
+    params: set[str]
+    reads: set[int]
+
+
+def _operand(source, scope, bindings):
+    tape, params, reads = [], set(), set()
+
+    def visit(expr, subst):
+        if _natural(expr):
+            tape.extend((0, expr))
+            return expr
+        op, arg = _one_form(expr)
+        if op == "param":
+            if not _param_name(arg):
+                raise ValueError("parameter names must be nonempty strings")
+            if arg in subst:
+                # Simultaneous substitution. Parameters in the inserted source
+                # refer to its own open context, even if their names also occur in subst.
+                return visit(subst[arg], {})
+            params.add(arg)
+            return {op: arg}
+        if op == "field":
+            if not isinstance(arg, list) or len(arg) != 2:
+                raise ValueError("field requires a statement index and a field name")
+            index, name = arg
+            if not _natural(index) or (scope is not None and index >= scope):
+                raise ValueError(f"statement index {index!r} is out of scope")
+            if name not in FIELDS:
+                raise ValueError(f"unknown statement field {name!r}")
+            tape.extend((1, index, FIELDS.index(name)))
+            reads.add(index)
+            return {op: [index, name]}
+        if op not in OPERATORS:
+            raise ValueError(f"unknown expression operator {op!r}")
+        arity, instruction = OPERATORS[op]
+        if not isinstance(arg, list) or len(arg) != arity:
+            raise ValueError(f"{op} requires {arity} operands")
+        children = [visit(child, subst) for child in arg]
+        tape.append(instruction)
+        return {op: children}
+
+    return _Operand(visit(source, bindings), tape, params, reads)
+
+
+@dataclass
+class _Instruction:
+    kind: str
+    args: dict[str, _Operand]
+    citations: list[int]
+    scope: int
+    template: list[_Instruction] | None
+
+    def source(self):
+        args = {name: expr.source for name, expr in self.args.items()}
+        if self.kind == "emit":
+            return {"emit": {"program": [step.source() for step in self.template],
+                             "bind": args, "cite": self.citations.copy()}}
+        if self.kind == "put":
+            args["cite"] = self.citations.copy()
+        return {self.kind: args}
+
+
+def _compile(program, bindings):
+    if not isinstance(program, list):
+        raise ValueError("a resident program is an instruction list")
+    if not isinstance(bindings, dict) or any(not _param_name(k) for k in bindings):
+        raise ValueError("bindings must map parameter names to expressions")
+    for expr in bindings.values():
+        # Check syntax even for unused bindings. A used binding is also checked
+        # against the precise statement scope at *each* of its occurrence sites.
+        _operand(expr, None, {})
+    instructions, scope = [], 0
+    for pc, raw in enumerate(program):
+        op, obj = _one_form(raw)
+        if op not in INSTRUCTION_KEYS or not isinstance(obj, dict):
+            raise ValueError(f"invalid resident instruction {op!r}")
+        expected = INSTRUCTION_KEYS[op]
+        if obj.keys() != expected:
+            raise ValueError(f"{op} requires {', '.join(sorted(expected))}")
+        template = None
+        if op == "emit":
+            if pc != len(program) - 1:
+                raise ValueError("emit must end the resident program")
+            if not isinstance(obj["bind"], dict) or any(not _param_name(k) for k in obj["bind"]):
+                raise ValueError("emit bindings must map parameter names to expressions")
+            # Crossing a quote starts both the row context and the parameter context afresh.
+            template = _compile(obj["program"], {})
+            names = {name for step in template for expr in step.args.values() for name in expr.params}
+            if not set(obj["bind"]).issubset(names):
+                raise ValueError("emit binding must name a parameter of its template")
+        container, keys = expression_fields(op, obj)
+        args = {name: _operand(container[name], scope, bindings) for name in keys}
+        citations = obj.get("cite", [])
+        if not isinstance(citations, list) or any(not _natural(i) or i >= scope for i in citations):
+            raise ValueError("citation index out of scope")
+        if len(set(citations)) != len(citations):
+            raise ValueError("duplicate citation")
+        if op in ("put", "emit"):
+            required = set().union(*(expr.reads for expr in args.values()))
+            if not required.issubset(citations):
+                raise ValueError(f"{op} is missing citations {sorted(required.difference(citations))}")
+        instructions.append(_Instruction(op, args, citations.copy(), scope, template))
+        if op == "ask":
+            scope += 1
+    return instructions
+
+
+def validate(program):
+    """Check the entire open program, including the scopes of future uses."""
+    _compile(program, {})
+
+
+def instantiate(program, bindings):
+    """Return a fresh source program after simultaneous expression substitution."""
+    return [instruction.source() for instruction in _compile(program, bindings)]
+
+
+def reads_at(program, pc):
+    """Return the chronological indices that the current operands directly inspect."""
+    instructions = _compile(program, {})
+    if not _natural(pc) or pc >= len(instructions):
+        raise ValueError("expected an instruction index")
+    return sorted(set().union(*(expr.reads for expr in instructions[pc].args.values())))
+
+
+class NativeKernel:
+    def __init__(self, executable=None):
+        default = Path(__file__).resolve().parents[1] / "cake" / "vat-worker"
+        self.executable = executable or os.environ.get("VAT_KERNEL", default)
+
+    def _call(self, tokens):
+        request = " ".join(map(str, tokens)) + "\n"
+        reply = subprocess.run([self.executable], input=request, text=True, capture_output=True)
+        if reply.returncode:
+            raise RuntimeError(f"CakeML worker exited {reply.returncode}: {reply.stderr.strip()}")
+        fields = reply.stdout.split()
+        if not fields or any(not word.isascii() or not word.isdigit() for word in fields):
+            raise RuntimeError(f"invalid CakeML response {reply.stdout!r}")
+        return [int(word) for word in fields]
+
+    def admits(self, question, row):
+        """Bind a trusted return to its exact pending question; custody is checked by the host."""
+        if not _vector(question, 7) or not _vector(row, 8):
+            return False
+        result = self._call([7, *question, *row])
+        if result == [1]:
+            return True
+        if result in ([0], [2]):
+            return False
+        raise RuntimeError(f"invalid CakeML admission response {result!r}")
+
+    def evaluate(self, rows, flat_code):
+        if not isinstance(rows, (list, tuple)) or any(not _vector(row, 8) for row in rows):
+            raise ValueError("expected a chronological environment of statement rows")
+        if not isinstance(flat_code, (list, tuple)) or any(not _natural(n) for n in flat_code):
+            raise ValueError("invalid expression tape")
+        packet = [8, len(rows)]
+        for row in rows:
+            packet.extend(row)
+        result = self._call([*packet, *flat_code])
+        if len(result) == 2 and result[0] == 1:
+            return result[1]
+        if result in ([0], [2]):
+            raise ValueError("expression rejected by the CakeML kernel")
+        raise RuntimeError(f"invalid CakeML expression response {result!r}")
+
+
+def plan(program, rows, pc, params, kernel):
+    """Plan one turn from a checkpoint. The caller commits turns and custody checks."""
+    instructions = _compile(program, params)
+    if not _natural(pc) or pc > len(instructions):
+        raise ValueError("program counter out of range")
+    if not isinstance(rows, (list, tuple)) or any(not _vector(row, 8) for row in rows):
+        raise ValueError("invalid statement environment")
+    expected = instructions[pc].scope if pc < len(instructions) else sum(i.kind == "ask" for i in instructions)
+    if len(rows) != expected:
+        raise ValueError(f"checkpoint expects {expected} answered asks")
+    if pc == len(instructions):
+        return {"op": "done"}
+    step = instructions[pc]
+    holes = set().union(*(expr.params for expr in step.args.values()))
+    if holes:
+        return {"op": "need", "params": sorted(holes)}
+    values = {name: kernel.evaluate(rows, expr.tape) for name, expr in step.args.items()}
+    if step.kind == "emit":
+        source = [s.source() for s in step.template]
+        form = {"version": 1, "program": instantiate(source, values)}
+        return {"op": "emit", "form": form, "cite": step.citations.copy()}
+    turn = {"op": step.kind, **values}
+    if step.kind == "put":
+        turn["cite"] = step.citations.copy()
+    return turn

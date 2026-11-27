@@ -200,7 +200,20 @@ class Vat:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kernel", type=Path, default=os.environ.get("VAT_KERNEL", ROOT / "cake/vat-worker"))
+    parser.add_argument("--store", type=Path, help="open a durable query resident at this SQLite path")
+    parser.add_argument("--world", type=int, help="world ID of the durable resident")
     args = parser.parse_args()
+    if (args.store is None) != (args.world is None):
+        parser.error("--store and --world are used together")
+    if args.store is not None:
+        if __package__:
+            from .language import NativeKernel
+            from .resident import serve
+        else:
+            from language import NativeKernel
+            from resident import serve
+        serve(args.store, args.world, NativeKernel(args.kernel.resolve()))
+        return
     vat = Vat(Kernel(args.kernel.resolve()))
     for line in sys.stdin:
         try:

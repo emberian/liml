@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # receipt history and trail. These are inputs only: HOL supplies every answer.
 CHOOSE = (2, 1, 0, 4)  # tip, first, home, if-arrival
 CROSSED = (2, 1, 1, 9, 2, 1, 1, 9, 2, 0, 1)
+QUESTION = (10, 2, 0, 20, 7, 3, 13)
+STATEMENT = (*QUESTION, 41)
 PACKETS = {
     "empty packet": (),
     "truncated header": (2, 0),
@@ -36,6 +38,15 @@ PACKETS = {
     "program on crossed route": (5, 0, 0, *CHOOSE, 9, *CROSSED),
     "program on straight route": (5, 0, 0, *CHOOSE, 9, 2, 0, 0, 9, 2, 0, 0, 9, 2, 0, 0),
     "spent program": (6, 0, 0, *CHOOSE, 9, *CROSSED),
+    "admit addressed statement": (7, *QUESTION, *STATEMENT),
+    "same answer at another root": (7, *QUESTION, 10, 2, 0, 20, 8, 3, 13, 41),
+    "extra answer field": (7, *QUESTION, *STATEMENT, 0),
+    "query result plus literal": (8, 1, *STATEMENT, 1, 0, 7, 0, 3, 2),
+    "select the originating world": (8, 1, *STATEMENT, 1, 0, 7, 0, 41, 3,
+                                    1, 0, 3, 0, 99, 4),
+    "unavailable evidence row": (8, 1, *STATEMENT, 1, 1, 7),
+    "trailing stack value": (8, 0, 0, 8, 0, 9),
+    "truncated statement table": (8, 2, *STATEMENT),
     "unknown command": (9, 0, 1),
 }
 

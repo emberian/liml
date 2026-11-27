@@ -1,6 +1,6 @@
 Theory vatWire
 Ancestors
-  liveVat vatTurns vatProgram list option
+  liveVat vatTurns vatProgram residentExpr list option
 
 (* The socket host and the compiled worker share a tiny natural-list alphabet.
    Histories and trails preserve the order of the HOL datatypes. *)
@@ -116,8 +116,8 @@ Definition do_program_def:
             encode_result (settle_program image sealed code expected cert)
 End
 
-Definition vat_wire_def:
-  vat_wire (tokens:num list) =
+Definition image_wire_def:
+  image_wire (tokens:num list) =
     case tokens of
       cmd::opn::port::args =>
         (case read_image opn port of
@@ -136,6 +136,96 @@ Definition vat_wire_def:
              else [2])
     | _ => [2]
 End
+
+(* Every natural is available as a statement field and as a program literal.
+   A fixed-width prefix frames a request or a statement without a sentinel. *)
+Definition split_prefix_def:
+  split_prefix 0 xs = SOME ([],xs) /\
+  split_prefix (SUC n) [] = NONE /\
+  split_prefix (SUC n) (x::xs) =
+    case split_prefix n xs of
+      NONE => NONE
+    | SOME (front,back) => SOME (x::front,back)
+End
+
+Definition read_rows_def:
+  read_rows 0 xs = SOME ([],xs) /\
+  read_rows (SUC n) xs =
+    case split_prefix 8 xs of
+      NONE => NONE
+    | SOME (row,more) =>
+      case read_rows n more of
+        NONE => NONE
+      | SOME (rows,code) => SOME (row::rows,code)
+End
+
+Definition do_admit_row_def:
+  do_admit_row args =
+    case split_prefix 7 args of
+      NONE => [2n]
+    | SOME (question,row) => if admit_row question row then [1] else [0]
+End
+
+Definition do_eval_expr_def:
+  do_eval_expr [] = [2n] /\
+  do_eval_expr (count::args) =
+    case read_rows count args of
+      NONE => [2]
+    | SOME (rows,code) =>
+      case eval_expr rows code of NONE => [0] | SOME n => [1;n]
+End
+
+Definition vat_wire_def:
+  vat_wire (tokens:num list) =
+    case tokens of
+      [] => [2n]
+    | cmd::args =>
+        if cmd = 7 then do_admit_row args
+        else if cmd = 8 then do_eval_expr args
+        else image_wire tokens
+End
+
+Theorem split_prefix_append:
+  !front back. split_prefix (LENGTH front) (front ++ back) = SOME (front,back)
+Proof
+  Induct >> simp[split_prefix_def]
+QED
+
+Theorem split_prefix_append_len:
+  LENGTH front = n ==> split_prefix n (front ++ back) = SOME (front,back)
+Proof
+  strip_tac >> gvs[split_prefix_append]
+QED
+
+Theorem read_rows_flat:
+  !rows code. EVERY (\row. LENGTH row = 8) rows ==>
+    read_rows (LENGTH rows) (FLAT rows ++ code) = SOME (rows,code)
+Proof
+  Induct >- simp[read_rows_def] >>
+  rw[] >> simp[read_rows_def,GSYM APPEND_ASSOC,Excl "APPEND_ASSOC",
+               split_prefix_append_len]
+QED
+
+Theorem wire_admit_row:
+  LENGTH question = 7 ==>
+    vat_wire (7::(question ++ row)) = (if admit_row question row then [1] else [0])
+Proof
+  rw[vat_wire_def,do_admit_row_def,split_prefix_append_len]
+QED
+
+Theorem wire_eval_expr:
+  EVERY (\row. LENGTH row = 8) rows ==>
+    vat_wire (8::LENGTH rows::(FLAT rows ++ code)) =
+      (case eval_expr rows code of NONE => [0] | SOME n => [1;n])
+Proof
+  simp[vat_wire_def,do_eval_expr_def,read_rows_flat]
+QED
+
+Theorem wire_image_compatible:
+  cmd <> 7 /\ cmd <> 8 ==> vat_wire (cmd::args) = image_wire (cmd::args)
+Proof
+  simp[vat_wire_def]
+QED
 
 Theorem read_events_encode[simp]:
   read_codes read_event (MAP event_code es) = SOME es

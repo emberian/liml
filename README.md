@@ -1,19 +1,23 @@
 # Live Image ML
 
-A vat can capture a pending computation, send a working copy to another member of a trusted cluster, and resume it with evidence of the route it took. A vat reference survives a handoff. Forking allocates a new reference and gives the child its own copy of the suspended turn.
+A resident can ask another world a question, inspect both the answer and the question it answered, and use those grounds to decide what to ask next. It can return an open program that someone else can change and run. Each world owns its journal. The implementation targets a cooperating cluster.
 
-The first image contains an address program, a captured slot, an ordered history, and a pending or settled continuation. It is an executable snapshot of this small machine. Programs and environments travel as data. The HOL4 development defines the instructions, carry validation, and resumption. The worker runs a CakeML translation of those definitions. Python hosts the worker and routes turns between members.
+## Try changing the instrument
 
-## Run the machine
-
-From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make.
+From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make. The packaged CakeML kernel links locally on supported arm64 and x86-64 hosts.
 
 ```sh
-make demo
+make observe    # Receive a reader, change what it observes, run it on two captures
+make resident   # Fork an open program, fill it differently and reopen both journals
+make demo       # Original address machine and cross-process handoff
 make test
 ```
 
-The demo links the shipped CakeML assembly locally and uses the cluster's normal JSON-line entry point. It starts workers in separate processes. To place one on another trusted machine, pass a member configuration to `python3 examples/living_image.py members.json`. Each member needs its own runtime and ML worker. See [cluster setup and protocol](cluster/README.md).
+In `make observe`, the two original snapshots both report Left. Every program in the original five-instruction language agrees on them. An authored computation now emits the instrument that took its measurement. A recipient replaces one of its reads with a protocol. First a navigator names a cut, then an archive reads the selected recording at that cut. At cut 2 the answers are Left and Right. The recipient's previous write instruction picks up the new measurement and cites the statement that supplied it.
+
+The source programs and changes of instrument are in [the example](examples/revise_instrument.py). The [resident protocol and foundation status](RESIDENTS.md) describes what can cross worlds, what is kernel-checked, and which parts of the research design still need an implementation.
+
+The earlier vat remains the source of both recordings. Each address image contains code, a captured slot, an ordered history and its settlement state. The vat can move under a stable reference or fork with a fresh one. Run `python3 examples/living_image.py members.json` to place those vats on configured members. See [cluster setup](cluster/README.md).
 
 ## What survives a chronoport?
 
@@ -36,7 +40,7 @@ The program is `["tip", "first", "home", "if-arrival"]`. It tests the destinatio
 
 ## Author a continuation
 
-The instruction stream starts with an empty stack and must finish with one address. `home`, `first` and `tip` push the captured, first post-departure and destination addresses respectively. A zero-step run uses home for all three. The theorem `program_observations_exact` characterizes the language. Two carries return identical results for every valid program exactly when these three addresses agree. If any one differs, its single push instruction distinguishes the carries. `flip` exchanges the two old positions and fixes arrival. Postfix `if-arrival` pops an else value, a then value, and a test, and pushes the chosen value. The runtime also accepts `echo` and `other` for the original continuations. At installation and before evaluation the kernel validates submitted code. Each vat process keeps the image and launches the native CakeML kernel for semantic operations. The image format supports this five-instruction language. Importing an arbitrary Standard ML heap or native closure requires a different representation and a new adequacy proof.
+The instruction stream starts with an empty stack and must finish with one address. `home`, `first` and `tip` push the captured, first post-departure and destination addresses respectively. A zero-step run uses home for all three. The theorem `program_observations_exact` characterizes the language. Two carries return identical results for every valid program exactly when these three addresses agree in the address instruction language. If any one differs, its single push instruction distinguishes the carries. `flip` exchanges the two old positions and fixes arrival. Postfix `if-arrival` pops an else value, a then value, and a test, and pushes the chosen value. The runtime also accepts `echo` and `other` for the original continuations. At installation and before evaluation the kernel validates submitted code. Each vat process keeps the image and launches the native CakeML kernel for semantic operations. The image format supports this five-instruction language. Importing an arbitrary Standard ML heap or native closure requires a different representation and a new adequacy proof.
 
 For an interactive session run `python3 cluster/host.py`, send one JSON object per line, and retain the reference returned by `spawn`. The worker's `snapshot` is a JSON string that can be saved and installed in a fresh process. The encoded histories and trails in receipts run newest-first; the user-facing event list and the table above run oldest-first.
 
@@ -67,8 +71,8 @@ make differential
 
 Translation also checks the saved compiler input byte for byte on a warm proof cache. To update the generated files after editing the kernel, run `VAT_REGENERATE_KERNEL=1 make translation` and then `python3 cake/replay.py --regenerate` with `CAKE_DIR` set.
 
-The bootstrap compiler used for the native artifacts is CakeML v3400. To obtain it in a fresh directory, run `cake/compile-native.sh --bootstrap /path/to/new-toolchain`. With its release directory in `CAKE_DIR`, `make check-assembly` recompiles the exported declarations and stdin harness for both bundled targets and compares the assembly. Compiler inputs, the small C FFI, assembler/linker, OS, JSON host, and the cluster coordinator each have their own trust boundary. This release assumes cooperating cluster members. Its runtime evidence is a checked structural carry. Physical issuer identity, network consensus and durable coordinator recovery are outside the model.
+The bootstrap compiler used for the native artifacts is CakeML v3400. To obtain it in a fresh directory, run `cake/compile-native.sh --bootstrap /path/to/new-toolchain`. With its release directory in `CAKE_DIR`, `make check-assembly` recompiles the exported declarations and stdin harness for both bundled targets and compares the assembly. Compiler inputs, the small C FFI, assembler/linker, OS, JSON host, and the cluster coordinator each have their own trust boundary. The address-image service trusts the coordinator for ownership and validates structural carries. Its reference directory is volatile. The resident service instead recovers pending questions, statements and local effects from each custodian's store. Both profiles assume cooperating members.
 
-## Next machine boundary
+## Continuing the machine
 
-A single image currently owns one suspended turn. A long-lived resident will also need heap locations, a mailbox captured at a turn boundary, and the ability for a resumed program to suspend again. The next adequacy test is to move a resident with two outstanding replies during the first resumption and show that the second addresses the same logical slot after migration.
+The next foundation gate is a correspondence for a whole suspended protocol, including its unconsumed grants and its outstanding questions, across an explicitly justified change of observation. The [research gates](RESIDENTS.md#research-gates) give concrete cases that can refute it.

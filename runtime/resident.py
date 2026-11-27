@@ -1,0 +1,305 @@
+"""Journal for one trusted custodian. Each accepted JSON turn is one SQLite transaction."""
+from __future__ import annotations
+
+from contextlib import closing, contextmanager
+import json
+import sqlite3
+import subprocess
+import sys
+
+if __package__:
+    from . import language
+else:
+    import language
+
+
+def packed(value):
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)
+
+
+def nat(value):
+    if type(value) is not int or value < 0:
+        raise ValueError("expected a natural number")
+    return value
+
+
+def vector(value, size):
+    if not isinstance(value, list) or len(value) != size:
+        raise ValueError(f"expected {size} natural numbers")
+    return [nat(n) for n in value]
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS identity (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), world TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS roots (id TEXT PRIMARY KEY, content TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS answers (intent TEXT PRIMARY KEY, statement TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS objects (
+  branch TEXT NOT NULL, key TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(branch,key)
+);
+CREATE TABLE IF NOT EXISTS journal (
+  sequence INTEGER PRIMARY KEY, branch TEXT NOT NULL, event TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS journal_branch ON journal(branch,sequence);
+"""
+
+
+class Store:
+    def __init__(self, path, world, kernel):
+        self.world = nat(world)
+        self.kernel = kernel
+        self.db = sqlite3.connect(path, timeout=20, isolation_level=None)
+        try:
+            self.db.execute("PRAGMA synchronous=FULL")
+            self.db.executescript(SCHEMA)
+            with self.transaction():
+                self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (str(world),))
+                if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != str(world):
+                    raise ValueError("store belongs to another world")
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        self.db.close()
+
+    @contextmanager
+    def transaction(self, *, read=False):
+        self.db.execute("BEGIN" if read else "BEGIN IMMEDIATE")
+        try:
+            yield
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+
+    def one(self, query, *params):
+        match = self.db.execute(query, params).fetchone()
+        return None if match is None else json.loads(match[0])
+
+    def event(self, branch, **fields):
+        self.db.execute("INSERT INTO journal (branch,event) VALUES (?,?)", (branch, packed(fields)))
+
+    def state(self, branch):
+        state = self.one("SELECT state FROM branches WHERE id=?", branch)
+        if state is None:
+            raise ValueError("unknown branch")
+        return state
+
+    def save(self, branch, state):
+        self.db.execute("UPDATE branches SET state=? WHERE id=?", (packed(state), branch))
+
+    def new_branch(self, branch, state):
+        if self.one("SELECT state FROM branches WHERE id=?", branch) is not None:
+            raise ValueError("branch id in use")
+        self.db.execute("INSERT INTO branches VALUES (?,?)", (branch, packed(state)))
+
+    def fresh(self, branch, program):
+        program = language.instantiate(program, {})
+        state = dict(program=program, pc=0, rows=[], pending=None, parent=None, conflict=None, emission=None)
+        self.new_branch(branch, state)
+        self.event(branch, op="start", program=program)
+        return True
+
+    def publish(self, root, entries, image=None):
+        if not isinstance(entries, list):
+            raise ValueError("expected root entries")
+        entries = sorted(vector(entry, 3) for entry in entries)
+        if len({(m, a) for m, a, _ in entries}) != len(entries):
+            raise ValueError("duplicate method and argument at root")
+        content = {"kind": "table", "entries": entries}
+        if image is not None:
+            content.update(kind="image", image=image)
+        previous = self.one("SELECT content FROM roots WHERE id=?", str(root))
+        if previous is None:
+            self.db.execute("INSERT INTO roots VALUES (?,?)", (str(root), packed(content)))
+        elif previous != content:
+            raise ValueError("immutable root already has different contents")
+        return True
+
+    def answer(self, question, *, explain=False):
+        caller, branch, slot, world, root, method, arg = question
+        if world != self.world:
+            raise ValueError("query addressed to another world")
+        intent = packed([caller, branch, slot])
+        statement = self.one("SELECT statement FROM answers WHERE intent=?", intent)
+        if statement is not None:
+            if statement[:-1] != question:
+                raise ValueError("intent already names a different question")
+            return statement
+        if explain:
+            return None
+        content = self.one("SELECT content FROM roots WHERE id=?", str(root))
+        if content is None:
+            raise ValueError("unknown pinned root")
+        for m, a, value in content["entries"]:
+            if (m, a) == (method, arg):
+                statement = [*question, value]
+                self.db.execute("INSERT INTO answers VALUES (?,?)", (intent, packed(statement)))
+                return statement
+        raise ValueError("no such method/argument at pinned root")
+
+    def write(self, branch, key, version, value, citations):
+        old = self.one("SELECT record FROM objects WHERE branch=? AND key=?", branch, str(key))
+        current = 0 if old is None else old["version"]
+        if current != version:
+            return dict(op="conflict", key=key, expected=version, actual=current,
+                        value=value, citations=citations)
+        record = dict(key=key, version=current + 1, value=value, citations=citations)
+        self.db.execute("INSERT OR REPLACE INTO objects VALUES (?,?,?)",
+                        (branch, str(key), packed(record)))
+        return {"op": "put", **record}
+
+    def tick(self, branch, state):
+        if state.get("emission") is not None:
+            return state["emission"]
+        if state["conflict"] is not None:
+            return state["conflict"]
+        if state["pending"] is not None:
+            return {"op": "ask", "question": state["pending"]}
+        step = language.plan(state["program"], state["rows"], state["pc"], {}, self.kernel)
+        if step["op"] == "ask":
+            question = [self.world, int(branch), len(state["rows"]), step["world"], step["root"],
+                        step["method"], step["arg"]]
+            state["pending"] = question
+            self.save(branch, state)
+            refs = [state["rows"][i] for i in language.reads_at(state["program"], state["pc"])]
+            self.event(branch, op="ask", pc=state["pc"], question=question, citations=refs)
+            return {"op": "ask", "question": question}
+        if step["op"] == "put":
+            refs = [state["rows"][i] for i in step["cite"]]
+            effect = self.write(branch, step["key"], step["version"], step["value"], refs)
+            self.event(branch, pc=state["pc"], **effect)
+            if effect["op"] == "conflict":
+                state["conflict"] = effect
+            else:
+                state["pc"] += 1
+            self.save(branch, state)
+            return effect
+        if step["op"] == "emit":
+            citations = [state["rows"][index] for index in step["cite"]]
+            result = {"op": "emit", "form": step["form"], "citations": citations}
+            self.event(branch, pc=state["pc"], **result)
+            state.update(emission=result, pc=state["pc"] + 1)
+            self.save(branch, state)
+            return result
+        return step
+
+    def deliver(self, branch, state, statement):
+        # The trusted relay owns this entry point. This binds its observed answer
+        # to a ticket. Custody itself is the relay's precondition.
+        if statement[0:2] != [self.world, int(branch)]:
+            raise ValueError("statement belongs to another caller or branch")
+        if statement in state["rows"]:
+            return {"accepted": True, "duplicate": True}
+        pending = state["pending"]
+        if pending is None or not self.kernel.admits(pending, statement):
+            raise ValueError("statement does not match the pending question")
+        self.event(branch, op="deliver", pc=state["pc"], statement=statement)
+        state["rows"].append(statement)
+        state.update(pc=state["pc"] + 1, pending=None)
+        self.save(branch, state)
+        return {"accepted": True, "duplicate": False}
+
+    def inspect(self, branch, state):
+        records = self.db.execute("SELECT record FROM objects WHERE branch=?", (branch,))
+        objects = sorted((json.loads(item[0]) for item in records), key=lambda obj: obj["key"])
+        events = self.db.execute("SELECT sequence,event FROM journal WHERE branch=? ORDER BY sequence", (branch,))
+        return {**state, "branch": int(branch), "world": self.world, "objects": objects,
+                "events": [dict(json.loads(data), sequence=seq) for seq, data in events]}
+
+    def fork(self, branch, state, child):
+        # History and citations copy as facts. A pending local slot is reissued
+        # by the child's next tick with its own identity; no authority crosses.
+        seq = self.db.execute("SELECT MAX(sequence) FROM journal WHERE branch=?", (branch,)).fetchone()[0]
+        parent = {"branch": int(branch), "sequence": seq}
+        self.new_branch(child, {**state, "pending": None, "parent": parent})
+        self.db.execute("INSERT INTO objects SELECT ?,key,record FROM objects WHERE branch=?",
+                        (child, branch))
+        self.event(child, op="fork", parent=parent, pc=state["pc"])
+        return True
+
+    def dispatch(self, req):
+        op = req["op"]
+        if op in ("publish", "publish-image", "publish-slice", "trace-slice", "root-info"):
+            root = nat(req["root"])
+            if op == "root-info":
+                return self.one("SELECT content FROM roots WHERE id=?", str(root))
+            if op == "publish":
+                return self.publish(root, req["entries"])
+            if __package__:
+                from . import observations
+            else:
+                import observations
+            if op == "publish-slice":
+                return self.publish(root, observations.read_slice(req["slice"]))
+            if op == "trace-slice":
+                content = self.one("SELECT content FROM roots WHERE id=?", str(root))
+                if content is None or content["kind"] != "image":
+                    raise ValueError("expected a published image root")
+                return observations.trace_slice(content["entries"], req["cuts"])
+            image = req["image"]
+            return self.publish(root, observations.trace_index(image, self.kernel.executable), image)
+        if op in ("answer", "explain"):
+            return self.answer(vector(req["question"], 7), explain=(op == "explain"))
+        branch = str(nat(req["branch"]))
+        if op == "start":
+            return self.fresh(branch, req["program"])
+        if op in ("quote", "plant", "refine"):
+            if __package__:
+                from .forms import quote_form, read_form
+            else:
+                from forms import quote_form, read_form
+            if op == "plant":
+                return self.fresh(branch, read_form(req["form"]))
+            source = self.state(branch)["program"]
+            if op == "quote":
+                return quote_form(source, req["edits"])
+            if __package__:
+                from .refine import refine_read
+            else:
+                from refine import refine_read
+            return refine_read(quote_form(source, []), nat(req["pc"]), req["fragment"])
+        state = self.state(branch)
+        if op == "inspect":
+            return self.inspect(branch, state)
+        if op == "output":
+            emission = state.get("emission")
+            return None if emission is None else emission["form"]
+        if op == "tick":
+            return self.tick(branch, state)
+        if op == "deliver":
+            return self.deliver(branch, state, vector(req["statement"], 8))
+        if op == "fork":
+            return self.fork(branch, state, str(nat(req["child"])))
+        if op == "fill":
+            program = language.instantiate(state["program"], req["bindings"])
+            frozen = state["pc"] + int(state["pending"] is not None or state["conflict"] is not None)
+            if program[:frozen] != state["program"][:frozen]:
+                raise ValueError("fill would change a spent or issued step")
+            state["program"] = program
+            self.save(branch, state)
+            self.event(branch, op="fill", pc=state["pc"], bindings=req["bindings"])
+            return True
+        if op == "edit":
+            result = self.write(branch, nat(req["key"]), nat(req["version"]), nat(req["value"]), [])
+            self.event(branch, op="edit", result=result)
+            return result
+        raise ValueError("unknown journal operation")
+
+    def turn(self, req):
+        if not isinstance(req, dict) or not isinstance(req.get("op"), str):
+            raise ValueError("expected a request object")
+        with self.transaction(read=req["op"] in ("inspect", "output", "explain", "root-info", "quote", "refine", "trace-slice")):
+            return self.dispatch(req)
+
+
+def serve(db_path, world, kernel=None):
+    with closing(Store(db_path, world, kernel or language.NativeKernel())) as store:
+        for line in sys.stdin:
+            try:
+                result = {"ok": True, "value": store.turn(json.loads(line))}
+            except (ValueError, KeyError, TypeError, RecursionError, RuntimeError,
+                    sqlite3.Error, OSError, subprocess.SubprocessError) as exc:
+                result = {"ok": False, "error": str(exc)}
+            print(json.dumps(result, separators=(",", ":")), flush=True)
