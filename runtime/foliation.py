@@ -75,15 +75,42 @@ def regraft_decision(kernel, token, current, active, expected_version, current_v
     return result[1], [bool(bit) for bit in result[2:]]
 
 
-def clock_fiber(kernel, view, level, group, ranks, edges, events):
-    """Project the named group at an inclusive cut or on a simultaneity leaf."""
+def _projection(kernel, command, view, level, group, ranks, edges, events):
     if view not in ("cut", "leaf") or not _nat(level) or not _nat(group):
         raise ValueError("expected a cut/leaf view, natural level and group")
     catalog = [[event["id"], event["group"], *event["demand"]] for event in events]
-    result = kernel.packet([13, int(view == "leaf"), level, group, len(ranks), len(edges),
+    result = kernel.packet([*command, int(view == "leaf"), level, group, len(ranks), len(edges),
                             len(catalog), *_flat(ranks, 2), *_flat(edges, 2), *_flat(catalog, 7)])
     if result == [0]:
         raise ValueError("clock fiber requires a valid schedule and its event catalog")
     if result[:1] != [1] or (len(result) - 1) % 7:
         raise RuntimeError(f"unexpected clock fiber response {result!r}")
     return [result[i:i + 7] for i in range(1, len(result), 7)]
+
+
+def clock_fiber(kernel, view, level, group, ranks, edges, events):
+    """Project the named group at an inclusive cut or on a simultaneity leaf."""
+    return _projection(kernel, [13], view, level, group, ranks, edges, events)
+
+
+def clock_class(kernel, anchor, view, level, group, ranks, edges, events):
+    """Return every visible member at the visible anchor's current rank."""
+    if not _nat(anchor):
+        raise ValueError("anchor must be a natural event ID")
+    return _projection(kernel, [15, anchor], view, level, group, ranks, edges, events)
+
+
+def common_witness(kernel, witness, certified_scope, current_scope, cases):
+    """Check the certified cut and a single value against every current case."""
+    if not _nat(witness) or not all(_nat(n) for n in (*certified_scope, *current_scope)):
+        raise ValueError("witness and scope entries must be naturals")
+    frame = [14, witness, len(certified_scope), len(current_scope),
+             *certified_scope, *current_scope, len(cases)]
+    for member, choices in cases:
+        if not _nat(member) or not all(_nat(n) for n in choices):
+            raise ValueError("case ID and accepted values must be naturals")
+        frame.extend([member, len(choices), *choices])
+    result = kernel.packet(frame)
+    if len(result) != 2 or result[0] != 1 or result[1] not in range(4):
+        raise RuntimeError(f"unexpected common-witness response {result!r}")
+    return result[1]

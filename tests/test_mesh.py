@@ -1,6 +1,7 @@
 """Concurrent clients of a custodian receive their own response."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -9,9 +10,49 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from runtime.mesh import Mesh, local_member
+from runtime import hole_provider
+from runtime.resident import Store
 
 
 class MeshTests(unittest.TestCase):
+    def test_split_witness_send_cannot_commit_an_unrelated_instruction(self):
+        with tempfile.TemporaryDirectory() as path, Mesh({
+            10: local_member(10, Path(path) / "owner.db")
+        }) as mesh:
+            mesh.invoke(10, {"op": "start", "branch": 1, "program": [
+                {"put": {"key": 5, "version": 0, "value": 31, "cite": []}}]})
+            with self.assertRaises(ValueError):
+                mesh.send_witness(10, 1)
+            state = mesh.invoke(10, {"op": "inspect", "branch": 1})
+            self.assertEqual((state["pc"], state["objects"]), (0, []))
+            self.assertEqual(mesh.advance(10, 1)["value"], 31)
+
+    def test_issuer_remembers_empty_inventory_receipt_at_one_intent(self):
+        # This path intentionally uses an inventory with no feasible candidate.
+        # No theorem is produced; the scope and addressed refusal still persist.
+        q = dict(caller=10, branch=3, slot=1, world=20, root=22,
+                 claim={"scope": [1], "cases": [[7, [4, 8]], [8, [8]]]})
+        with tempfile.TemporaryDirectory() as path:
+            db = Path(path) / "producer.sqlite"
+            with closing(Store(db, 20, None)) as producer:
+                producer.turn({"op": "publish-witnesses", "root": 22, "candidates": [4]})
+                reply = producer.turn({"op": "answer-witness", "question": q})
+                self.assertEqual(reply, {"question": q, "witness": None, "proof": None})
+            with closing(Store(db, 20, None)) as reopened:
+                self.assertEqual(hole_provider.recall(reopened, 10, 3, 1), reply)
+                self.assertEqual(reopened.turn({"op": "answer-witness", "question": q}), reply)
+                with self.assertRaisesRegex(ValueError, "different question"):
+                    hole_provider.answer(reopened, dict(q, claim={**q["claim"], "scope": [2]}))
+                with self.assertRaisesRegex(ValueError, "immutable root"):
+                    reopened.turn({"op": "publish-witnesses", "root": 22, "candidates": [8]})
+                reopened.turn({"op": "publish", "root": 23, "entries": [[0, 0, 7]]})
+                with self.assertRaisesRegex(ValueError, "witness"):
+                    reopened.turn({"op": "answer", "question": [10, 3, 1, 20, 23, 0, 0]})
+                ordinary = [10, 3, 2, 20, 23, 0, 0]
+                self.assertEqual(reopened.turn({"op": "answer", "question": ordinary}), [*ordinary, 7])
+                with self.assertRaisesRegex(ValueError, "ordinary question"):
+                    reopened.turn({"op": "answer-witness", "question": dict(q, slot=2)})
+
     def test_shared_pipes_keep_questions_paired_with_answers(self):
         with tempfile.TemporaryDirectory() as path, Mesh({
             w: local_member(w, Path(path) / f"{w}.db") for w in (10, 20)

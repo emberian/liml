@@ -16,6 +16,7 @@ THEOREMS = (
 )
 EVENT_START = "# The following is a theorem of higher-order logic\n\n"
 CONTEXT = "\n# which is proved in the following context\n"
+PRELUDE_CONTEXT = "f0d85b693686b3b8b0a40a1011800e818a732d6b777445a72b7dc7440b09acbe"
 FINAL_UPDATE = "(NewType fun 2)"
 EVENT_SHA256 = "223ae0fe272c721654a33fd13a7e5952a2e8686991aeb0e0b19c657d6ca5431f"
 FOL_THEOREMS = (

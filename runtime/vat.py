@@ -206,12 +206,10 @@ def main():
     if (args.store is None) != (args.world is None):
         parser.error("--store and --world are used together")
     if args.store is not None:
-        if __package__:
-            from .language import NativeKernel
-            from .resident import serve
-        else:
-            from language import NativeKernel
-            from resident import serve
+        if not __package__:
+            sys.path.insert(0, str(ROOT))
+        from runtime.language import NativeKernel
+        from runtime.resident import serve
         serve(args.store, args.world, NativeKernel(args.kernel.resolve()))
         return
     vat = Vat(Kernel(args.kernel.resolve()))

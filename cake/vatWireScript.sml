@@ -1,6 +1,7 @@
 Theory vatWire
 Ancestors
-  liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair natFrames list option
+  liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair
+  commonWitness clockClass witnessFrames natFrames list option
 
 (* The socket host and the compiled worker share a tiny natural-list alphabet.
    Histories and trails preserve the order of the HOL datatypes. *)
@@ -241,8 +242,8 @@ Definition do_settlement_def:
     | _ => [2]
 End
 
-Definition do_view_members_def:
-  do_view_members args =
+Definition do_projection_def:
+  do_projection anchor args =
     case args of
       kind::level::grp::nv::ne::nc::body =>
         if kind < 2 then
@@ -253,9 +254,41 @@ Definition do_view_members_def:
                case take_rows 7 nc rows of NONE => [2]
                | SOME (catalog,tail) =>
                  if tail <> [] then [2]
-                 else case view_members (kind = 1) level grp ranks edges catalog of
+                 else case (case anchor of
+                    NONE => view_members (kind = 1) level grp ranks edges catalog
+                  | SOME id => clock_class id (kind = 1) level grp ranks edges catalog) of
                      NONE => [0] | SOME selected => 1::FLAT selected)
         else [2]
+    | _ => [2]
+End
+
+Definition do_view_members_def:
+  do_view_members args = do_projection NONE args
+End
+
+Definition do_clock_class_def:
+  do_clock_class [] = [2n] /\
+  do_clock_class (anchor::args) = do_projection (SOME anchor) args
+End
+
+(* Proof replay admits a certificate for a particular cut. The owner feeds
+   that certified scope, its freshly read scope and the current class to
+   this gate in its transaction. A nonempty class must accept the same w
+   everywhere. A delayed proof may cite a genuinely different cut. *)
+Definition do_common_witness_def:
+  do_common_witness args =
+    case args of
+      w::ncert::nlive::body =>
+        (case take_fields ncert body of NONE => [2n]
+         | SOME (certified,after_cert) =>
+           case take_fields nlive after_cert of NONE => [2]
+           | SOME (current,after_live) =>
+             case after_live of [] => [2]
+             | n::encoded =>
+               case take_cases n encoded of NONE => [2]
+               | SOME (rows,tail) =>
+                 if tail = [] then [1;common_decision current certified rows w]
+                 else [2])
     | _ => [2]
 End
 
@@ -271,6 +304,8 @@ Definition vat_wire_def:
         else if cmd = 11 then do_regraft args
         else if cmd = 12 then do_settlement args
         else if cmd = 13 then do_view_members args
+        else if cmd = 14 then do_common_witness args
+        else if cmd = 15 then do_clock_class args
         else image_wire tokens
 End
 
@@ -311,7 +346,7 @@ Proof
 QED
 
 Theorem wire_image_compatible:
-  (cmd < 7 \/ 13 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
+  (cmd < 7 \/ 15 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
 Proof
   rw[vat_wire_def] >> fs[]
 QED
@@ -379,7 +414,50 @@ Proof
   `take_rows 7 (LENGTH catalog) (FLAT catalog) = SOME (catalog,[])`
     by metis_tac[take_rows_flat,APPEND_NIL] >>
   Cases_on `leafOnly` >>
-  simp[vat_wire_def,do_view_members_def,GSYM APPEND_ASSOC,Excl "APPEND_ASSOC",take_pairs_pack]
+  simp[vat_wire_def,do_view_members_def,do_projection_def,GSYM APPEND_ASSOC,Excl "APPEND_ASSOC",take_pairs_pack]
+QED
+
+Definition class_packet_def:
+  class_packet anchor leaf level group ranks edges catalog =
+    15 :: anchor :: (if leaf then 1 else 0) :: level :: group :: LENGTH ranks ::
+        LENGTH edges :: LENGTH catalog :: (pack_pairs ranks ++ (pack_pairs edges ++ FLAT catalog))
+End
+
+Theorem wire_clock_class:
+  EVERY (\row. LENGTH row = 7) catalog ==>
+  vat_wire (class_packet aid leafOnly level grp ranks edges catalog) =
+    case clock_class aid leafOnly level grp ranks edges catalog of
+      NONE => [0] | SOME selected => 1::FLAT selected
+Proof
+  strip_tac >>
+  `take_rows 7 (LENGTH catalog) (FLAT catalog) = SOME (catalog,[])`
+    by metis_tac[take_rows_flat,APPEND_NIL] >>
+  Cases_on `leafOnly` >>
+  simp[vat_wire_def,class_packet_def,do_clock_class_def,do_projection_def,
+       GSYM APPEND_ASSOC,Excl "APPEND_ASSOC",take_pairs_pack]
+QED
+
+Definition common_packet_def:
+  common_packet w certified current rows =
+    14 :: w :: LENGTH certified :: LENGTH current ::
+        (certified ++ (current ++ (LENGTH rows :: pack_cases rows)))
+End
+
+Theorem wire_common_witness:
+  vat_wire (common_packet w certified current rows) =
+    [1;common_decision current certified rows w]
+Proof
+  `take_cases (LENGTH rows) (pack_cases rows) = SOME (rows,[])`
+    by metis_tac[take_cases_pack,APPEND_NIL] >>
+  simp[vat_wire_def,common_packet_def,do_common_witness_def,take_fields_append,
+       GSYM APPEND_ASSOC,Excl "APPEND_ASSOC"]
+QED
+
+Theorem native_common_witness_iff:
+  (vat_wire (common_packet w certified current rows) = [1;0] <=>
+   current = certified /\ rows <> [] /\ !id allowed. MEM (id,allowed) rows ==> MEM w allowed)
+Proof
+  simp[wire_common_witness,common_decision_exact]
 QED
 
 Theorem read_events_encode[simp]:

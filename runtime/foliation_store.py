@@ -55,10 +55,18 @@ def publish_history(store, request):
         raise ValueError("history events and edges must be lists")
     events = []
     for raw in raw_events:
-        if not isinstance(raw, dict) or set(raw) != {"id", "time", "site", "group", "demand"}:
+        keys = {"id", "time", "site", "group", "demand"}
+        if not isinstance(raw, dict) or not keys <= raw.keys() <= keys | {"accepts"}:
             raise ValueError("malformed history event")
         event = {k: natural(raw[k]) for k in ("id", "time", "site", "group")}
         event["demand"] = numbers(raw["demand"], 5)
+        if "accepts" in raw:
+            if not isinstance(raw["accepts"], list):
+                raise ValueError("accepts must be a list of distinct natural witnesses")
+            allowed = [natural(w) for w in raw["accepts"]]
+            if len(set(allowed)) != len(allowed):
+                raise ValueError("duplicate accepted witness")
+            event["accepts"] = allowed
         events.append(event)
     edges = [numbers(e, 2) for e in raw_edges]
     if len({tuple(e) for e in edges}) != len(edges):
@@ -139,6 +147,7 @@ def proposal_of(state):
 
 
 def stage(store, branch, state, step):
+    from .guarded_holes import freeze_proposal
     if state.get("proposal") is not None and state["proposal"].get("outcome") is None:
         raise ValueError("branch already has an open proposal")
     root, key = step["history"], step["key"]
@@ -156,6 +165,9 @@ def stage(store, branch, state, step):
     captures = [state["rows"][index] for index in step["cite"]]
     proposal = dict(historical=view, current=view, key=key, value=step["value"],
                     version=base, token=token, citations=captures, editors=[])
+    if "witness_citations" in step:
+        proposal["witness_citations"] = step["witness_citations"]
+    freeze_proposal(state)
     state["proposal"] = proposal
     store.event(branch, op="stage", pc=state["pc"], proposal=proposal)
     state["pc"] += 1
@@ -174,6 +186,7 @@ def allow_observer(store, branch, state, editor):
 
 
 def refoliate(store, branch, state, step):
+    from .guarded_holes import refresh_status
     destination = str(step["target"])
     receiver = state if branch == destination else store.state(destination)
     proposal = proposal_of(receiver)
@@ -190,10 +203,14 @@ def refoliate(store, branch, state, step):
     current = observe(store, root, step["level"], old["group"], old["quantifier"],
                       old["view"], ranks, cut, dag, receiver)
     proposal["current"] = current
+    refresh_status(store, destination, receiver)
     citations = [state["rows"][i] for i in step["cite"]]
     # Keep the actual source and bound answers, so this clock calculation can be replayed.
-    store.event(destination, op="view", actor=int(branch), pc=state["pc"],
-                source=state["program"][state["pc"]], citations=citations, current=current)
+    event = dict(op="view", actor=int(branch), pc=state["pc"],
+                 source=state["program"][state["pc"]], citations=citations, current=current)
+    if "witness_citations" in step:
+        event["witness_citations"] = step["witness_citations"]
+    store.event(destination, **event)
     store.event(branch, op="refoliate", target=int(destination), pc=state["pc"])
     if state is not receiver:
         store.save(destination, receiver)
@@ -202,7 +219,7 @@ def refoliate(store, branch, state, step):
     return {"op": "refoliate", "target": int(destination), "current": current}
 
 
-def regraft(store, branch, state):
+def regraft(store, branch, state, step=None, *, check_authority_only=False):
     proposal = proposal_of(state)
     current = proposal["current"]
     key = proposal["key"]
@@ -214,6 +231,8 @@ def regraft(store, branch, state):
                                       policy["active"], proposal["version"], version,
                                       current["quantifier"], current["demands"],
                                       state["rows"] + state.get("evidence", []))
+    if check_authority_only and code in (0, 4):
+        return None
     current = update_evidence(store, current, state, bits)
     proposal["current"] = current
     if code == 4:
@@ -222,13 +241,17 @@ def regraft(store, branch, state):
     if code == 0:
         # Authority, view, version and proof commitments were read under this write lock.
         citations = proposal["citations"].copy()
-        for row in current["witnesses"]:
+        step = {} if step is None else step
+        for row in current["witnesses"] + [state["rows"][i] for i in step.get("cite", [])]:
             if row not in citations:
                 citations.append(row)
         claim = {name: current[name] for name in
                  ("history", "level", "view", "group", "quantifier", "ranks", "members", "demands")}
-        record = dict(key=key, value=proposal["value"], version=version + 1, actor=int(branch),
+        record = dict(key=key, value=step.get("value", proposal["value"]), version=version + 1, actor=int(branch),
                       epoch=policy["epoch"], history=current["history"], claim=claim, citations=citations)
+        proof_refs = proposal.get("witness_citations", []) + step.get("witness_citations", [])
+        if proof_refs:
+            record["witness_citations"] = proof_refs
         store.db.execute("INSERT OR REPLACE INTO guarded_targets VALUES (?,?)", (str(key), json.dumps(record)))
         result = {"op": "regraft", "target": record}
         state["pc"] += 1
@@ -254,6 +277,8 @@ def request_evidence(store, branch, state, raw):
     proposal = proposal_of(state)
     if state["pc"] >= len(state["program"]) or "regraft" not in state["program"][state["pc"]]:
         raise ValueError("regraft is not waiting for evidence")
+    if state.get("witness_pending") is not None:
+        raise ValueError("another question is pending")
     if state["pending"] is not None:
         if state.get("evidence_demand") == demand:
             return {"op": "ask", "question": state["pending"]}

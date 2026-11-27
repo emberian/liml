@@ -4,9 +4,10 @@ HOL ?= $(if $(HOLDIR),$(HOLDIR)/bin/hol,hol)
 
 VAT_THEORIES = carryAlgebra liveVat vatComposition portView vatTurns vatProgram traceView \
                residentExpr residentSource residentRefine historyExtension foliationClock \
-               fiberEvidence regraftGuard foliationSettlement observerRepair observerCalibration
+               fiberEvidence regraftGuard foliationSettlement observerRepair observerCalibration \
+               commonWitness clockClass witnessBinding witnessHole witnessInventory
 
-.PHONY: demo resident observe refoliate test kernel proof translation differential check-assembly
+.PHONY: demo resident observe refoliate witness test kernel proof translation differential check-assembly
 
 demo: kernel
 	$(PYTHON) -B examples/living_image.py
@@ -20,6 +21,9 @@ observe: kernel
 refoliate: kernel
 	$(PYTHON) -B examples/refoliate.py
 
+witness: kernel
+	$(PYTHON) -B examples/witness_hole.py
+
 kernel:
 	@cake/vat-worker --build
 
@@ -32,7 +36,7 @@ proof:
 
 translation: proof
 	@test -n "$(CAKEMLDIR)" || { echo "Set CAKEMLDIR to a built CakeML source tree." >&2; exit 1; }
-	cd cake && "$(HOLMAKE)" --nolmbc --no_prereqs -j1 foliationExecutionTheory.uo foliationAdmissionTheory.uo vatTranslationTheory.uo
+	cd cake && "$(HOLMAKE)" --nolmbc --no_prereqs -j1 foliationExecutionTheory.uo foliationAdmissionTheory.uo witnessAdmissionTheory.uo vatTranslationTheory.uo
 	"$(HOL)" run -q -b "$(CAKEMLDIR)/misc/cakeml-heap" cake/exportKernel.sml
 
 differential: translation kernel

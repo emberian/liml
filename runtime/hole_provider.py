@@ -1,0 +1,89 @@
+"""Pinned witness inventories and durable replies at their issuing vat."""
+import json
+
+if __package__:
+    from .foliation_store import natural
+else:
+    from foliation_store import natural
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS witness_answers (
+  caller TEXT NOT NULL, branch TEXT NOT NULL, slot TEXT NOT NULL, reply TEXT NOT NULL,
+  PRIMARY KEY(caller,branch,slot)
+);
+"""
+
+
+def publish(store, root, candidates):
+    """The publisher chooses its search order when sealing the inventory."""
+    root = str(natural(root))
+    if not isinstance(candidates, list):
+        raise ValueError("witness candidates must be a list of naturals")
+    candidates = [natural(n) for n in candidates]
+    if len(set(candidates)) != len(candidates):
+        raise ValueError("duplicate witness candidate")
+    content = {"kind": "witnesses", "candidates": candidates}
+    previous = store.one("SELECT content FROM roots WHERE id=?", root)
+    if previous is None:
+        store.db.execute("INSERT INTO roots VALUES (?,?)", (root, json.dumps(content)))
+    elif previous != content:
+        raise ValueError("immutable root already has different contents")
+    return True
+
+
+def recall(store, caller, branch, slot):
+    return store.one("SELECT reply FROM witness_answers WHERE caller=? AND branch=? AND slot=?",
+                     str(natural(caller)), str(natural(branch)), str(natural(slot)))
+
+
+def answer(store, question):
+    """Search a sealed inventory, produce a proof, and persist the addressed reply.
+
+    The proof computation runs outside SQLite's writer transaction. A fresh
+    lookup at commit arbitrates concurrent callers reusing the same slot.
+    """
+    from candle.common import prove, validate_claim
+
+    fields = {"caller", "branch", "slot", "world", "root", "claim"}
+    if not isinstance(question, dict) or set(question) != fields:
+        raise ValueError("malformed witness question")
+    for key in fields - {"claim"}:
+        natural(question[key])
+    if question["world"] != store.world or question["caller"] == store.world:
+        raise ValueError("witness question must be addressed to another vat")
+    claim = question["claim"]
+    if not isinstance(claim, dict) or set(claim) != {"scope", "cases"}:
+        raise ValueError("malformed witness claim")
+    scope, cases = claim["scope"], claim["cases"]
+    validate_claim(scope, cases)
+    intent = (question["caller"], question["branch"], question["slot"])
+    intent_key = json.dumps(intent, separators=(",", ":"))
+
+    def prior():
+        if store.one("SELECT statement FROM answers WHERE intent=?", intent_key) is not None:
+            raise ValueError("witness intent already names an ordinary question")
+        reply = recall(store, *intent)
+        if reply is not None and reply["question"] != question:
+            raise ValueError("witness intent already names a different question")
+        return reply
+
+    with store.transaction(read=True):
+        cached = prior()
+        if cached is not None:
+            return cached
+        inventory = store.one("SELECT content FROM roots WHERE id=?", str(question["root"]))
+        if inventory is None or inventory["kind"] != "witnesses":
+            raise ValueError("unknown pinned witness inventory")
+
+    witness = next((w for w in inventory["candidates"]
+                    if cases and all(w in allowed for _, allowed in cases)), None)
+    proof = None if witness is None else prove(scope, cases, witness)
+    reply = {"question": question, "witness": witness, "proof": proof}
+    with store.transaction():
+        cached = prior()
+        if cached is not None:
+            return cached
+        store.db.execute("INSERT INTO witness_answers VALUES (?,?,?,?)",
+                         (*map(str, intent), json.dumps(reply)))
+    return reply

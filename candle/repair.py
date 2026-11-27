@@ -18,13 +18,15 @@ import re
 import subprocess
 import sys
 
-from check import CONTEXT, event_bytes, prelude
+if __package__:
+    from .check import CONTEXT, PRELUDE_CONTEXT, event_bytes, prelude
+else:
+    from check import CONTEXT, PRELUDE_CONTEXT, event_bytes, prelude
 
 # Structural profile limits bound the size of the finite HOL goal itself.
 MAX_ROWS = 64
 MAX_FIELD_BITS = 64
 MAX_COMPARISON_BITS = 16384
-PRELUDE_CONTEXT = "f0d85b693686b3b8b0a40a1011800e818a732d6b777445a72b7dc7440b09acbe"
 
 
 def rows(value, arity):

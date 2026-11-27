@@ -1,7 +1,8 @@
 """Open resident programs over the statements returned by earlier asks.
 
-Indices name ask results in source order. Named parameters substitute expressions.
-All value computations and exact-question checks go through the CakeML worker.
+An ask binds an addressed statement. An await-common binds a separately scoped
+witness after its proof is checked. A custodian revalidates the witness reads
+of a live turn before resolving them to natural literals for the CakeML worker.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ FIELDS = ("caller", "branch", "slot", "world", "root", "method", "arg", "answer"
 EVENT_FIELDS = ("id", "time", "site", "group", "previous", "root", "method", "arg")
 OPERANDS = {
     "ask": ("world", "root", "method", "arg"),
+    "await-common": ("world", "root", "anchor"),
     "put": ("key", "version", "value"),
     "stage": ("history", "level", "group", "key", "value"),
     "refoliate": ("target", "level", "rank"),
@@ -23,6 +25,7 @@ OPERANDS = {
 OPERATORS = {"add": (2, 2), "eq": (2, 3), "if": (3, 4)}
 INSTRUCTION_KEYS = {
     "ask": set(OPERANDS["ask"]),
+    "await-common": {*OPERANDS["await-common"], "cite"},
     "put": {*OPERANDS["put"], "cite"},
     "emit": {"program", "bind", "cite"},
     "stage": {*OPERANDS["stage"], "quantifier", "cite"},
@@ -37,6 +40,8 @@ def expression_fields(kind, args):
         return args["bind"], tuple(args["bind"])
     if kind == "refoliate" and "history" in args:
         return args, (*OPERANDS[kind], "history")
+    if kind == "regraft" and "value" in args:
+        return args, ("value",)
     return args, OPERANDS[kind]
 
 
@@ -59,14 +64,23 @@ def _param_name(name):
 
 
 @dataclass
+class _WitnessRef:
+    index: int
+
+
+@dataclass
 class _Operand:
     source: object
-    tape: list[int]
+    tape: list[int | _WitnessRef]
     params: set[str]
     reads: set[int]
 
+    def resolve(self, witnesses):
+        return [witnesses[word.index] if isinstance(word, _WitnessRef) else word
+                for word in self.tape]
 
-def _operand(source, scope, bindings, *, event_scope=False):
+
+def _operand(source, scope, witness_scope, bindings, *, event_scope=False):
     tape, params, reads = [], set(), set()
 
     def visit(expr, subst):
@@ -94,6 +108,13 @@ def _operand(source, scope, bindings, *, event_scope=False):
             tape.extend((1, index, FIELDS.index(name)))
             reads.add(index)
             return {op: [index, name]}
+        if op == "witness":
+            if not _natural(arg) or (witness_scope is not None and arg >= witness_scope):
+                raise ValueError(f"witness index {arg!r} is out of scope")
+            # A proof-backed value can never masquerade as an eight-field
+            # statement, or shift the event row used by a rank expression.
+            tape.extend((0, _WitnessRef(arg)))
+            return {op: arg}
         if op == "event":
             if not event_scope or arg not in EVENT_FIELDS:
                 raise ValueError("event fields require a named event field in a rank expression")
@@ -118,8 +139,9 @@ def _operand(source, scope, bindings, *, event_scope=False):
 class _Instruction:
     kind: str
     args: dict[str, _Operand]
-    citations: list[int]
+    citations: list[int] | None
     scope: int
+    witness_scope: int
     template: list[_Instruction] | None
     quantifier: str | None
     view: str | None
@@ -133,7 +155,7 @@ class _Instruction:
             args["quantifier"] = self.quantifier
         if self.view is not None:
             args["view"] = self.view
-        if "cite" in INSTRUCTION_KEYS[self.kind]:
+        if self.citations is not None:
             args["cite"] = self.citations.copy()
         return {self.kind: args}
 
@@ -146,14 +168,15 @@ def _compile(program, bindings):
     for expr in bindings.values():
         # Check syntax even for unused bindings. A used binding is also checked
         # against the precise statement scope at *each* of its occurrence sites.
-        _operand(expr, None, {}, event_scope=True)
-    instructions, scope = [], 0
+        _operand(expr, None, None, {}, event_scope=True)
+    instructions, scope, witness_scope = [], 0, 0
     for pc, raw in enumerate(program):
         op, obj = _one_form(raw)
         if op not in INSTRUCTION_KEYS or not isinstance(obj, dict):
             raise ValueError(f"invalid resident instruction {op!r}")
         expected = INSTRUCTION_KEYS[op]
-        optional = {"refoliate": {"history"}, "stage": {"view"}}.get(op, set())
+        optional = {"refoliate": {"history"}, "stage": {"view"},
+                    "regraft": {"value", "cite"}}.get(op, set())
         if not expected <= obj.keys() <= (expected | optional):
             raise ValueError(f"{op} requires {', '.join(sorted(expected))}")
         quantifier = obj.get("quantifier")
@@ -173,20 +196,23 @@ def _compile(program, bindings):
             if not set(obj["bind"]).issubset(names):
                 raise ValueError("emit binding must name a parameter of its template")
         container, keys = expression_fields(op, obj)
-        args = {name: _operand(container[name], scope, bindings,
+        args = {name: _operand(container[name], scope, witness_scope, bindings,
                               event_scope=(op == "refoliate" and name == "rank")) for name in keys}
         citations = obj.get("cite", [])
         if not isinstance(citations, list) or any(not _natural(i) or i >= scope for i in citations):
             raise ValueError("citation index out of scope")
         if len(set(citations)) != len(citations):
             raise ValueError("duplicate citation")
-        if "cite" in expected:
+        if "cite" in expected or op == "regraft":
             required = set().union(*(expr.reads for expr in args.values()))
             if not required.issubset(citations):
                 raise ValueError(f"{op} is missing citations {sorted(required.difference(citations))}")
-        instructions.append(_Instruction(op, args, citations.copy(), scope, template, quantifier, obj.get("view")))
+        instructions.append(_Instruction(op, args, citations.copy() if "cite" in obj else None,
+                                         scope, witness_scope, template, quantifier, obj.get("view")))
         if op == "ask":
             scope += 1
+        if op == "await-common":
+            witness_scope += 1
     return instructions
 
 
@@ -206,6 +232,19 @@ def reads_at(program, pc):
     if not _natural(pc) or pc >= len(instructions):
         raise ValueError("expected an instruction index")
     return sorted(set().union(*(expr.reads for expr in instructions[pc].args.values())))
+
+
+def _witness_reads(step):
+    return sorted({word.index for expr in step.args.values() for word in expr.tape
+                   if isinstance(word, _WitnessRef)})
+
+
+def witness_reads_at(program, pc):
+    """Live proof binders to recheck before evaluating the current instruction."""
+    instructions = _compile(program, {})
+    if not _natural(pc) or pc > len(instructions):
+        raise ValueError("program counter out of range")
+    return [] if pc == len(instructions) else _witness_reads(instructions[pc])
 
 
 class NativeKernel:
@@ -251,7 +290,7 @@ class NativeKernel:
         raise RuntimeError(f"invalid CakeML expression response {result!r}")
 
 
-def plan(program, rows, pc, params, kernel):
+def plan(program, rows, pc, params, kernel, *, witnesses=()):
     """Plan one turn from a checkpoint. The caller commits turns and custody checks."""
     instructions = _compile(program, params)
     if not _natural(pc) or pc > len(instructions):
@@ -261,27 +300,40 @@ def plan(program, rows, pc, params, kernel):
     expected = instructions[pc].scope if pc < len(instructions) else sum(i.kind == "ask" for i in instructions)
     if len(rows) != expected:
         raise ValueError(f"checkpoint expects {expected} answered asks")
+    depth = (instructions[pc].witness_scope if pc < len(instructions)
+             else sum(i.kind == "await-common" for i in instructions))
+    if not isinstance(witnesses, (tuple, list)) or len(witnesses) != depth:
+        raise ValueError(f"checkpoint expects {depth} witness bindings")
+    if any(value is not None and not _natural(value) for value in witnesses):
+        raise ValueError("invalid witness environment")
     if pc == len(instructions):
         return {"op": "done"}
     step = instructions[pc]
     holes = set().union(*(expr.params for expr in step.args.values()))
     if holes:
         return {"op": "need", "params": sorted(holes)}
+    proof_reads = _witness_reads(step)
+    if any(witnesses[index] is None for index in proof_reads):
+        raise ValueError("instruction requires a current witness")
     values = {}
     for name, expr in step.args.items():
+        tape = expr.resolve(witnesses)
         if step.kind == "refoliate" and name == "rank":
             # The custodian supplies each event at execution over its own DAG.
-            values[name] = expr.tape
+            values[name] = tape
         else:
-            values[name] = kernel.evaluate(rows, expr.tape)
+            values[name] = kernel.evaluate(rows, tape)
+    turn = {"op": step.kind}
+    if proof_reads:
+        turn["witness_reads"] = proof_reads
+    if step.citations is not None:
+        turn["cite"] = step.citations.copy()
     if step.kind == "emit":
         source = [s.source() for s in step.template]
         form = {"version": 1, "program": instantiate(source, values)}
-        return {"op": "emit", "form": form, "cite": step.citations.copy()}
-    turn = {"op": step.kind, **values}
+        return {**turn, "form": form}
+    turn.update(values)
     if step.quantifier is not None:
         turn["quantifier"] = step.quantifier
         turn["view"] = step.view or "cut"
-    if "cite" in INSTRUCTION_KEYS[step.kind]:
-        turn["cite"] = step.citations.copy()
     return turn

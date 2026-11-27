@@ -7,10 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-if __package__:
-    from . import language, foliation_store
-else:
-    import language, foliation_store
+from . import language, foliation_store, guarded_holes, hole_provider
 
 
 def packed(value):
@@ -51,7 +48,7 @@ class Store:
         self.db = sqlite3.connect(path, timeout=20, isolation_level=None)
         try:
             self.db.execute("PRAGMA synchronous=FULL")
-            self.db.executescript(SCHEMA + foliation_store.SCHEMA)
+            self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (str(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != str(world):
@@ -121,6 +118,8 @@ class Store:
         caller, branch, slot, world, root, method, arg = question
         if world != self.world:
             raise ValueError("query addressed to another world")
+        if hole_provider.recall(self, caller, branch, slot) is not None:
+            raise ValueError("intent already names a witness question")
         intent = packed([caller, branch, slot])
         statement = self.one("SELECT statement FROM answers WHERE intent=?", intent)
         if statement is not None:
@@ -139,13 +138,15 @@ class Store:
                 return statement
         raise ValueError("no such method/argument at pinned root")
 
-    def write(self, branch, key, version, value, citations):
+    def write(self, branch, key, version, value, citations, proof_refs=()):
         old = self.one("SELECT record FROM objects WHERE branch=? AND key=?", branch, str(key))
         current = 0 if old is None else old["version"]
         if current != version:
             return dict(op="conflict", key=key, expected=version, actual=current,
                         value=value, citations=citations)
         record = dict(key=key, version=current + 1, value=value, citations=citations)
+        if proof_refs:
+            record["witness_citations"] = proof_refs
         self.db.execute("INSERT OR REPLACE INTO objects VALUES (?,?,?)",
                         (branch, str(key), packed(record)))
         return {"op": "put", **record}
@@ -157,13 +158,40 @@ class Store:
             return state["conflict"]
         if state["pending"] is not None:
             return {"op": "ask", "question": state["pending"]}
-        step = language.plan(state["program"], state["rows"], state["pc"], {}, self.kernel)
+        pc = state["pc"]
+        program = state["program"]
+        checked = []
+        if state.get("holes"):
+            checked = language.witness_reads_at(program, pc)
+            if pc < len(program) and "regraft" in program[pc]:
+                proposal = foliation_store.proposal_of(state)
+                checked = sorted(set(checked).union(proposal.get("holes", [])))
+                if checked:
+                    refused = foliation_store.regraft(self, branch, state, check_authority_only=True)
+                    if refused is not None:
+                        if state.get("witness_pending") is not None:
+                            guarded_holes.retire_pending(self, branch, state, refused["reason"])
+                        return refused
+            if state.get("witness_pending") is not None:
+                waiting = guarded_holes.resume_pending(self, branch, state)
+                if waiting is not None:
+                    return waiting
+            needed = guarded_holes.require_current(self, branch, state, checked)
+            if needed is not None:
+                return needed
+        step = language.plan(program, state["rows"], pc, {}, self.kernel,
+                             witnesses=guarded_holes.values(state))
+        proof_refs = guarded_holes.citations(state, checked)
+        if proof_refs:
+            step["witness_citations"] = proof_refs
+        if step["op"] == "await-common":
+            return guarded_holes.open_hole(self, branch, state, step)
         if step["op"] == "stage":
             return foliation_store.stage(self, branch, state, step)
         if step["op"] == "refoliate":
             return foliation_store.refoliate(self, branch, state, step)
         if step["op"] == "regraft":
-            return foliation_store.regraft(self, branch, state)
+            return foliation_store.regraft(self, branch, state, step)
         if step["op"] == "ask":
             slot = state.get("next_slot", len(state["rows"]))
             question = [self.world, int(branch), slot, step["world"], step["root"],
@@ -171,11 +199,14 @@ class Store:
             state.update(pending=question, next_slot=slot + 1)
             self.save(branch, state)
             refs = [state["rows"][i] for i in language.reads_at(state["program"], state["pc"])]
-            self.event(branch, op="ask", pc=state["pc"], question=question, citations=refs)
+            event = dict(op="ask", pc=state["pc"], question=question, citations=refs)
+            if proof_refs:
+                event["witness_citations"] = proof_refs
+            self.event(branch, **event)
             return {"op": "ask", "question": question}
         if step["op"] == "put":
             refs = [state["rows"][i] for i in step["cite"]]
-            effect = self.write(branch, step["key"], step["version"], step["value"], refs)
+            effect = self.write(branch, step["key"], step["version"], step["value"], refs, proof_refs)
             self.event(branch, pc=state["pc"], **effect)
             if effect["op"] == "conflict":
                 state["conflict"] = effect
@@ -186,6 +217,8 @@ class Store:
         if step["op"] == "emit":
             citations = [state["rows"][index] for index in step["cite"]]
             result = {"op": "emit", "form": step["form"], "citations": citations}
+            if proof_refs:
+                result["witness_citations"] = proof_refs
             self.event(branch, pc=state["pc"], **result)
             state.update(emission=result, pc=state["pc"] + 1)
             self.save(branch, state)
@@ -228,6 +261,13 @@ class Store:
         seq = self.db.execute("SELECT MAX(sequence) FROM journal WHERE branch=?", (branch,)).fetchone()[0]
         parent = {"branch": int(branch), "sequence": seq}
         copy = {**state, "pending": None, "evidence_demand": None, "parent": parent}
+        if state.get("witness_pending") is not None:
+            copy["next_slot"] = state["witness_pending"]["question"]["slot"]
+            copy["witness_pending"] = None
+        if state.get("holes"):
+            # The parent receipt remains inspectable. Its branch-scoped claim
+            # cannot discharge a read at the child's cut.
+            copy["holes"] = [dict(h, status="open", no_offer=None) for h in state["holes"]]
         if state["pending"] is not None:
             # Keep the outstanding slot position on this new branch. Changing
             # the branch identifier already gives the child a fresh question.
@@ -244,6 +284,10 @@ class Store:
         op = req["op"]
         if op == "publish-history":
             return foliation_store.publish_history(self, req)
+        if op == "publish-witnesses":
+            return hole_provider.publish(self, req["root"], req["candidates"])
+        if op == "recall-witness":
+            return hole_provider.recall(self, req["caller"], req["branch"], req["slot"])
         if op == "target":
             return foliation_store.target(self, req["key"])
         if op in ("grant", "revoke"):
@@ -295,6 +339,12 @@ class Store:
             return None if emission is None else emission["form"]
         if op == "tick":
             return self.tick(branch, state)
+        if op == "witness-question":
+            step = self.tick(branch, state)
+            if step["op"] != "ask-witness":
+                # The enclosing transaction rolls back any speculative turn.
+                raise ValueError("resident is not issuing a witness question")
+            return step
         if op == "allow-observer":
             return foliation_store.allow_observer(self, branch, state, req["editor"])
         if op == "request-evidence":
@@ -305,7 +355,9 @@ class Store:
             return self.fork(branch, state, str(nat(req["child"])))
         if op == "fill":
             program = language.instantiate(state["program"], req["bindings"])
-            frozen = state["pc"] + int(state["pending"] is not None or state["conflict"] is not None)
+            frozen = state["pc"] + int(state["pending"] is not None or state["conflict"] is not None
+                                      or state.get("witness_pending") is not None
+                                      or any(h["pc"] == state["pc"] for h in state.get("holes", [])))
             if program[:frozen] != state["program"][:frozen]:
                 raise ValueError("fill would change a spent or issued step")
             state["program"] = program
@@ -321,7 +373,11 @@ class Store:
     def turn(self, req):
         if not isinstance(req, dict) or not isinstance(req.get("op"), str):
             raise ValueError("expected a request object")
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice")):
+        if req["op"] == "answer-witness":
+            return hole_provider.answer(self, req["question"])
+        if req["op"] == "deliver-witness":
+            return guarded_holes.deliver(self, str(nat(req["branch"])), req["reply"])
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness")):
             return self.dispatch(req)
 
 

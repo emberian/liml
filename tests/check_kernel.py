@@ -18,6 +18,8 @@ EDGES = (0, 1, 0, 2, 1, 3, 2, 3)
 DEMAND = STATEMENT[3:]
 CATALOG = tuple(n for event in (0, 1, 2, 3) for n in (event, 7, *DEMAND))
 TOKEN = (10, 2, 51, 1)
+CLASS_OFFERS = (11, 3, 11, 17, 23, 12, 3, 13, 17, 23)
+MERGED_RANKS = (0, 0, 1, 1, 2, 1, 3, 3)
 PACKETS = {
     "empty packet": (),
     "truncated header": (2, 0),
@@ -64,6 +66,14 @@ PACKETS = {
     "finite catalog on a leaf": (13, 1, 1, 7, 4, 4, 4, *RANKS, *EDGES, *CATALOG),
     "missing catalog member beyond cut": (13, 0, 1, 7, 4, 4, 3, *RANKS, *EDGES, *CATALOG[:-7]),
     "truncated clock header": (9, 0, 1),
+    "common witness in both current cases": (14, 17, 2, 2, 50, 3, 50, 3, 2, *CLASS_OFFERS),
+    "only the first case supports the witness": (14, 11, 2, 2, 50, 3, 50, 3, 2, *CLASS_OFFERS),
+    "changed cut with still-admissible witness": (14, 17, 2, 2, 50, 2, 50, 3, 2, *CLASS_OFFERS),
+    "hidden anchor has no witness": (14, 17, 0, 0, 0),
+    "truncated member offer": (14, 17, 0, 0, 1, 11, 3, 17),
+    "separate rank classes at a fixed cut": (15, 1, 0, 3, 7, 4, 4, 4, *RANKS, *EDGES, *CATALOG),
+    "merged rank classes at the same cut": (15, 1, 0, 3, 7, 4, 4, 4, *MERGED_RANKS, *EDGES, *CATALOG),
+    "anchor outside the requested group": (15, 1, 0, 3, 8, 4, 4, 4, *MERGED_RANKS, *EDGES, *CATALOG),
     "unknown command": (99, 0, 1),
 }
 
