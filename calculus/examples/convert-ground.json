@@ -1,0 +1,7 @@
+{
+  "op": "check-convert",
+  "facts": [[101, 13, 23]],
+  "context": [],
+  "term": {"known": [101, 13, 23]},
+  "type": {"ground": [{"lit": 101}, {"add": [{"lit": 6}, {"lit": 7}]}]}
+}

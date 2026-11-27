@@ -1,7 +1,7 @@
 Theory vatWire
 Ancestors
   liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair
-  commonWitness clockClass witnessFrames witnessTransport natFrames list option
+  commonWitness clockClass witnessFrames witnessTransport calculusWire residentConvertedTyping natFrames list option
 
 (* The socket host and the compiled worker share a tiny natural-list alphabet.
    Histories and trails preserve the order of the HOL datatypes. *)
@@ -323,8 +323,37 @@ Definition vat_wire_def:
         else if cmd = 14 then do_common_witness args
         else if cmd = 15 then do_clock_class args
         else if cmd = 16 then do_transport args
+        else if cmd = 17 then rc_check_wire args
+        else if cmd = 18 then rc_inst_wire args
+        else if cmd = 19 then rc_check_wire_with cv_decide args
+        else if cmd = 20 then rc_inst_wire_with rc_run_inst args
         else image_wire tokens
 End
+
+Theorem wire_contextual_check:
+  vat_wire (17::rc_check_packet fs G t A) = rc_answer (rc_decide fs G t A)
+Proof
+  simp[vat_wire_def,rc_check_packet_correct]
+QED
+
+Theorem wire_contextual_instantiate:
+  vat_wire (18::rc_inst_packet fs D G args t A B) =
+    rc_answer (rc_inst_check fs D G args t A B)
+Proof
+  simp[vat_wire_def,rc_inst_packet_correct]
+QED
+
+Theorem wire_contextual_conversion:
+  vat_wire (19::rc_check_packet fs G t A) = rc_answer (cv_decide fs G t A)
+Proof
+  simp[vat_wire_def,rc_check_packet_with]
+QED
+
+Theorem wire_contextual_run:
+  vat_wire (20::rc_inst_packet fs D G args t A B) = rc_run_inst fs D G args t A B
+Proof
+  simp[vat_wire_def,rc_inst_packet_with]
+QED
 
 Theorem split_prefix_append:
   !front back. split_prefix (LENGTH front) (front ++ back) = SOME (front,back)
@@ -363,7 +392,7 @@ Proof
 QED
 
 Theorem wire_image_compatible:
-  (cmd < 7 \/ 16 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
+  (cmd < 7 \/ 20 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
 Proof
   rw[vat_wire_def] >> fs[]
 QED

@@ -1,0 +1,6 @@
+{
+  "op": "check",
+  "context": [],
+  "term": {"known": ["$root", "$statement", "$proof"]},
+  "type": {"ground": [{"lit": "$root"}, {"lit": "$statement"}]}
+}

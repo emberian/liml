@@ -1,0 +1,15 @@
+{
+  "op": "run",
+  "context": [],
+  "quote": {
+    "context": [
+      {"ground": [{"var": 1}, {"var": 0}]},
+      "Nat",
+      "Nat"
+    ],
+    "term": {"let": [{"var": 0}, {"seal": [{"var": 3}, {"var": 2}, {"var": 0}]}]},
+    "type": {"ground": [{"var": 2}, {"var": 1}]}
+  },
+  "arguments": [{"known": ["$root", "$statement", "$proof"]}, {"lit": "$statement"}, {"lit": "$root"}],
+  "type": {"ground": [{"lit": "$root"}, {"lit": "$statement"}]}
+}

@@ -1,0 +1,9 @@
+{
+  "bind": [
+    {"reclock": {"lit": 1}},
+    {"bind": [
+      {"await": {"lit": 23}},
+      {"regraft": {"var": 0}}
+    ]}
+  ]
+}

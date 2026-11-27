@@ -1,0 +1,21 @@
+{
+  "bind": [
+    {"ask": {"lit": 23}},
+    {"bind": [
+      {"await": {"var": 0}},
+      {"alt": [
+        {"return": {"var": 0}},
+        {"bind": [
+          {"reclock": {"lit": 1}},
+          {"bind": [
+            {"ask": {"var": 1}},
+            {"bind": [
+              {"reclock": {"lit": 0}},
+              {"await": {"var": 1}}
+            ]}
+          ]}
+        ]}
+      ]}
+    ]}
+  ]
+}

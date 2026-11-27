@@ -3,6 +3,7 @@
 *.dumpedheap
 *.uo
 *.ui
+*.agdai
 *.pyc
 __pycache__/
 .DS_Store

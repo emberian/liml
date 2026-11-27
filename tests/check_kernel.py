@@ -40,6 +40,83 @@ TRANSPORT_EXAMPLES = {
     "surplus data after valid transport":
         ((16, 17, 1, 1, *OLD_CASE, *OLD_CASE, 0), (2,)),
 }
+# Postfix judgments are written by hand, without the JSON frontend. The
+# open telescope declares n : Nat followed by h : Ground(n,5). Its h has
+# type Ground(var 1,5) after the declaration and Ground(var 2,5) under a let.
+TYPED_FACT = (23, 11, 701)
+KNOWN = (4, *TYPED_FACT)
+GROUND = (1, 23, 1, 11, 7)
+TELESCOPE = (6, 0, 0, 1, 5, 7)
+OPEN_GOAL = (0, 1, 1, 5, 7)
+INST_FACT = (23, 5, 701)
+INST_PROOF = (4, *INST_FACT)
+INST_GOAL = (1, 23, 1, 5, 7)
+CALCULUS_EXAMPLES = {
+    "seal a fact from the second admitted triple":
+        ((17, 2, 23, 12, 701, *TYPED_FACT, 1, 23, 1, 11, *KNOWN, 5, *GROUND), (1,)),
+    "the correct receipt ID at a different root":
+        ((17, 1, 24, 11, 701, *KNOWN, *GROUND), (0,)),
+    "an admitted receipt cannot seal a different question":
+        ((17, 1, *TYPED_FACT, 1, 23, 1, 12, *KNOWN, 5, 1, 23, 1, 12, 7), (0,)),
+    "under a let the earlier dependent proof gets the lifted type":
+        ((17, 0, *TELESCOPE, 1, 91, 0, 2, 1, 5, 0, 1, 5, 3, *OPEN_GOAL), (1,)),
+    "a fresh let bound slot cannot replace the outer root in a seal":
+        ((17, 0, *TELESCOPE, 1, 91, 0, 0, 1, 5, 0, 1, 5, 3, *OPEN_GOAL), (0,)),
+    "equal numerical roots do not imply judgmental equality of index syntax":
+        ((17, 1, *TYPED_FACT, *KNOWN, 1, 22, 1, 1, 2, 1, 11, 7), (0,)),
+    "lookup of an unbound contextual variable": ((17, 0, 0, 0, 6), (0,)),
+    "closed literal in a telescope with an unbound root index":
+        ((17, 0, 0, 0, 1, 5, 7, 1, 91, 6), (0,)),
+    "truncated receipt triple": ((17, 1, 23, 11), (2,)),
+    "missing second operand for Add": ((17, 0, 1, 9, 2, 6), (2,)),
+    "context stack contains a term instead of a declaration": ((17, 0, 1, 7, 1, 8, 6), (2,)),
+    "unknown calculus opcode": ((17, 0, 18), (2,)),
+    # Instantiate the open proof h in a closed world. The case for h is
+    # checked at the root chosen by the *older* substitution argument n.
+    "instantiation checks the evidence for the supplied root":
+        ((18, 1, 2, 2, *INST_FACT, 1, 23, *INST_PROOF, *TELESCOPE,
+          0, 0, *OPEN_GOAL, *INST_GOAL), (1,)),
+    "individually valid arguments at incompatible indices":
+        ((18, 1, 2, 2, *INST_FACT, 1, 24, *INST_PROOF, *TELESCOPE,
+          0, 0, *OPEN_GOAL, 1, 24, 1, 5, 7), (0,)),
+    "expected result of instantiation has the wrong index":
+        ((18, 1, 2, 2, *INST_FACT, 1, 23, *INST_PROOF, *TELESCOPE,
+          0, 0, *OPEN_GOAL, 1, 24, 1, 5, 7), (0,)),
+    "reindex open code into a world with an extra binder":
+        ((18, 0, 2, 2, *TELESCOPE, 6, 0, 2, 0, 1, *TELESCOPE,
+          1, 91, 0, 1, 3, *OPEN_GOAL, 0, 2, 1, 5, 7), (1,)),
+    "empty substitution is valid only for the empty telescope":
+        ((18, 0, 0, 1, 6, 0, 0, 6, 6), (0,)),
+    "declared substitution argument is absent from the tape":
+        ((18, 0, 1, 1, 6, 0, 0, 6, 6), (2,)),
+    "conversion admits a seal at an arithmetically equal root":
+        ((19, 1, *TYPED_FACT, 1, 22, 1, 1, 2, 1, 11, *KNOWN, 5, *GROUND), (1,)),
+    "open conversion preserves the coefficient of a root variable":
+        ((19, 0, *TELESCOPE, 0, 0, 1, 0, 0, 1, 2, 1, 5, 7), (1,)),
+    "agreeing when a variable is zero does not establish open conversion":
+        ((19, 0, *TELESCOPE, 0, 0, 0, 1, 0, 1, 2, 1, 5, 7), (0,)),
+    "a proof ticket whose numerical value matches the query is still evidence":
+        ((19, 1, 23, 11, 11, 4, 23, 11, 11, 1, 23, 4, 23, 11, 11, 7), (0,)),
+    "arithmetic conversion still requires the actual admitted proof":
+        ((19, 0, *KNOWN, 1, 22, 1, 1, 2, 1, 11, 7), (0,)),
+    "run a closed instantiation and obtain the proof ticket":
+        ((20, 1, 2, 2, *INST_FACT, 1, 23, *INST_PROOF, *TELESCOPE,
+          0, 0, *OPEN_GOAL, *INST_GOAL), (1, 701)),
+    "evaluate a let that uses its argument twice":
+        ((20, 0, 1, 1, 1, 42, 6, 0, 0, 0, 0, 2, 0, 0, 0, 1, 2, 3, 6, 6),
+         (1, 126)),
+    "checked execution adds naturals beyond machine word size":
+        ((20, 0, 0, 0, 1, 1 << 97, 1, 19, 2, 6, 6), (1, (1 << 97) + 19)),
+    "a completed hole cannot discharge a different question at run time":
+        ((20, 1, 2, 2, 23, 6, 701, 1, 23, *INST_PROOF, *TELESCOPE,
+          0, 0, *OPEN_GOAL, *INST_GOAL), (0,)),
+    "an open instantiation checks but cannot run":
+        ((20, 0, 2, 2, *TELESCOPE, 6, 0, 2, 0, 1, *TELESCOPE,
+          1, 91, 0, 1, 3, *OPEN_GOAL, 0, 2, 1, 5, 7), (0,)),
+    "a run packet lacking its result type is malformed":
+        ((20, 0, 0, 0, 1, 1, 6), (2,)),
+}
+EXPECTED_EXAMPLES = {**TRANSPORT_EXAMPLES, **CALCULUS_EXAMPLES}
 PACKETS = {
     "empty packet": (),
     "truncated header": (2, 0),
@@ -94,7 +171,7 @@ PACKETS = {
     "separate rank classes at a fixed cut": (15, 1, 0, 3, 7, 4, 4, 4, *RANKS, *EDGES, *CATALOG),
     "merged rank classes at the same cut": (15, 1, 0, 3, 7, 4, 4, 4, *MERGED_RANKS, *EDGES, *CATALOG),
     "anchor outside the requested group": (15, 1, 0, 3, 8, 4, 4, 4, *MERGED_RANKS, *EDGES, *CATALOG),
-    **{name: words for name, (words, _) in TRANSPORT_EXAMPLES.items()},
+    **{name: words for name, (words, _) in EXPECTED_EXAMPLES.items()},
     "unknown command": (99, 0, 1),
 }
 
@@ -124,8 +201,8 @@ def main():
         raise SystemExit(f"HOL produced {len(expected)} answers for {len(PACKETS)} packets:\n{output}")
 
     for (name, tokens), oracle in zip(PACKETS.items(), expected):
-        if name in TRANSPORT_EXAMPLES:
-            expected_reply = TRANSPORT_EXAMPLES[name][1]
+        if name in EXPECTED_EXAMPLES:
+            expected_reply = EXPECTED_EXAMPLES[name][1]
             if tuple(map(int, oracle)) != expected_reply:
                 raise SystemExit(f"{name}: HOL returned {oracle}, expected {expected_reply}")
         # The adapter accepts leading zeroes and varied whitespace.

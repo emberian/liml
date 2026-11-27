@@ -1,0 +1,6 @@
+{
+  "op": "quote",
+  "context": [{"ground": [{"lit": 81}, {"var": 0}]}, "Nat"],
+  "term": {"seal": [{"lit": 81}, {"var": 1}, {"var": 0}]},
+  "type": {"ground": [{"lit": 81}, {"var": 1}]}
+}

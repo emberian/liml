@@ -7,6 +7,13 @@ Libs
 val _ = translation_extends "std_prelude";
 val _ = use_full_type_names := false;
 
+(* CakeML has first-class functions. Materialize the two arithmetic primitives
+   used as functions during binder lifting and free-variable enumeration. *)
+val succ_fun = prove (“SUC = (λn. n + 1)”, simp[FUN_EQ_THM,arithmeticTheory.ADD1]);
+val lift_eqs = map (fn opn => AP_TERM opn succ_fun) [“rc_ren”, “rc_tren”];
+val pred_fun = prove (“PRE = (λn. if n < 1 then 0 else n - 1)”,
+  simp[FUN_EQ_THM] >> Cases >> simp[]);
+
 (* Use the actual defining equations, including the validator and the
    destination's once-only gate. Each translation creates a closure theorem. *)
 val _ = map translate [
@@ -55,11 +62,38 @@ val _ = map translate [
   (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] vatWireTheory.mask_ready_def),
   vatWireTheory.do_settlement_def, vatWireTheory.do_projection_def, vatWireTheory.do_view_members_def,
   vatWireTheory.do_common_witness_def, vatWireTheory.do_clock_class_def,
-  vatWireTheory.do_transport_def
+  vatWireTheory.do_transport_def,
+  residentCalculusTheory.rc_cons_def, residentCalculusTheory.rc_up_def,
+  residentCalculusTheory.rc_ren_def, (PURE_REWRITE_RULE lift_eqs residentCalculusTheory.rc_lift_def),
+  residentCalculusTheory.rc_sub_def, residentCalculusTheory.rc_tsub_def,
+  residentCalculusTheory.rc_tren_def, residentCalculusTheory.rc_one_def,
+  (PURE_REWRITE_RULE lift_eqs residentCalculusTheory.rc_lookup_def),
+  residentCheckerTheory.rc_infer_def, residentCheckerTheory.rc_type_check_def,
+  residentCheckerTheory.rc_context_check_def,
+  (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] residentCheckerTheory.rc_admits_def),
+  residentCheckerTheory.rc_decide_def, residentCheckerTheory.rc_list_sub_def,
+  residentCheckerTheory.rc_check_args_def, residentCheckerTheory.rc_inst_check_def,
+  calculusFramesTheory.rc_unpack_def, calculusFramesTheory.rc_context_of_def,
+  calculusWireTheory.rc_read_facts_def, calculusWireTheory.rc_read_types_def,
+  calculusWireTheory.rc_read_terms_def, calculusWireTheory.rc_answer_def,
+  calculusWireTheory.rc_check_wire_with_def, calculusWireTheory.rc_check_wire_def,
+  calculusWireTheory.rc_inst_wire_with_def, calculusWireTheory.rc_inst_answer_def,
+  calculusWireTheory.rc_inst_wire_def, residentCalculusTheory.rc_eval_def,
+  residentCheckerTheory.rc_run_inst_def, optionTheory.OPTION_BIND_def,
+  residentConversionTheory.cv_zero_def, residentConversionTheory.cv_basis_def,
+  (PURE_REWRITE_RULE [pred_fun] residentConversionTheory.cv_support_def), residentConversionTheory.cv_index_equal_def,
+  residentConversionTheory.cv_type_equal_def, residentConvertedTypingTheory.cv_infer_def,
+  residentConvertedTypingTheory.cv_wft_def, residentConvertedTypingTheory.cv_wfctx_def,
+  residentConvertedTypingTheory.cv_decide_def
 ];
 
 val _ = next_ml_names := ["vat_wire"];
 val wire_cert = translate vatWireTheory.vat_wire_def;
+(* Keep the machine's total calling convention observable here. A translation
+   that acquires a side condition no longer implements this protocol. *)
+val _ = if null (hyp wire_cert) andalso
+           aconv (concl wire_cert) “(LIST_TYPE NUM --> LIST_TYPE NUM) vat_wire vat_wire_v”
+        then () else raise Fail "vat_wire translation acquired a precondition";
 Theorem worker_certificate = wire_cert
 
 val kernel_state = get_ml_prog_state () |> ml_progLib.clean_state |> ml_progLib.remove_snocs;

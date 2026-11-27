@@ -1,0 +1,7 @@
+{
+  "op": "instantiate",
+  "facts": [[101, 13, 23]],
+  "context": [],
+  "arguments": [{"known": [101, 13, 23]}, {"lit": 13}],
+  "type": {"ground": [{"lit": 101}, {"lit": 13}]}
+}
