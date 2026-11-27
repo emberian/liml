@@ -10,6 +10,9 @@ From the repository root, run these commands with Python 3.10+, a C compiler, an
 make observe    # Receive a reader, change what it observes, run it on two captures
 make refoliate  # Run an emitted clock on a suspended builder after a new event arrives
 make witness    # Reopen a screenshot waiting for a proof from another vat (requires Candle)
+make transport  # Carry a checked proof through a new clock and two platform births
+make spatial    # Inspect and extend a live cut in your browser on localhost
+make escrow     # Settle a maintenance quote using a transported witness
 make resident   # Fork an open program, fill it differently and reopen both journals
 make demo       # Original address machine and cross-process handoff
 make test
@@ -22,6 +25,8 @@ The source programs and changes of instrument are in [the example](examples/revi
 In `make refoliate`, a build has evidence for a platform at one toolchain root. A second platform report becomes visible while the build is waiting. A resident asks another world for a calendar, then computes a new causal grading from its answer. One builder has promised that **every** visible platform is covered. Another needs **some** covered platform. The same edit to their clocks has different consequences for those promises. One builder can commit immediately after its outstanding question returns. The other must obtain the second report and can still lose the right to write. See [resident clocks, evidence and regraft](FOLIATIONS.md).
 
 In `make witness`, the cut contains the same three platforms throughout. Refoliation changes which platforms must share one deployment decision. A resident asks another vat for an image and a Candle proof that every member of the merged class accepts it. Both vats restart while the proof is in flight. The continuation rechecks its hole against the live class and eventually installs a different image. See [the guarded-hole protocol and replay instructions](WITNESSES.md).
+
+In `make transport`, the registry sends the release vat a program. The release vat fills its open parameter, runs it, and disconnects from the registry. The program can still change its own clock and derive a theorem for the new observation. When another platform joins, it sends the registry just that platform’s acceptance table and the image it already carries. The [transport guide](TRANSPORT.md) includes a resumable capture, the composition law, a spatial view of the actual journal, and an escrow whose payment consumes a transported quote.
 
 The earlier vat remains the source of both recordings. Each address image contains code, a captured slot, an ordered history and its settlement state. The vat can move under a stable reference or fork with a fresh one. Run `python3 examples/living_image.py members.json` to place those vats on configured members. See [cluster setup](cluster/README.md).
 

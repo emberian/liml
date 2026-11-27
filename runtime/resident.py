@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import language, foliation_store, guarded_holes, hole_provider
+from . import escrow, language, foliation_store, guarded_holes, hole_provider
 
 
 def packed(value):
@@ -48,7 +48,7 @@ class Store:
         self.db = sqlite3.connect(path, timeout=20, isolation_level=None)
         try:
             self.db.execute("PRAGMA synchronous=FULL")
-            self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA)
+            self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA + escrow.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (str(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != str(world):
@@ -84,6 +84,7 @@ class Store:
         return state
 
     def save(self, branch, state):
+        escrow.observe(self, branch, state)
         self.db.execute("UPDATE branches SET state=? WHERE id=?", (packed(state), branch))
 
     def new_branch(self, branch, state):
@@ -282,6 +283,8 @@ class Store:
 
     def dispatch(self, req):
         op = req["op"]
+        if op.startswith("escrow-"):
+            return escrow.dispatch(self, req)
         if op == "publish-history":
             return foliation_store.publish_history(self, req)
         if op == "publish-witnesses":
@@ -377,8 +380,13 @@ class Store:
             return hole_provider.answer(self, req["question"])
         if req["op"] == "deliver-witness":
             return guarded_holes.deliver(self, str(nat(req["branch"])), req["reply"])
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness")):
-            return self.dispatch(req)
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "escrow-ledger")):
+            result = self.dispatch(req)
+        if req["op"] == "tick" and result["op"] == "compose-witness":
+            # The issued local job is durable. Replaying a Candle certificate
+            # releases the writer lock and checks the route again at admission.
+            return guarded_holes.complete_local(self, str(nat(req["branch"])), result["question"])
+        return result
 
 
 def serve(db_path, world, kernel=None):

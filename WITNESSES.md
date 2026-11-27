@@ -37,7 +37,30 @@ If a later tick discovers that a pending request belongs to a displaced view or 
 
 The receiver runs Candle outside its database write transaction. Immediately before binding the candidate it reads the current proposal again under the writer lock, checks the ticket, and compares the certified judgment with the current one. The native checker validates membership for every case. At a later use, the owner checks that the stored proof still names the active judgment. A new clock can reopen a filled binding before the next instruction consumes it. Regrafting also checks the write grant and target version. A valid proof can supply an operand even after a grant rotates, while the old proposal has lost its authority to write.
 
-Scope equality in this profile is exact. It covers the owner, branch, immutable history, anchor, level, group, cut or leaf, quantifier, complete grading and membership, and each class member's alternatives. Even a change of clock units can require a fresh proof. The theory of recalibration identifies when the same class survives; transporting a certificate along a proved equivalence would be a further operation. [HOL4 class projection](hol/clockClassScript.sml) · [Current-cut decision](hol/commonWitnessScript.sml) · [Executable admission theorem](cake/witnessAdmissionScript.sml)
+Every use checks a claim naming the owner, branch, immutable history, anchor, level, group, cut or leaf, quantifier, complete grading and membership, and each class member's alternatives. The original `await-common` form asks for a fresh proof on a change of scope. A resident can also supply a transport expression to reuse evidence in the proof of the new claim. [HOL4 class projection](hol/clockClassScript.sml) · [Current-cut decision](hol/commonWitnessScript.sml)
+
+## Authoring the transport
+
+This resident offers archived proofs for platforms that were visible in the immediately preceding fiber and still accept the candidate. A returning platform goes back to the provider under this particular policy.
+
+```json
+{"await-common": {
+  "world": 20, "root": 81, "anchor": 11, "cite": [],
+  "transport": {"if": [{"case": "existed"},
+                       {"if": [{"case": "accepts"}, {"add": [1, {"case": "id"}]}, 0]},
+                       0]}
+}}
+```
+
+The machine evaluates the expression on each target premise. Returning zero leaves an obligation. Returning `k + 1` offers the archived proof from event `k`. A target can use that donor only under the same event ID and matching contract, once the receiver has checked the evidence. This preserves identity when two platforms happen to list the same alternatives. The simpler expression `{"add": [1, {"case": "id"}]}` also offers a previously culled event's proof when its platform returns.
+
+The case binder supplies `id`, `existed`, `candidate`, `old_history`, `new_history`, `old_level`, `new_level`, and `accepts`. The two boolean fields use 0 and 1. A policy can also read a cited receipt, use a previously checked `witness`, or await a `param`. A maker can `emit` a form with some parameters specialized. Its recipient can `plant` the form and `fill` an open parameter with an expression such as the donor selection above. At execution, the case belongs to the recipient's current target. A literal statement index cannot reach the synthetic case row. [Compiled policy and composition theorems](hol/transportSourceScript.sml) · [Source and execution examples](tests/test_transport_language.py)
+
+### What travels on a ticket
+
+The original fill fixes the witness for a transport. Its receipt can move between observations of the same anchor in the same branch, under the same provider and sealed inventory, along a conservative history extension. A fork or a different inventory starts a fresh family. If all selected rows have evidence, the owner checks the new Candle theorem locally, including while the provider is offline. Otherwise the provider receives the target scope, the fixed candidate, and the outstanding case contracts. The scope still identifies the whole cut. If the inventory or a new case rejects that candidate, the hole records a refusal. The original proof and candidate remain inspectable.
+
+In the owner journal, `fill.question.claim` describes the actual ticket. On a transported fill, `fill.claim` describes the complete theorem for the target. `fill.transport.sources` identifies each carried case and the digest of the receipt used for it. The immediate predecessor can differ from that receipt when an older case returns. `residual` names every contract sent for attestation, `unseen` names contracts absent from the family's archive, and `delta_event_sha256` identifies a successful remote attestation. Local and remote jobs survive restart. Admission rechecks the selected route and current cut after Candle returns. [Journal implementation](runtime/witness_transport.py) · [Offline return and birth](tests/test_transport_archive.py) · [Restart during local replay](tests/test_local_transport_race.py)
 
 ## Running with Candle
 

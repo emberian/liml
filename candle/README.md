@@ -68,3 +68,23 @@ The proof object carries its profile, the membership steps and the digest of the
 To inspect a portable proof, save the owner’s `{"scope":[...],"cases":[...]}` claim and the provider’s addressed reply. From the repository root run `python3 -m candle.common claim.json reply.json --save-event witness.event`. The event contains the independently checked kernel sequent and its logical context. The custodian additionally checks the ticket, live class, and witness before making it available to the continuation.
 
 An installed x86-64 Linux Candle can run directly with `CANDLE_ROOT` set to its checkout. The default is `~/dev/candle`. For a local Linux/amd64 binary under Docker, set `CANDLE_DOCKER_TREE` to the built Candle source tree containing `candle/build/cake`. With default configuration the repo also recognizes an installed tree at `build/candle-docker`. The runner mounts the tree read-only, uses the existing `debian:bookworm-slim` image and disables networking. Sites with their own runner can set `CANDLE_RUNNER` to a JSON argument vector. These settings belong to the local custodian.
+
+## Transporting a checked witness through a clock change
+
+Suppose the old observation had platform 11 with offers `[7,9]` and witness 7. The new clock groups platform 12 with it. Platform 12 offers `[9,7]`. The owner can ask for one proof step for platform 12 and keep the proof already held for platform 11. The residual receipt uses the new scope and contains just platform 12. The following constructs the complete target receipt from those two inputs.
+
+```python
+from candle.transport import compose
+
+target = {"scope": new_scope, "cases": [[12, [9, 7]], [11, [7, 9]]]}
+proof = compose(target, 7, [
+    {"claim": old_claim, "proof": old_proof},
+    {"claim": delta_claim, "proof": delta_proof},
+], source_for_case=[1, 0])
+```
+
+A source can itself be a transported receipt. For each selected row the owner replays its source theorem in Candle, specializes the universally quantified acceptance predicate to use the destination context, and projects the row’s membership proof and conditional acceptance statement. The conclusion still requires evidence for the destination’s admissible alternatives. For a pure clock change, this gives the same row proofs specialized at the new scope. The ordered row, complete offer and candidate remain in the kernel-checked proposition. The owner supplies the eligibility of an archived receipt, the authenticity of a new delta and the authority to act at this cut. Those facts concern the vat’s journal.
+
+The receipt records a derivation graph. Its leaves contain the original witness steps and anchored scopes. Each internal row names its supplying theorem and row index. The standalone replay command above rechecks every archived event and reconstructs the target sequent. The order of rows in the target determines the order of conjuncts in the exported sequent. Composing two routes with the same target, candidate and verified rows produces the same exported sequent even when their derivation graphs differ.
+
+For long runs the producer composes chains of row projections back to their original leaves after twelve graph nodes or 192 row appearances. It checks the theorem event for each intermediate receipt before shortening its route. The compact result can be replayed from its selected original leaf derivations. Previous checkpoints still carry their intermediate receipts. The finite profile admits up to 64 target rows and one original leaf per row. [Proof transport](transport.py)

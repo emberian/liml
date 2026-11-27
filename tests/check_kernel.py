@@ -8,7 +8,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 
 # Newest event first. For settle, the two 9s separate the expected history,
-# receipt history and trail. These are inputs only: HOL supplies every answer.
+# receipt history and trail.
 CHOOSE = (2, 1, 0, 4)  # tip, first, home, if-arrival
 CROSSED = (2, 1, 1, 9, 2, 1, 1, 9, 2, 0, 1)
 QUESTION = (10, 2, 0, 20, 7, 3, 13)
@@ -20,6 +20,26 @@ CATALOG = tuple(n for event in (0, 1, 2, 3) for n in (event, 7, *DEMAND))
 TOKEN = (10, 2, 51, 1)
 CLASS_OFFERS = (11, 3, 11, 17, 23, 12, 3, 13, 17, 23)
 MERGED_RANKS = (0, 0, 1, 1, 2, 1, 3, 3)
+# Complete archived contracts have an identity and an ordered list of offers.
+# In each successful reply, one bit per target says which exact rows survive.
+OLD_CASE = (11, 2, 17, 23)
+NEW_CASE = (12, 1, 17)
+TRANSPORT_EXAMPLES = {
+    "clock change with identical contracts":
+        ((16, 17, 1, 1, *OLD_CASE, *OLD_CASE), (1, 1)),
+    "grown fiber with only the new case outstanding":
+        ((16, 17, 1, 2, *OLD_CASE, *NEW_CASE, *OLD_CASE), (1, 0, 1)),
+    "reappearing archived case after a shrink":
+        ((16, 17, 2, 1, *OLD_CASE, *NEW_CASE, *OLD_CASE), (1, 1)),
+    "same case identity with reordered offers":
+        ((16, 17, 1, 1, *OLD_CASE, 11, 2, 23, 17), (1, 0)),
+    "removed all targets":
+        ((16, 17, 1, 0, *OLD_CASE), (1,)),
+    "archived witness invalid even for empty target":
+        ((16, 9, 1, 0, *OLD_CASE), (0,)),
+    "surplus data after valid transport":
+        ((16, 17, 1, 1, *OLD_CASE, *OLD_CASE, 0), (2,)),
+}
 PACKETS = {
     "empty packet": (),
     "truncated header": (2, 0),
@@ -74,6 +94,7 @@ PACKETS = {
     "separate rank classes at a fixed cut": (15, 1, 0, 3, 7, 4, 4, 4, *RANKS, *EDGES, *CATALOG),
     "merged rank classes at the same cut": (15, 1, 0, 3, 7, 4, 4, 4, *MERGED_RANKS, *EDGES, *CATALOG),
     "anchor outside the requested group": (15, 1, 0, 3, 8, 4, 4, 4, *MERGED_RANKS, *EDGES, *CATALOG),
+    **{name: words for name, (words, _) in TRANSPORT_EXAMPLES.items()},
     "unknown command": (99, 0, 1),
 }
 
@@ -103,6 +124,10 @@ def main():
         raise SystemExit(f"HOL produced {len(expected)} answers for {len(PACKETS)} packets:\n{output}")
 
     for (name, tokens), oracle in zip(PACKETS.items(), expected):
+        if name in TRANSPORT_EXAMPLES:
+            expected_reply = TRANSPORT_EXAMPLES[name][1]
+            if tuple(map(int, oracle)) != expected_reply:
+                raise SystemExit(f"{name}: HOL returned {oracle}, expected {expected_reply}")
         # The adapter accepts leading zeroes and varied whitespace.
         payload = "\t " + "\n ".join(f"{n:02d}" for n in tokens) + " \n"
         actual = run([kernel], payload).split()

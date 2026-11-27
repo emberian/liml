@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Causal atlas · Live Image ML</title>
+    <style>
+    :root {
+      color-scheme: dark;
+      --ink: #e4ede9;
+      --muted: #a5b6b8;
+      --rule: #344750;
+      --base: #111c24;
+      --mint: #b2e9c8;
+      --gold: #f7bb77;
+      --mono: ui-monospace,SFMono-Regular,Menlo,monospace;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    html,
+    body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--base);
+      color: var(--ink);
+      font: 15px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    }
+    body {
+      max-width: 1800px;
+      margin: auto;
+    }
+    header,
+    footer,
+    .tools,
+    .scope,
+    .key {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    header {
+      justify-content: space-between;
+      border-bottom: 1px solid var(--rule);
+      padding: 24px clamp(16px,4vw,60px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      letter-spacing: -.03em;
+    }
+    .brand b {
+      font-size: 21px;
+    }
+    .sig {
+      width: 27px;
+      height: 27px;
+      border: 2px solid var(--mint);
+      transform: rotate(30deg);
+      border-radius: 2px;
+      box-shadow: inset 0 0 0 4px var(--base),inset 0 0 0 5px #659f9a;
+    }
+    .scope,
+    .mono,
+    dt,
+    #count,
+    .kicker,
+    footer {
+      font: 12px/1.55 var(--mono);
+    }
+    .scope {
+      color: var(--muted);
+      gap: 9px;
+    }
+    .scope i {
+      width: 7px;
+      height: 7px;
+      background: var(--mint);
+      border-radius: 50%;
+    }
+    main {
+      padding: 28px clamp(16px,4vw,60px) 18px;
+    }
+    .heading {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 19px;
+    }
+    h1 {
+      font: 500 clamp(35px,4.5vw,60px)/1.08 Georgia,serif;
+      letter-spacing: -.055em;
+      margin: 0;
+    }
+    label,
+    dt,
+    .kicker {
+      color: var(--muted);
+    }
+    select,
+    button {
+      font: inherit;
+      color: var(--ink);
+      background: #1c2a33;
+      border: 1px solid #4b626a;
+      border-radius: 5px;
+      padding: 8px 12px;
+      min-height: 36px;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover {
+      border-color: var(--mint);
+    }
+    button:disabled {
+      opacity: .45;
+      cursor: default;
+    }
+    button:focus-visible,
+    select:focus-visible,
+    canvas:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+    select {
+      max-width: 100%;
+    }
+    .clock {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0,1fr) 290px;
+      min-height: 490px;
+      border: 1px solid var(--rule);
+      border-radius: 9px;
+      overflow: hidden;
+    }
+    .viewport {
+      position: relative;
+      background: #12252c;
+      min-width: 0;
+    }
+    .viewport canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      min-height: 490px;
+      position: absolute;
+      inset: 0;
+      touch-action: none;
+      cursor: grab;
+    }
+    .viewport canvas:active {
+      cursor: grabbing;
+    }
+    .tools {
+      position: absolute;
+      bottom: 14px;
+      right: 14px;
+      gap: 4px;
+    }
+    .tools button {
+      padding: 5px 10px;
+      background: #172a32;
+      box-shadow: 0 2px 6px #0b161d44;
+    }
+    .screen-note {
+      position: absolute;
+      top: 14px;
+      left: 15px;
+      color: #c1d1d0;
+      background: #14272df0;
+      border: 1px solid #496165;
+      border-radius: 5px;
+      padding: 5px 9px;
+      pointer-events: none;
+    }
+    aside {
+      padding: 23px 22px;
+      background: #18252e;
+      border-left: 1px solid var(--rule);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    h2 {
+      font: 500 27px/1.15 Georgia,serif;
+      margin: 0;
+    }
+    aside label {
+      display: block;
+      font: 12px var(--mono);
+      margin-bottom: 7px;
+    }
+    aside select {
+      width: 100%;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 8px;
+      margin: 0;
+      padding: 15px 0;
+      border-block: 1px solid var(--rule);
+    }
+    dd {
+      margin: 0;
+      font: 13px/1.5 var(--mono);
+      overflow-wrap: anywhere;
+      text-align: right;
+    }
+    .evidence {
+      min-height: 72px;
+    }
+    .status {
+      font-size: 16px;
+      font-weight: 600;
+      margin: 0;
+    }
+    .desc {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 4px 0 0;
+    }
+    .digest {
+      white-space: pre-line;
+      display: block;
+      font: 11px/1.6 var(--mono);
+      overflow-wrap: anywhere;
+      color: var(--mint);
+      margin-top: 6px;
+    }
+    #advance {
+      background: var(--mint);
+      color: #102329;
+      border: 0;
+      font-weight: 600;
+    }
+    #notice {
+      font-size: 13px;
+      color: var(--gold);
+      margin: 0;
+    }
+    #notice:empty {
+      display: none;
+    }
+    .bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 13px;
+    }
+    .key {
+      gap: 14px;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .key span {
+      white-space: nowrap;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      display: inline-block;
+      border-radius: 50%;
+      margin-right: 5px;
+    }
+    footer {
+      color: var(--muted);
+      margin-top: 25px;
+      border-top: 1px solid var(--rule);
+      padding-top: 12px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    [hidden] {
+      display: none!important;
+    }
+    @media (max-width:780px) {
+      .heading {
+        align-items: start;
+        flex-direction: column;
+      }
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      .viewport {
+        min-height: 360px;
+      }
+      .viewport canvas {
+        min-height: 360px;
+      }
+      aside {
+        border-left: 0;
+        border-top: 1px solid var(--rule);
+        gap: 10px;
+      }
+      .bar {
+        align-items: start;
+      }
+      .key {
+        gap: 7px;
+      }
+      .scope {
+        font-size: 11px;
+      }
+      header {
+        padding-block: 15px;
+      }
+      .clock {
+        flex-wrap: wrap;
+      }
+      .screen-note {
+        font-size: 10px;
+      }
+    }
+    @media (prefers-reduced-motion:reduce) {
+      * {
+        scroll-behavior: auto;
+      }
+    }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div
+        class="brand"><span class="sig" aria-hidden="true"></span><b>Live Image ML</b></div>
+      <div
+        class="scope"><i aria-hidden="true"></i><span id="world"></span></div>
+    </header>
+    <main>
+      <div class="heading">
+        <h1>Causal atlas</h1>
+        <div
+          class="clock"><label for="frame">Journal cut</label><select id="frame"></select></div>
+      </div>
+      <div class="layout">
+        <section class="viewport" aria-label="Spatial encounter">
+          <canvas id="map" tabindex="0"
+            aria-label="Planar event chart. Drag or use arrow keys to pan. Pick an event or use the focus selector."></canvas>
+          <div id="count" class="screen-note"></div>
+          <div
+            class="tools"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit">Fit</button></div>
+        </section>
+        <aside><h2>Event focus</h2><div><label for="focus">Pick in this viewport</label><select id="focus"></select></div>
+<dl><dt>History</dt><dd id="root">—</dd><dt>Site</dt><dd id="site">—</dd><dt>Base time</dt><dd id="time">—</dd><dt>Clock rank</dt><dd id="rank">—</dd><dt>View level</dt><dd id="level">—</dd></dl>
+<div class="evidence"><p class="status" id="status"></p><p class="desc" id="description"></p><code class="digest" id="digest"></code></div><button id="advance" hidden></button><p id="notice" role="status"></p></aside>
+      </div>
+      <div
+        class="bar"><div class="key"><span><i class="dot" style="background:#90aebf"></i>Observed</span><span><i class="dot" style="background:#f7bb77"></i>Awaiting</span><span><i class="dot" style="background:#b2e9c8"></i>Checked</span><span><i class="dot" style="background:#b9acf2"></i>Carried</span></div><button id="export">Save viewport</button></div>
+      <footer><span>Drag to pan · Scroll to zoom · Click to inspect</span><span>Arrows follow causal edges</span></footer>
+    </main>
+    <script type="application/json" id="scene">
+    "__VAT_SCENE__"
+    </script>
+    <script>
+    "use strict";
+    const original = document.documentElement.cloneNode(true);
+    const byId = (id) => document.getElementById(id);
+    const canvas = byId("map"), ctx = canvas.getContext("2d");
+    let scene = JSON.parse(byId("scene").textContent);
+    let frame,
+      focus,
+      camera = { x: 0, y: 0, z: 1 },
+      width = 0,
+      height = 0,
+      drag = null,
+      visible = [],
+      busy = false,
+      restoreViewport = true;
+    const tones = {
+      observed: "#90aebf",
+      requested: "#f7bb77",
+      checked: "#b2e9c8",
+      carried: "#b9acf2",
+      stale: "#e19e9e",
+      pending: "#cab7db",
+      blocked: "#e19e9e",
+    };
+    const descriptions = {
+      observed: ["Observed", "The owner recorded this event at the selected cut."],
+      requested: [
+        "Awaiting witness",
+        "The resident requested evidence for this case.",
+      ],
+      checked: [
+        "Candle proof checked",
+        "The owner accepted the reply at this cut.",
+      ],
+      carried: [
+        "Evidence carried",
+        "A source theorem supplied this case in the destination proof.",
+      ],
+      pending: [
+        "Reuse proposed",
+        "The resident selected stored evidence. Its destination proof is pending.",
+      ],
+      blocked: ["No witness", "The provider returned no witness for the request."],
+      stale: [
+        "Reply out of scope",
+        "The returned evidence named an earlier scope.",
+      ],
+    };
+    function projected(n) {
+      return {
+        x: (n.x - camera.x) * camera.z + width / 2,
+        y: (n.y - camera.y) * camera.z + height / 2,
+      };
+    }
+    function inView(n) {
+      const p = projected(n);
+      return p.x >= 0 && p.x < width && p.y >= 0 && p.y < height;
+    }
+    function replaceOptions(select, pairs, value) {
+      select.replaceChildren(...pairs.map(([v, t]) => new Option(t, v)));
+      select.value = value ?? "";
+    }
+    function fit() {
+      const ns = frame.nodes;
+      if (!ns.length) {
+        camera = { x: 0, y: 0, z: 1 };
+        return;
+      }
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const n of ns) {
+        x0 = Math.min(x0, n.x);
+        x1 = Math.max(x1, n.x);
+        y0 = Math.min(y0, n.y);
+        y1 = Math.max(y1, n.y);
+      }
+      camera = {
+        x: (x0 + x1) / 2,
+        y: (y0 + y1) / 2,
+        z: Math.max(
+          1e-12,
+          Math.min(
+            2.5,
+            (width - 105) / Math.max(x1 - x0, 100),
+            (height - 130) / Math.max(y1 - y0, 100),
+          ),
+        ),
+      };
+    }
+    function size() {
+      const rect = canvas.getBoundingClientRect(), first = !width;
+      width = rect.width;
+      height = rect.height;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (restoreViewport && scene.viewport) {
+        const saved = scene.viewport;
+        camera = {
+          x: saved.x,
+          y: saved.y,
+          z: Math.min(width / saved.width, height / saved.height),
+        };
+        if (first) focus = saved.focus;
+      } else if (first) fit();
+      draw();
+    }
+    function drawGrid() {
+      ctx.fillStyle = "#142830";
+      ctx.fillRect(0, 0, width, height);
+      const spacing = 44;
+      const dx = (-camera.x * camera.z + width / 2) % spacing,
+        dy = (-camera.y * camera.z + height / 2) % spacing;
+      ctx.beginPath();
+      ctx.strokeStyle = "#263e46";
+      ctx.lineWidth = .7;
+      for (let x = dx - spacing; x < width; x += spacing) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+      }
+      for (let y = dy - spacing; y < height; y += spacing) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+      }
+      ctx.stroke();
+    }
+    function edge(a, b) {
+      const p = projected(a),
+        q = projected(b),
+        dx = q.x - p.x,
+        dy = q.y - p.y,
+        len = Math.hypot(dx, dy);
+      if (len < 50) return;
+      const ux = dx / len, uy = dy / len;
+      const x = q.x - ux * 22, y = q.y - uy * 22;
+      ctx.strokeStyle = "#75939b";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - ux * 8 - uy * 3.5, y - uy * 8 + ux * 3.5);
+      ctx.lineTo(x - ux * 8 + uy * 3.5, y - uy * 8 - ux * 3.5);
+      ctx.fill();
+    }
+    function node(n) {
+      const { x, y } = projected(n),
+        color = tones[n.status],
+        active = n.id === focus;
+      ctx.save();
+      ctx.translate(x, y);
+      if (active) {
+        ctx.strokeStyle = "#f5e8c8";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, 0, 2 * Math.PI);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = "#0c1e27";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.lineTo(14, -6);
+      ctx.lineTo(14, 9);
+      ctx.lineTo(0, 17);
+      ctx.lineTo(-14, 9);
+      ctx.lineTo(-14, -6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-14, -6);
+      ctx.lineTo(0, 2);
+      ctx.lineTo(14, -6);
+      ctx.moveTo(0, 2);
+      ctx.lineTo(0, 17);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(8, -6);
+      ctx.lineTo(0, -2);
+      ctx.lineTo(-8, -6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = (active ? "bold " : "") + "13px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const label = "E" + n.id, w = ctx.measureText(label).width;
+      ctx.fillStyle = "#142830";
+      ctx.fillRect(-w / 2 - 4, 27, w + 8, 17);
+      ctx.fillStyle = "#edf3ee";
+      ctx.fillText(label, 0, 36);
+      ctx.restore();
+    }
+    function draw() {
+      drawGrid();
+      visible = frame.nodes.filter(inView);
+      const vis = new Map(visible.map((n) => [n.id, n]));
+      const selected = vis.get(focus);
+      const leaf = selected?.member
+        ? visible.filter((n) => n.member && n.rank === selected.rank)
+        : [];
+      // Highlight the selected part of the clock fiber independently of the causal edges.
+      for (const member of leaf) {
+        const p = projected(member);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 23, 0, 2 * Math.PI);
+        ctx.fillStyle = "#77b3aa18";
+        ctx.strokeStyle = "#81afa9";
+        ctx.lineWidth = 1;
+        ctx.fill();
+        ctx.stroke();
+      }
+      for (const [a, b] of frame.edges) {
+        if (vis.has(a) && vis.has(b)) edge(vis.get(a), vis.get(b));
+      }
+      for (const n of visible) if (n !== selected) node(n);
+      if (selected) node(selected);
+      replaceOptions(byId("focus"), [
+        ["", "Choose an event"],
+        ...visible.map((n) => [n.id, "Event " + n.id]),
+      ], selected?.id);
+      byId("count").textContent = visible.length + " in view · " + frame.view +
+        " " + frame.level +
+        (leaf.length ? " · " + leaf.length + " on selected leaf" : "");
+      for (
+        const [id, val] of Object.entries({
+          root: frame.root,
+          level: frame.level,
+          site: selected?.site,
+          time: selected?.time,
+          rank: selected?.rank,
+        })
+      ) byId(id).textContent = val ?? "—";
+      const [title, desc] = descriptions[selected?.status] ||
+        ["No event selected", "Pick a visible event to inspect its evidence."];
+      byId("status").textContent = title;
+      byId("description").textContent = desc +
+        (selected?.witness != null ? " Witness " + selected.witness + "." : "");
+      byId("digest").textContent = selected?.proof
+        ? "Destination · " + selected.proof +
+          (selected.source ? "\nPremise · " + selected.source : "")
+        : "";
+      const button = byId("advance"), live = scene.live;
+      button.hidden = !live;
+      if (live) {
+        button.textContent = busy ? "Checking at the current cut…" : live.label;
+        button.disabled = busy || !live.enabled || frame !== scene.frames.at(-1) ||
+          selected?.id !== String(live.anchor);
+      }
+    }
+    function chooseFrame(index, reset = false) {
+      frame = scene.frames[index];
+      byId("frame").value = index;
+      if (reset || !frame.nodes.some((n) => n.id === focus)) {
+        focus = frame.anchor ??
+          (frame.nodes.find((n) => n.member) || frame.nodes[0])?.id;
+      }
+      if (reset && width) fit();
+      if (width) draw();
+    }
+    function install(next) {
+      scene = next;
+      byId("world").textContent = "Vat " + scene.world + " / Branch " +
+        scene.branch;
+      replaceOptions(
+        byId("frame"),
+        scene.frames.map((f, i) => [i, f.sequence + " · " + f.label]),
+        scene.frames.length - 1,
+      );
+      chooseFrame(scene.frames.length - 1, true);
+    }
+    byId("frame").onchange = (e) => chooseFrame(Number(e.target.value));
+    byId("focus").onchange = (e) => {
+      focus = e.target.value;
+      draw();
+    };
+    function zoom(f, x = width / 2, y = height / 2) {
+      restoreViewport = false;
+      const old = camera.z;
+      camera.z = Math.min(16, Math.max(1e-12, camera.z * f));
+      camera.x += (x - width / 2) * (1 / old - 1 / camera.z);
+      camera.y += (y - height / 2) * (1 / old - 1 / camera.z);
+      draw();
+    }
+    byId("zoom-in").onclick = () => zoom(1.5);
+    byId("zoom-out").onclick = () => zoom(1 / 1.5);
+    byId("fit").onclick = () => {
+      restoreViewport = false;
+      fit();
+      draw();
+    };
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const b = canvas.getBoundingClientRect();
+      zoom(
+        Math.exp(-Math.max(-240, Math.min(240, e.deltaY)) * .002),
+        e.clientX - b.left,
+        e.clientY - b.top,
+      );
+    }, { passive: false });
+    canvas.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      drag = {
+        x: e.clientX,
+        y: e.clientY,
+        cx: camera.x,
+        cy: camera.y,
+        moved: false,
+      };
+      canvas.setPointerCapture(e.pointerId);
+    };
+    canvas.onpointermove = (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.hypot(dx, dy) > 3) drag.moved = true;
+      if (drag.moved) {
+        restoreViewport = false;
+        camera.x = drag.cx - dx / camera.z;
+        camera.y = drag.cy - dy / camera.z;
+        draw();
+      }
+    };
+    canvas.onpointerup = (e) => {
+      if (!drag) return;
+      if (!drag.moved) {
+        const rect = canvas.getBoundingClientRect(),
+          x = e.clientX - rect.left,
+          y = e.clientY - rect.top;
+        const picks = visible.map((n) => {
+          const p = projected(n);
+          return [Math.hypot(p.x - x, p.y - y), n];
+        }).sort((a, b) => a[0] - b[0]);
+        focus = picks[0]?.[0] <= 22 ? picks[0][1].id : null;
+        draw();
+      }
+      drag = null;
+    };
+    canvas.onpointercancel = () => {
+      drag = null;
+    };
+    canvas.onkeydown = (e) => {
+      const dir = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      }[e.key];
+      if (dir) {
+        restoreViewport = false;
+        e.preventDefault();
+        camera.x += dir[0] * 70 / camera.z;
+        camera.y += dir[1] * 70 / camera.z;
+        draw();
+      }
+    };
+    byId("export").onclick = () => {
+      const admitted = new Set(visible.map((n) => n.id));
+      const crop = {
+        ...frame,
+        label: "Saved viewport",
+        anchor: admitted.has(frame.anchor) ? frame.anchor : null,
+        nodes: visible,
+        edges: frame.edges.filter(([a, b]) => admitted.has(a) && admitted.has(b)),
+      };
+      const cleaned = original.cloneNode(true);
+      cleaned.querySelector("#scene").textContent = JSON.stringify({
+        world: scene.world,
+        branch: scene.branch,
+        frames: [crop],
+        viewport: {
+          x: camera.x,
+          y: camera.y,
+          width: width / camera.z,
+          height: height / camera.z,
+          focus: admitted.has(focus) ? focus : null,
+        },
+      }).replace(/</g, "\\u003c");
+      const blob = new Blob(["<!doctype html>\n", cleaned.outerHTML], {
+          type: "text/html",
+        }),
+        url = URL.createObjectURL(blob),
+        a = document.createElement("a");
+      a.href = url;
+      a.download = "vat-" + scene.world + "-cut-" + frame.sequence + ".html";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+    };
+    byId("advance").onclick = async () => {
+      if (busy || byId("advance").disabled) return;
+      busy = true;
+      draw();
+      byId("notice").textContent = "";
+      try {
+        const response = await fetch("/advance", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Vat-Session": scene.live.token,
+          },
+          body: JSON.stringify({ anchor: focus, revision: scene.live.revision }),
+        });
+        const next = await response.json();
+        if (!response.ok) throw Error(next.error || "Vat rejected the operation");
+        install(next);
+      } catch (error) {
+        byId("notice").textContent = error.message;
+      } finally {
+        busy = false;
+        draw();
+      }
+    };
+    install(scene);
+    new ResizeObserver(size).observe(canvas);
+    size();
+    </script>
+  </body>
+</html>

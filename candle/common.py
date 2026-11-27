@@ -13,7 +13,7 @@ import platform
 import re
 import subprocess
 
-from .check import CONTEXT, PRELUDE_CONTEXT, event_bytes, prelude
+from .check import CONTEXT, EVENT_START, PRELUDE_CONTEXT, event_bytes, prelude
 
 
 PROFILE = "common-witness-v1"
@@ -21,6 +21,8 @@ MAX_CASES = 64
 MAX_SCOPE_WORDS = 512
 MAX_OPTIONS = 64
 MAX_TERM_BITS = 16384
+# A portable transport can carry one full historical receipt per target row.
+MAX_RECEIPT_BYTES = 8 * 1024 * 1024
 
 
 def _nat(n):
@@ -95,7 +97,7 @@ def _backend(root):
 # in its syntax and keeps adjacent numeric fields distinct. Binder names do
 # not carry any part of a cut identifier. Beta specialization records the
 # complete scope once, even when many cases mention it in their judgments.
-_LAWS = r"""
+_TERMS = r"""
 let wit_type = mk_vartype "S";;
 let wit_null = mk_var("end_word",wit_type);;
 let wit_zero = mk_var("bit0",mk_fun_ty wit_type wit_type);;
@@ -107,14 +109,17 @@ let wit_pred = mk_var("accepted",mk_fun_ty wit_type
 let wit_ctx = mk_var("view",wit_type);;
 let wit_word = itlist (fun b tail -> mk_comb((if b then wit_one else wit_zero),tail));;
 let wit_nat bits = wit_word bits wit_null;;
-let wit_scope = itlist (fun bits tail -> list_mk_comb(wit_cons,[wit_nat bits;tail]))
-                      wit_scope_words wit_nil;;
-let wit_value = wit_nat wit_bits;;
+let wit_encode_scope words = itlist (fun bits tail -> list_mk_comb(wit_cons,[wit_nat bits;tail]))
+                                    words wit_nil;;
+let wit_bindings = [wit_null;wit_zero;wit_one;wit_nil;wit_cons;wit_pred];;
+let wit_close scope body =
+  let app = mk_comb(mk_abs(wit_ctx,concl body),scope) in
+  GENL wit_bindings (EQ_MP (SYM (BETA_CONV app)) (SPEC scope (GEN wit_ctx body)));;
 let rec wit_intro i items th =
   if tl items = [] then th
   else if i = 0 then DISJ1 th (list_mk_disj (tl items))
   else DISJ2 (hd items) (wit_intro (i-1) (tl items) th);;
-let wit_case (idbits,words,index) =
+let wit_case wit_value (idbits,words,index) =
   let id = wit_nat idbits and values = map wit_nat words in
   let equalities = map (fun a -> mk_eq(wit_value,a)) values in
   let member = prove(list_mk_disj equalities,
@@ -125,11 +130,6 @@ let wit_case (idbits,words,index) =
   let scoped = prove(mk_imp(premises,accepts wit_value),
                      ACCEPT_TAC (DISCH premises selected)) in
   CONJ member scoped;;
-let wit_body = end_itlist CONJ (map wit_case wit_cases);;
-let wit_application = mk_comb(mk_abs(wit_ctx,concl wit_body),wit_scope);;
-let wit_at_scope = EQ_MP (SYM (BETA_CONV wit_application)) (SPEC wit_scope (GEN wit_ctx wit_body));;
-let COMMON_WITNESS = GENL [wit_null;wit_zero;wit_one;wit_nil;wit_cons;wit_pred] wit_at_scope;;
-let () = Kernel.print_thm COMMON_WITNESS;;
 """
 
 
@@ -141,7 +141,7 @@ def _word(n):
     return _list("true" if digit == "1" else "false" for digit in format(n, "b"))
 
 
-def _recipe(scope, cases, witness, picks):
+def _leaf_term(scope, cases, witness, picks):
     validate_claim(scope, cases)
     if not _nat(witness) or not cases:
         raise ValueError("a witness needs a natural candidate and a nonempty current class")
@@ -153,21 +153,20 @@ def _recipe(scope, cases, witness, picks):
             raise ValueError("membership step outside the current acceptance table")
         values = _list(_word(option) for option in options)
         entries.append(f"({_word(event)},{values},{position})")
-    return "\n".join([
-        f"let wit_scope_words = {_list(_word(n) for n in scope)};;",
-        f"let wit_bits = {_word(witness)};;",
-        f"let wit_cases = {_list(entries)};;",
-        _LAWS,
-    ])
+    table = _list(entries)
+    return (f"wit_close (wit_encode_scope {_list(_word(n) for n in scope)}) "
+            f"(end_itlist CONJ (map (wit_case (wit_nat {_word(witness)})) {table}))")
 
 
-def _run(scope, cases, witness, picks):
-    body = _recipe(scope, cases, witness, picks)
+def _run_events(body, count):
     root = Path(os.environ.get("CANDLE_ROOT", Path.home() / "dev/candle")).resolve()
     command, cwd = _backend(root)
     try:
+        # A transported receipt replays several closed theorems in the same
+        # kernel. Keep the single-receipt budget for each, with a graph cap.
+        timeout = min(120 * count, 900)
         result = subprocess.run(command, cwd=cwd, input=prelude(root) + body, text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError(f"Candle verifier unavailable: {exc}") from exc
     diagnostics = re.findall(r"EXCEPTION:[^\n]*|(?:Type|Parse) error[^\n]*|^#?\s*ERROR:[^\n]*",
@@ -176,11 +175,22 @@ def _run(scope, cases, witness, picks):
         raise ValueError(f"Candle verifier exited {result.returncode}: {result.stdout[-240:]}")
     if diagnostics:
         raise ValueError(f"Candle witness proof rejected: {diagnostics[0]}")
-    event = event_bytes(result.stdout)
-    context_hash = hashlib.sha256(event.split(CONTEXT.encode(), 1)[1]).hexdigest()
-    if context_hash != PRELUDE_CONTEXT:
-        raise ValueError("Candle witness proof used an unexpected logical context")
-    return event
+    _, *chunks = result.stdout.split(EVENT_START)
+    if len(chunks) != count:
+        raise ValueError("Candle witness proof produced an unexpected number of events")
+    events = []
+    for chunk in chunks:
+        event = event_bytes(EVENT_START + chunk)
+        context_hash = hashlib.sha256(event.split(CONTEXT.encode(), 1)[1]).hexdigest()
+        if context_hash != PRELUDE_CONTEXT:
+            raise ValueError("Candle witness proof used an unexpected logical context")
+        events.append(event)
+    return events
+
+
+def _run(scope, cases, witness, picks):
+    term = _leaf_term(scope, cases, witness, picks)
+    return _run_events(_TERMS + f"let () = Kernel.print_thm ({term});;\n", 1)[0]
 
 
 def prove(scope, cases, witness):
@@ -200,6 +210,9 @@ def prove(scope, cases, witness):
 
 def replay(scope, cases, witness, certificate):
     """Check the proof against the receiver's claim and return the exact kernel export."""
+    if isinstance(certificate, dict) and certificate.get("profile") == "common-transport-v1":
+        from .transport import replay as replay_transport
+        return replay_transport({"scope": scope, "cases": cases}, witness, certificate)
     if (not isinstance(certificate, dict) or set(certificate) != {"profile", "picks", "event_sha256"}
             or certificate["profile"] != PROFILE or not isinstance(certificate["event_sha256"], str)
             or not re.fullmatch(r"[0-9a-f]{64}", certificate["event_sha256"])):
@@ -223,7 +236,7 @@ def main():
     parser.add_argument("--save-event", type=Path, help="write the kernel's sequent and context")
     args = parser.parse_args()
     try:
-        if any(path.stat().st_size > 262144 for path in (args.claim, args.reply)):
+        if args.claim.stat().st_size > 262144 or args.reply.stat().st_size > MAX_RECEIPT_BYTES:
             raise ValueError("input exceeds the finite profile size limit")
         claim = json.loads(args.claim.read_text())
         reply = json.loads(args.reply.read_text())

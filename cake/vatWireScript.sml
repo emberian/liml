@@ -1,7 +1,7 @@
 Theory vatWire
 Ancestors
   liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair
-  commonWitness clockClass witnessFrames natFrames list option
+  commonWitness clockClass witnessFrames witnessTransport natFrames list option
 
 (* The socket host and the compiled worker share a tiny natural-list alphabet.
    Histories and trails preserve the order of the HOL datatypes. *)
@@ -292,6 +292,22 @@ Definition do_common_witness_def:
     | _ => [2]
 End
 
+(* A receipt covers one immutable (event id, acceptance table) contract
+   for the proposed value. Each target row gets its own reuse bit. *)
+Definition do_transport_def:
+  do_transport args =
+    case args of
+      w::na::nt::body =>
+        (case take_cases na body of NONE => [2n]
+         | SOME (archive,rest) =>
+           case take_cases nt rest of NONE => [2]
+           | SOME (target,tail) =>
+             if tail <> [] then [2]
+             else if common_value archive w then 1 :: transport_mask archive target
+             else [0])
+    | _ => [2]
+End
+
 Definition vat_wire_def:
   vat_wire (tokens:num list) =
     case tokens of
@@ -306,6 +322,7 @@ Definition vat_wire_def:
         else if cmd = 13 then do_view_members args
         else if cmd = 14 then do_common_witness args
         else if cmd = 15 then do_clock_class args
+        else if cmd = 16 then do_transport args
         else image_wire tokens
 End
 
@@ -346,7 +363,7 @@ Proof
 QED
 
 Theorem wire_image_compatible:
-  (cmd < 7 \/ 15 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
+  (cmd < 7 \/ 16 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
 Proof
   rw[vat_wire_def] >> fs[]
 QED
@@ -458,6 +475,20 @@ Theorem native_common_witness_iff:
    current = certified /\ rows <> [] /\ !id allowed. MEM (id,allowed) rows ==> MEM w allowed)
 Proof
   simp[wire_common_witness,common_decision_exact]
+QED
+
+Definition transport_packet_def:
+  transport_packet w archive target =
+    16 :: w :: LENGTH archive :: LENGTH target :: (pack_cases archive ++ pack_cases target)
+End
+
+Theorem wire_transport:
+  vat_wire (transport_packet w archive target) =
+    if common_value archive w then 1 :: transport_mask archive target else [0]
+Proof
+  `take_cases (LENGTH target) (pack_cases target) = SOME (target,[])`
+    by metis_tac[take_cases_pack,APPEND_NIL] >>
+  simp[vat_wire_def,transport_packet_def,do_transport_def,take_cases_pack]
 QED
 
 Theorem read_events_encode[simp]:

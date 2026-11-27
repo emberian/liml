@@ -15,6 +15,26 @@ from runtime.resident import Store
 
 
 class MeshTests(unittest.TestCase):
+    def test_residual_refusal_binds_the_named_candidate_to_its_intent(self):
+        # Only 7 is both in the sealed inventory and accepted by the new case.
+        # Refuse both an unstocked value (9) and a stocked, inapplicable one (4).
+        claim = {"scope": [2], "cases": [[13, [9, 7]]]}
+        q = dict(caller=10, branch=3, slot=1, world=20, root=22, claim=claim, candidate=9)
+        with tempfile.TemporaryDirectory() as path:
+            db = Path(path) / "producer.sqlite"
+            with closing(Store(db, 20, None)) as producer:
+                producer.turn({"op": "publish-witnesses", "root": 22, "candidates": [7, 4]})
+                for slot, candidate in [(1, 9), (2, 4)]:
+                    ticket = dict(q, slot=slot, candidate=candidate)
+                    reply = producer.turn({"op": "answer-witness", "question": ticket})
+                    self.assertEqual(reply, {"question": ticket, "witness": None, "proof": None})
+            with closing(Store(db, 20, None)) as reopened:
+                self.assertEqual(hole_provider.answer(reopened, q), hole_provider.recall(reopened, 10, 3, 1))
+                with self.assertRaisesRegex(ValueError, "different question"):
+                    hole_provider.answer(reopened, dict(q, candidate=7))
+                with self.assertRaisesRegex(ValueError, "natural number"):
+                    hole_provider.answer(reopened, dict(q, slot=3, candidate=True))
+
     def test_split_witness_send_cannot_commit_an_unrelated_instruction(self):
         with tempfile.TemporaryDirectory() as path, Mesh({
             10: local_member(10, Path(path) / "owner.db")

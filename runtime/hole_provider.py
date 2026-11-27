@@ -46,9 +46,9 @@ def answer(store, question):
     from candle.common import prove, validate_claim
 
     fields = {"caller", "branch", "slot", "world", "root", "claim"}
-    if not isinstance(question, dict) or set(question) != fields:
+    if not isinstance(question, dict) or set(question) not in (fields, fields | {"candidate"}):
         raise ValueError("malformed witness question")
-    for key in fields - {"claim"}:
+    for key in question.keys() - {"claim"}:
         natural(question[key])
     if question["world"] != store.world or question["caller"] == store.world:
         raise ValueError("witness question must be addressed to another vat")
@@ -76,7 +76,13 @@ def answer(store, question):
         if inventory is None or inventory["kind"] != "witnesses":
             raise ValueError("unknown pinned witness inventory")
 
-    witness = next((w for w in inventory["candidates"]
+    candidates = inventory["candidates"]
+    if "candidate" in question:
+        # A residual ticket asks for evidence about the already bound value.
+        # Changing the witness here would invalidate all the carried proof steps.
+        w = question["candidate"]
+        candidates = [w] if w in candidates else []
+    witness = next((w for w in candidates
                     if cases and all(w in allowed for _, allowed in cases)), None)
     proof = None if witness is None else prove(scope, cases, witness)
     reply = {"question": question, "witness": witness, "proof": proof}

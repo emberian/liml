@@ -252,9 +252,15 @@ def regraft(store, branch, state, step=None, *, check_authority_only=False):
         proof_refs = proposal.get("witness_citations", []) + step.get("witness_citations", [])
         if proof_refs:
             record["witness_citations"] = proof_refs
-        store.db.execute("INSERT OR REPLACE INTO guarded_targets VALUES (?,?)", (str(key), json.dumps(record)))
-        result = {"op": "regraft", "target": record}
-        state["pc"] += 1
+        from . import escrow
+        reason = escrow.settle(store, branch, state, record)
+        if reason is None:
+            store.db.execute("INSERT OR REPLACE INTO guarded_targets VALUES (?,?)", (str(key), json.dumps(record)))
+            result = {"op": "regraft", "target": record}
+            state["pc"] += 1
+        else:
+            result = dict(op="refused", reason=reason, key=key)
+            state["conflict"] = result
     else:
         reason = {1: "identity", 2: "revoked", 3: "version"}[code]
         result = dict(op="refused", reason=reason, key=key)

@@ -100,17 +100,35 @@ def clock_class(kernel, anchor, view, level, group, ranks, edges, events):
     return _projection(kernel, [15, anchor], view, level, group, ranks, edges, events)
 
 
-def common_witness(kernel, witness, certified_scope, current_scope, cases):
-    """Check the certified cut and a single value against every current case."""
-    if not _nat(witness) or not all(_nat(n) for n in (*certified_scope, *current_scope)):
-        raise ValueError("witness and scope entries must be naturals")
-    frame = [14, witness, len(certified_scope), len(current_scope),
-             *certified_scope, *current_scope, len(cases)]
+def _pack_cases(cases):
+    frame = []
     for member, choices in cases:
         if not _nat(member) or not all(_nat(n) for n in choices):
             raise ValueError("case ID and accepted values must be naturals")
         frame.extend([member, len(choices), *choices])
-    result = kernel.packet(frame)
+    return frame
+
+
+def common_witness(kernel, witness, certified_scope, current_scope, cases):
+    """Check the certified cut and a single value against every current case."""
+    if not _nat(witness) or not all(_nat(n) for n in (*certified_scope, *current_scope)):
+        raise ValueError("witness and scope entries must be naturals")
+    result = kernel.packet([14, witness, len(certified_scope), len(current_scope),
+                            *certified_scope, *current_scope, len(cases), *_pack_cases(cases)])
     if len(result) != 2 or result[0] != 1 or result[1] not in range(4):
         raise RuntimeError(f"unexpected common-witness response {result!r}")
     return result[1]
+
+
+def transport_mask(kernel, witness, archive, target):
+    """Mark current contracts covered by a checked archive for this witness."""
+    if not _nat(witness):
+        raise ValueError("witness must be a natural number")
+    result = kernel.packet([16, witness, len(archive), len(target),
+                            *_pack_cases(archive), *_pack_cases(target)])
+    if result == [0]:
+        raise ValueError("archived case does not accept this witness")
+    if (result[:1] != [1] or len(result) != len(target) + 1
+            or any(bit not in (0, 1) for bit in result[1:])):
+        raise RuntimeError(f"unexpected transport response {result!r}")
+    return [bool(bit) for bit in result[1:]]

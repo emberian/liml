@@ -14,6 +14,8 @@ import subprocess
 
 FIELDS = ("caller", "branch", "slot", "world", "root", "method", "arg", "answer")
 EVENT_FIELDS = ("id", "time", "site", "group", "previous", "root", "method", "arg")
+CASE_FIELDS = ("id", "existed", "candidate", "old_history", "new_history",
+               "old_level", "new_level", "accepts")
 OPERANDS = {
     "ask": ("world", "root", "method", "arg"),
     "await-common": ("world", "root", "anchor"),
@@ -40,6 +42,8 @@ def expression_fields(kind, args):
         return args["bind"], tuple(args["bind"])
     if kind == "refoliate" and "history" in args:
         return args, (*OPERANDS[kind], "history")
+    if kind == "await-common" and "transport" in args:
+        return args, (*OPERANDS[kind], "transport")
     if kind == "regraft" and "value" in args:
         return args, ("value",)
     return args, OPERANDS[kind]
@@ -80,7 +84,7 @@ class _Operand:
                 for word in self.tape]
 
 
-def _operand(source, scope, witness_scope, bindings, *, event_scope=False):
+def _operand(source, scope, witness_scope, bindings, *, event_scope=False, case_scope=False):
     tape, params, reads = [], set(), set()
 
     def visit(expr, subst):
@@ -122,6 +126,12 @@ def _operand(source, scope, witness_scope, bindings, *, event_scope=False):
             # VM row. A literal statement index can never select that row.
             if scope is not None:
                 tape.extend((1, scope, EVENT_FIELDS.index(arg)))
+            return {op: arg}
+        if op == "case":
+            if not case_scope or arg not in CASE_FIELDS:
+                raise ValueError("case fields require a named case field in a transport expression")
+            if scope is not None:
+                tape.extend((1, scope, CASE_FIELDS.index(arg)))
             return {op: arg}
         if op not in OPERATORS:
             raise ValueError(f"unknown expression operator {op!r}")
@@ -168,14 +178,14 @@ def _compile(program, bindings):
     for expr in bindings.values():
         # Check syntax even for unused bindings. A used binding is also checked
         # against the precise statement scope at *each* of its occurrence sites.
-        _operand(expr, None, None, {}, event_scope=True)
+        _operand(expr, None, None, {}, event_scope=True, case_scope=True)
     instructions, scope, witness_scope = [], 0, 0
     for pc, raw in enumerate(program):
         op, obj = _one_form(raw)
         if op not in INSTRUCTION_KEYS or not isinstance(obj, dict):
             raise ValueError(f"invalid resident instruction {op!r}")
         expected = INSTRUCTION_KEYS[op]
-        optional = {"refoliate": {"history"}, "stage": {"view"},
+        optional = {"refoliate": {"history"}, "stage": {"view"}, "await-common": {"transport"},
                     "regraft": {"value", "cite"}}.get(op, set())
         if not expected <= obj.keys() <= (expected | optional):
             raise ValueError(f"{op} requires {', '.join(sorted(expected))}")
@@ -197,7 +207,9 @@ def _compile(program, bindings):
                 raise ValueError("emit binding must name a parameter of its template")
         container, keys = expression_fields(op, obj)
         args = {name: _operand(container[name], scope, witness_scope, bindings,
-                              event_scope=(op == "refoliate" and name == "rank")) for name in keys}
+                               event_scope=(op == "refoliate" and name == "rank"),
+                               case_scope=(op == "await-common" and name == "transport"))
+                for name in keys}
         citations = obj.get("cite", [])
         if not isinstance(citations, list) or any(not _natural(i) or i >= scope for i in citations):
             raise ValueError("citation index out of scope")
@@ -290,6 +302,29 @@ class NativeKernel:
         raise RuntimeError(f"invalid CakeML expression response {result!r}")
 
 
+def transport_selection(kernel, rows, tape, old_claim, new_claim, candidate, *, archived_ids=None):
+    """Evaluate the resident donor expression once per target premise.
+
+    0 opens a hole. A positive result offers old event (result - 1).
+    Only an archived premise bearing this target's event ID may discharge it.
+    The "existed" binder describes the immediately preceding fiber, including
+    when the archive still holds evidence from a fiber preceding that one.
+    The receiving proof checker validates the full offer and certificate.
+    """
+    old_scope, new_scope = old_claim["scope"], new_claim["scope"]
+    old_ids = {event for event, _ in old_claim["cases"]}
+    donors = old_ids if archived_ids is None else set(archived_ids)
+    selected = []
+    for event, offers in new_claim["cases"]:
+        existed = event in old_ids
+        case = [event, int(existed), candidate, old_scope[4], new_scope[4],
+                old_scope[6], new_scope[6], int(candidate in offers)]
+        donor = kernel.evaluate([*rows, case], tape)
+        if event in donors and donor == event + 1:
+            selected.append(event)
+    return selected
+
+
 def plan(program, rows, pc, params, kernel, *, witnesses=()):
     """Plan one turn from a checkpoint. The caller commits turns and custody checks."""
     instructions = _compile(program, params)
@@ -318,8 +353,8 @@ def plan(program, rows, pc, params, kernel, *, witnesses=()):
     values = {}
     for name, expr in step.args.items():
         tape = expr.resolve(witnesses)
-        if step.kind == "refoliate" and name == "rank":
-            # The custodian supplies each event at execution over its own DAG.
+        if (step.kind, name) in (("refoliate", "rank"), ("await-common", "transport")):
+            # The custodian supplies the event or target case at execution.
             values[name] = tape
         else:
             values[name] = kernel.evaluate(rows, tape)

@@ -7,11 +7,11 @@ comparison and the mutation, but never holds the writer lock for Candle.
 """
 import json
 
-from . import foliation, foliation_store, language
+from . import foliation, foliation_store, language, witness_transport as transport
 from .witness_claim import make_claim, scope_words
 
 
-SCHEMA = """
+SCHEMA = transport.SCHEMA + """
 CREATE TABLE IF NOT EXISTS witness_deliveries (
   branch TEXT NOT NULL, slot TEXT NOT NULL, reply TEXT NOT NULL, result TEXT NOT NULL,
   PRIMARY KEY(branch,slot)
@@ -53,6 +53,12 @@ def dependencies(state, indices):
     return sorted(found)
 
 
+def declaration(store, state, index):
+    hole = state["holes"][index]
+    return language.plan(state["program"], state["rows"][:hole["row_depth"]], hole["pc"], {},
+                         store.kernel, witnesses=values(state)[:index])
+
+
 def address(store, branch, state, index):
     hole = state["holes"][index]
     proposal = state["proposal"]
@@ -63,8 +69,7 @@ def address(store, branch, state, index):
     dag = foliation_store.history(store, view["history"])
     # Re-evaluate at the declaration's lexical scope. Later ordinary answers
     # cannot enter, while a renewed earlier hole may change this destination.
-    step = language.plan(state["program"], state["rows"][:hole["row_depth"]], hole["pc"], {},
-                         store.kernel, witnesses=values(state)[:index])
+    step = declaration(store, state, index)
     claim = make_claim(store.kernel, store.world, int(branch), step["anchor"], view, dag)
     return {"world": step["world"], "root": step["root"], "claim": claim}
 
@@ -81,7 +86,7 @@ def usable(store, hole, addr):
     claim = addr["claim"]
     if prior["world"] != addr["world"] or prior["root"] != addr["root"]:
         return False
-    return foliation.common_witness(store.kernel, fill["witness"], scope_words(prior["claim"]),
+    return foliation.common_witness(store.kernel, fill["witness"], scope_words(transport.certified_claim(fill)),
                                     scope_words(claim), claim["cases"]) == 0
 
 
@@ -94,7 +99,7 @@ def refresh_status(store, branch, state):
         statuses[i] = deps_ok and usable(store, hole, addr)
         pending = state.get("witness_pending")
         if pending is not None and pending["hole"] == i:
-            hole["status"] = "waiting" if deps_ok and same_address(pending["question"], addr) else "stale"
+            hole["status"] = "waiting" if deps_ok and same_address(pending.get("transport", {}).get("target", pending["question"]), addr) else "stale"
         elif statuses[i]:
             hole["status"] = "filled"
         elif not addr["claim"]["cases"] or hole.get("no_offer") == addr:
@@ -128,13 +133,41 @@ def retire_pending(store, branch, state, reason):
     store.save(branch, state)
 
 
+def transport_route(store, branch, state, index, addr):
+    hole = state["holes"][index]
+    if hole.get("fill") is None or "transport" not in state["program"][hole["pc"]]["await-common"]:
+        return None
+    step = declaration(store, state, index)
+    return transport.route(store, branch, index, hole, addr, state["rows"][:hole["row_depth"]],
+                           step.get("transport"))
+
+
+def current_request(store, branch, state, pending, addr):
+    index = pending["hole"]
+    if not inputs_current(store, branch, state, index):
+        return False
+    job = pending.get("transport")
+    if job is None:
+        return same_address(pending["question"], addr)
+    if job["target"] != addr:
+        return False
+    current = transport_route(store, branch, state, index, addr)
+    return current is not None and all(current[k] == job[k] for k in ("source_event_sha256", "routes"))
+
+
+def awaiting(pending):
+    q = pending["question"]
+    if "transport" in pending and not q["claim"]["cases"]:
+        return {"op": "compose-witness", "question": q}
+    return {"op": "ask-witness", "question": q}
+
+
 def resume_pending(store, branch, state):
     """Retire a displaced address even if the original provider never answers."""
     pending = state["witness_pending"]
-    index, q = pending["hole"], pending["question"]
-    if (inputs_current(store, branch, state, index) and
-            same_address(q, address(store, branch, state, index))):
-        return {"op": "ask-witness", "question": q}
+    addr = address(store, branch, state, pending["hole"])
+    if current_request(store, branch, state, pending, addr):
+        return awaiting(pending)
     retire_pending(store, branch, state, "scope")
     return None
 
@@ -178,14 +211,22 @@ def require_current(store, branch, state, indices):
             return dict(op="witness-blocked", reason="no-offer", hole=index, claim=claim)
         slot = state.get("next_slot", len(state["rows"]))
         question = dict(caller=store.world, branch=int(branch), slot=slot, **addr)
-        state.update(next_slot=slot + 1, witness_pending={"hole": index, "question": question})
+        pending = {"hole": index, "question": question}
+        job = transport_route(store, branch, state, index, addr)
+        if job is not None:
+            pending["transport"] = job
+            question.update(candidate=hole["fill"]["witness"],
+                            claim={"scope": claim["scope"], "cases": transport.missing(job)})
+        state.update(next_slot=slot + 1, witness_pending=pending)
         hole["status"] = "waiting"
         source = state["program"][hole["pc"]]["await-common"]
-        store.event(branch, op="ask-witness", hole=index, question=question, pc=state["pc"],
+        waiting = awaiting(pending)
+        store.event(branch, op=waiting["op"], hole=index, question=question, pc=state["pc"],
+                    **({"transport": transport.trace(job)} if job is not None else {}),
                     declaration_pc=hole["pc"], citations=[state["rows"][i] for i in source["cite"]],
                     witness_citations=citations(state, hole["reads"]))
         store.save(branch, state)
-        return {"op": "ask-witness", "question": question}
+        return waiting
     return None
 
 
@@ -213,8 +254,13 @@ def addressed_request(store, branch, state, q):
     raise ValueError("witness reply does not match an issued question")
 
 
+def complete_local(store, branch, q):
+    if "candidate" not in q or q["claim"]["cases"]:
+        raise ValueError("expected a local-only transport")
+    return settle(store, branch, {"question": q, "local": True}, local=True)
+
+
 def deliver(store, branch, reply):
-    from candle.common import verify
     if not isinstance(reply, dict) or set(reply) != {"question", "witness", "proof"}:
         raise ValueError("expected an addressed witness reply and its proof")
     q = reply["question"]
@@ -228,15 +274,41 @@ def deliver(store, branch, reply):
         raise ValueError("a witness and its proof must travel together")
     if witness is not None and (type(witness) is not int or witness < 0 or not isinstance(proof, dict)):
         raise ValueError("malformed witness or proof")
-    # A trusted route may redeliver a complete old ticket. An exact duplicate
-    # returns its former result without disturbing a more recent pending slot.
+    if "candidate" in q:
+        if not q.get("claim", {}).get("cases"):
+            raise ValueError("a local transport accepts no remote reply")
+        if witness is not None and witness != q["candidate"]:
+            raise ValueError("reply substitutes another transport candidate")
+    return settle(store, branch, reply, local=False)
+
+
+def settle(store, branch, reply, *, local):
+    from candle.common import verify
+    q = reply["question"]
+    witness = q["candidate"] if local else reply["witness"]
+    proof = reply.get("proof")
+    inputs = delta = reconstructed = digest = None
     with store.transaction(read=True):
         known = previous_delivery(store, branch, reply)
         if known:
             return known
-        _, expected, _ = addressed_request(store, branch, store.state(branch), q)
+        state = store.state(branch)
+        index, expected, retired = addressed_request(store, branch, state, q)
         old = expected["claim"]
-    digest = None if witness is None else verify(old["scope"], old["cases"], witness, proof)
+        if not retired and witness is not None:
+            pending = state["witness_pending"]
+            job = pending.get("transport")
+            if job and current_request(store, branch, state, pending, address(store, branch, state, index)):
+                if not local:
+                    delta = {"claim": old, "proof": proof}
+                inputs = transport.proof_inputs(store, branch, index, state["holes"][index], job, delta)
+    if inputs:
+        # Composition independently replays every selected source, including
+        # the provider's residual receipt, before deriving the target theorem.
+        reconstructed = transport.replay(inputs)
+        digest = reconstructed["event_sha256"]
+    elif proof is not None:
+        digest = verify(old["scope"], old["cases"], witness, proof)
     with store.transaction():
         known = previous_delivery(store, branch, reply)
         if known:
@@ -246,32 +318,41 @@ def deliver(store, branch, reply):
         hole = state["holes"][index]
         addr = address(store, branch, state, index)
         live = addr["claim"]
-        deps_ok = inputs_current(store, branch, state, index)
-        code = None if witness is None else foliation.common_witness(
-            store.kernel, witness, scope_words(old), scope_words(live), live["cases"])
+        pending = state.get("witness_pending")
+        job = None if retired else pending.get("transport")
         if retired:
-            # This request lost the right to fill the hole when another tick
-            # retired it, even if a later observer restores its exact old cut.
             result = dict(op="witness-stale", reason="superseded", hole=index, claim=live)
-        elif not deps_ok or not same_address(q, addr):
+        elif (not current_request(store, branch, state, pending, addr)
+              or (job and witness is not None and reconstructed is None)):
             result = dict(op="witness-stale", reason="scope", hole=index, claim=live)
             hole["status"] = "open"
         elif witness is None:
             result = dict(op="witness-blocked", reason="no-offer", hole=index, claim=live)
             hole.update(status="blocked", no_offer=addr)
         else:
+            certified = job["target"]["claim"] if job else old
+            code = foliation.common_witness(store.kernel, witness, scope_words(certified),
+                                            scope_words(live), live["cases"])
             if code:
                 raise ValueError(f"current witness rejected by the native checker ({code})")
-            hole.update(status="filled", fill={**reply, "event_sha256": digest})
-            hole.pop("no_offer", None)
+            if job:
+                transport.bind(store, branch, index, hole, job, q, reconstructed, delta)
+            else:
+                hole.update(status="filled", fill={**reply, "event_sha256": digest})
+                hole.pop("transport_family", None)
+                hole.pop("no_offer", None)
             if state["pc"] == hole["pc"]:
                 state["pc"] += 1
-            result = dict(op="witness-filled", hole=index, witness=witness, event_sha256=digest)
+            result = dict(op="witness-transported" if local else "witness-filled",
+                          hole=index, witness=witness, event_sha256=digest)
+            if job:
+                result["transport"] = transport.trace(job, delta)
         if not retired:
             state["witness_pending"] = None
         store.db.execute("INSERT INTO witness_deliveries VALUES (?,?,?,?)",
                          (branch, str(q["slot"]), canonical(reply), canonical(result)))
         store.event(branch, **result, question=q, witness_value=witness, certificate=proof,
+                    **({"transport_certificate": reconstructed} if reconstructed else {}),
                     verified_event=digest, pc=state["pc"])
         store.save(branch, state)
         return dict(result, duplicate=False)

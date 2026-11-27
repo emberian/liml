@@ -49,11 +49,13 @@ val _ = map translate [
   clockClassTheory.clock_class_def,
   (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] commonWitnessTheory.common_value_def),
   commonWitnessTheory.common_decision_def, witnessFramesTheory.take_cases_def,
+  (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] witnessTransportTheory.transport_mask_def),
   vatWireTheory.do_clock_def, vatWireTheory.read_evidence_def, vatWireTheory.do_fiber_def,
   vatWireTheory.do_regraft_def,
   (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] vatWireTheory.mask_ready_def),
   vatWireTheory.do_settlement_def, vatWireTheory.do_projection_def, vatWireTheory.do_view_members_def,
-  vatWireTheory.do_common_witness_def, vatWireTheory.do_clock_class_def
+  vatWireTheory.do_common_witness_def, vatWireTheory.do_clock_class_def,
+  vatWireTheory.do_transport_def
 ];
 
 val _ = next_ml_names := ["vat_wire"];
