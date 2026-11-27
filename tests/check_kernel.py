@@ -13,6 +13,11 @@ CHOOSE = (2, 1, 0, 4)  # tip, first, home, if-arrival
 CROSSED = (2, 1, 1, 9, 2, 1, 1, 9, 2, 0, 1)
 QUESTION = (10, 2, 0, 20, 7, 3, 13)
 STATEMENT = (*QUESTION, 41)
+RANKS = (3, 3, 2, 1, 1, 2, 0, 0)
+EDGES = (0, 1, 0, 2, 1, 3, 2, 3)
+DEMAND = STATEMENT[3:]
+CATALOG = tuple(n for event in (0, 1, 2, 3) for n in (event, 7, *DEMAND))
+TOKEN = (10, 2, 51, 1)
 PACKETS = {
     "empty packet": (),
     "truncated header": (2, 0),
@@ -47,7 +52,19 @@ PACKETS = {
     "unavailable evidence row": (8, 1, *STATEMENT, 1, 1, 7),
     "trailing stack value": (8, 0, 0, 8, 0, 9),
     "truncated statement table": (8, 2, *STATEMENT),
-    "unknown command": (9, 0, 1),
+    "resident clock cut on diamond": (9, 1, 4, 4, *RANKS, *EDGES),
+    "clock violates a parent edge": (9, 0, 2, 1, 10, 0, 11, 0, 10, 11),
+    "admitted and wrong-root demands": (10, 2, 1, *DEMAND, 20, 8, 3, 13, 41, *STATEMENT),
+    "old token after new grant": (11, *TOKEN, 10, 2, 51, 3, 1, 4, 4, 1),
+    "universal at an empty cut": (12, 0, *TOKEN, *TOKEN, 1, 4, 4, 0, 0),
+    "existential at an empty cut": (12, 1, *TOKEN, *TOKEN, 1, 4, 4, 0, 0),
+    "revoked with a complete current fiber": (12, 0, *TOKEN, 10, 2, 51, 2, 0, 4, 4,
+                                              1, 1, *DEMAND, *STATEMENT),
+    "finite catalog at a cut": (13, 0, 1, 7, 4, 4, 4, *RANKS, *EDGES, *CATALOG),
+    "finite catalog on a leaf": (13, 1, 1, 7, 4, 4, 4, *RANKS, *EDGES, *CATALOG),
+    "missing catalog member beyond cut": (13, 0, 1, 7, 4, 4, 3, *RANKS, *EDGES, *CATALOG[:-7]),
+    "truncated clock header": (9, 0, 1),
+    "unknown command": (99, 0, 1),
 }
 
 

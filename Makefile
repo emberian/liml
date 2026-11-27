@@ -2,7 +2,11 @@ PYTHON ?= python3
 HOLMAKE ?= $(if $(HOLDIR),$(HOLDIR)/bin/Holmake,Holmake)
 HOL ?= $(if $(HOLDIR),$(HOLDIR)/bin/hol,hol)
 
-.PHONY: demo resident observe test kernel proof translation differential check-assembly
+VAT_THEORIES = carryAlgebra liveVat vatComposition portView vatTurns vatProgram traceView \
+               residentExpr residentSource residentRefine historyExtension foliationClock \
+               fiberEvidence regraftGuard foliationSettlement observerRepair observerCalibration
+
+.PHONY: demo resident observe refoliate test kernel proof translation differential check-assembly
 
 demo: kernel
 	$(PYTHON) -B examples/living_image.py
@@ -13,6 +17,9 @@ resident: kernel
 observe: kernel
 	$(PYTHON) -B examples/revise_instrument.py
 
+refoliate: kernel
+	$(PYTHON) -B examples/refoliate.py
+
 kernel:
 	@cake/vat-worker --build
 
@@ -21,11 +28,11 @@ test: kernel
 	$(PYTHON) -B cluster/test_cluster.py -v
 
 proof:
-	cd hol && "$(HOLMAKE)" --nolmbc -j1 carryAlgebraTheory.uo liveVatTheory.uo vatCompositionTheory.uo portViewTheory.uo vatTurnsTheory.uo vatProgramTheory.uo traceViewTheory.uo residentExprTheory.uo residentSourceTheory.uo residentRefineTheory.uo
+	cd hol && "$(HOLMAKE)" --nolmbc -j1 $(addsuffix Theory.uo,$(VAT_THEORIES))
 
 translation: proof
 	@test -n "$(CAKEMLDIR)" || { echo "Set CAKEMLDIR to a built CakeML source tree." >&2; exit 1; }
-	cd cake && "$(HOLMAKE)" --nolmbc --no_prereqs -j1 vatTranslationTheory.uo
+	cd cake && "$(HOLMAKE)" --nolmbc --no_prereqs -j1 foliationExecutionTheory.uo foliationAdmissionTheory.uo vatTranslationTheory.uo
 	"$(HOL)" run -q -b "$(CAKEMLDIR)/misc/cakeml-heap" cake/exportKernel.sml
 
 differential: translation kernel

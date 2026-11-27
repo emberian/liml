@@ -33,7 +33,22 @@ val _ = map translate [
   residentExprTheory.eval_expr_def,
   vatWireTheory.image_wire_def, vatWireTheory.split_prefix_def,
   vatWireTheory.read_rows_def, vatWireTheory.do_admit_row_def,
-  vatWireTheory.do_eval_expr_def
+  vatWireTheory.do_eval_expr_def,
+  natFramesTheory.take_fields_def, natFramesTheory.take_rows_def, natFramesTheory.take_pairs_def,
+  foliationClockTheory.rank_of_def, foliationClockTheory.unique_clock_def,
+  foliationClockTheory.edge_increases_def, foliationClockTheory.edges_increase_def,
+  foliationClockTheory.valid_clock_def, foliationClockTheory.clock_cut_def,
+  fiberEvidenceTheory.matches_demand_def, fiberEvidenceTheory.demand_supported_def,
+  fiberEvidenceTheory.demand_mask_def, regraftGuardTheory.regraft_decision_def,
+  listTheory.EVERY_DEF, listTheory.FLAT,
+  observerRepairTheory.catalog_id_def, observerRepairTheory.catalog_group_def,
+  (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] observerRepairTheory.catalog_ok_def),
+  observerRepairTheory.rank_selected_def, observerRepairTheory.selected_row_def,
+  observerRepairTheory.view_members_def,
+  vatWireTheory.do_clock_def, vatWireTheory.read_evidence_def, vatWireTheory.do_fiber_def,
+  vatWireTheory.do_regraft_def,
+  (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] vatWireTheory.mask_ready_def),
+  vatWireTheory.do_settlement_def, vatWireTheory.do_view_members_def
 ];
 
 val _ = next_ml_names := ["vat_wire"];

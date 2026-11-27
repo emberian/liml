@@ -1,6 +1,6 @@
 Theory vatWire
 Ancestors
-  liveVat vatTurns vatProgram residentExpr list option
+  liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair natFrames list option
 
 (* The socket host and the compiled worker share a tiny natural-list alphabet.
    Histories and trails preserve the order of the HOL datatypes. *)
@@ -175,6 +175,90 @@ Definition do_eval_expr_def:
       case eval_expr rows code of NONE => [0] | SOME n => [1;n]
 End
 
+(* Clocks and evidence are framed by row counts; complete consumption matters
+   because a shorter prefix can describe a different history or proof context. *)
+Definition do_clock_def:
+  do_clock args =
+    case args of
+      level::nv::ne::body =>
+        (case take_pairs nv body of NONE => [2n]
+         | SOME (ranks,rest) =>
+           case take_pairs ne rest of NONE => [2]
+           | SOME (edges,tail) =>
+             if tail <> [] then [2]
+             else if valid_clock ranks edges then 1::clock_cut level ranks
+             else [0])
+    | _ => [2]
+End
+
+Definition read_evidence_def:
+  read_evidence args =
+    case args of
+      demand_count::fact_count::body =>
+        (case take_rows 5 demand_count body of NONE => NONE
+         | SOME (demands,rest) =>
+           case take_rows 8 fact_count rest of NONE => NONE
+           | SOME (facts,tail) =>
+             if tail = [] then SOME (demands,facts) else NONE)
+    | _ => NONE
+End
+
+Definition do_fiber_def:
+  do_fiber args =
+    case read_evidence args of NONE => [2n]
+    | SOME (demands,facts) => 1::demand_mask demands facts
+End
+
+Definition do_regraft_def:
+  do_regraft args =
+    case args of
+      [w;a;k;e;w';a';k';e';live;base;ver;ready] =>
+        if live < 2 /\ ready < 2 then
+          [1;regraft_decision [w;a;k;e] [w';a';k';e'] base ver
+                  (live = 1) (ready = 1)]
+        else [2n]
+    | _ => [2]
+End
+
+Definition mask_ready_def:
+  mask_ready mode bits =
+    if mode = 0n then ~MEM 0n bits else MEM 1 bits
+End
+
+(* The transaction calls this gate with its current grant, version, actual
+   demands and admitted evidence. No caller-supplied readiness bit is used. *)
+Definition do_settlement_def:
+  do_settlement args =
+    case args of
+      mode::w::a::k::e::w'::a'::k'::e'::live::base::ver::body =>
+        if mode < 2 /\ live < 2 then
+          (case read_evidence body of NONE => [2n]
+           | SOME (demands,facts) =>
+             let mask = demand_mask demands facts in
+             1::regraft_decision [w;a;k;e] [w';a';k';e'] base ver
+                   (live = 1) (mask_ready mode mask)::mask)
+        else [2]
+    | _ => [2]
+End
+
+Definition do_view_members_def:
+  do_view_members args =
+    case args of
+      kind::level::grp::nv::ne::nc::body =>
+        if kind < 2 then
+          (case take_pairs nv body of NONE => [2n]
+           | SOME (ranks,rest) =>
+             case take_pairs ne rest of NONE => [2]
+             | SOME (edges,rows) =>
+               case take_rows 7 nc rows of NONE => [2]
+               | SOME (catalog,tail) =>
+                 if tail <> [] then [2]
+                 else case view_members (kind = 1) level grp ranks edges catalog of
+                     NONE => [0] | SOME selected => 1::FLAT selected)
+        else [2]
+    | _ => [2]
+End
+
 Definition vat_wire_def:
   vat_wire (tokens:num list) =
     case tokens of
@@ -182,6 +266,11 @@ Definition vat_wire_def:
     | cmd::args =>
         if cmd = 7 then do_admit_row args
         else if cmd = 8 then do_eval_expr args
+        else if cmd = 9 then do_clock args
+        else if cmd = 10 then do_fiber args
+        else if cmd = 11 then do_regraft args
+        else if cmd = 12 then do_settlement args
+        else if cmd = 13 then do_view_members args
         else image_wire tokens
 End
 
@@ -222,9 +311,75 @@ Proof
 QED
 
 Theorem wire_image_compatible:
-  cmd <> 7 /\ cmd <> 8 ==> vat_wire (cmd::args) = image_wire (cmd::args)
+  (cmd < 7 \/ 13 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
 Proof
-  simp[vat_wire_def]
+  rw[vat_wire_def] >> fs[]
+QED
+
+Theorem wire_clock_cut:
+  vat_wire (9::level::LENGTH ranks::LENGTH edges::(pack_pairs ranks ++ pack_pairs edges)) =
+  if valid_clock ranks edges then 1::clock_cut level ranks else [0]
+Proof
+  `take_pairs (LENGTH edges) (pack_pairs edges) = SOME (edges,[])`
+    by metis_tac[take_pairs_pack,APPEND_NIL] >>
+  simp[vat_wire_def,do_clock_def,take_pairs_pack]
+QED
+
+Theorem read_evidence_flat:
+  EVERY (\d. LENGTH d = 5) ds /\ EVERY (\f. LENGTH f = 8) facts ==>
+  read_evidence (LENGTH ds::LENGTH facts::(FLAT ds ++ FLAT facts)) = SOME (ds,facts)
+Proof
+  strip_tac >>
+  `take_rows 8 (LENGTH facts) (FLAT facts) = SOME (facts,[])`
+    by metis_tac[take_rows_flat,APPEND_NIL] >>
+  simp[read_evidence_def,take_rows_flat]
+QED
+
+Theorem wire_fiber_mask:
+  EVERY (\d. LENGTH d = 5) ds /\ EVERY (\f. LENGTH f = 8) facts ==>
+  vat_wire (10::LENGTH ds::LENGTH facts::(FLAT ds ++ FLAT facts)) = 1::demand_mask ds facts
+Proof
+  simp[vat_wire_def,do_fiber_def,read_evidence_flat]
+QED
+
+Theorem wire_regraft:
+  vat_wire [11;w;a;k;e;w';a';k';e';if active then 1 else 0;
+            base;ver;if ready then 1 else 0] =
+    [1;regraft_decision [w;a;k;e] [w';a';k';e'] base ver active ready]
+Proof
+  Cases_on `active` >> Cases_on `ready` >> simp[vat_wire_def,do_regraft_def]
+QED
+
+Theorem wire_admits_regraft_iff:
+  (vat_wire [11;w;a;k;e;w';a';k';e';if active then 1 else 0;
+             base;ver;if ready then 1 else 0] = [1;0]) <=>
+  w = w' /\ a = a' /\ k = k' /\ e = e' /\ active /\ base = ver /\ ready
+Proof
+  simp[wire_regraft,admit_regraft_iff]
+QED
+
+Theorem wire_settlement:
+  mode < 2 /\ EVERY (\d. LENGTH d = 5) ds /\ EVERY (\f. LENGTH f = 8) facts ==>
+  vat_wire (12::mode::w::a::k::e::w'::a'::k'::e'::(if active then 1 else 0)::
+            base::ver::LENGTH ds::LENGTH facts::(FLAT ds ++ FLAT facts)) =
+    1::regraft_decision [w;a;k;e] [w';a';k';e'] base ver active
+          (mask_ready mode (demand_mask ds facts))::demand_mask ds facts
+Proof
+  Cases_on `active` >> simp[vat_wire_def,do_settlement_def,read_evidence_flat]
+QED
+
+Theorem wire_view_members:
+  EVERY (\row. LENGTH row = 7) catalog ==>
+  vat_wire (13::(if leafOnly then 1 else 0)::level::grp::LENGTH ranks::
+       LENGTH edges::LENGTH catalog::(pack_pairs ranks ++ (pack_pairs edges ++ FLAT catalog))) =
+  case view_members leafOnly level grp ranks edges catalog of
+    NONE => [0] | SOME selected => 1::FLAT selected
+Proof
+  strip_tac >>
+  `take_rows 7 (LENGTH catalog) (FLAT catalog) = SOME (catalog,[])`
+    by metis_tac[take_rows_flat,APPEND_NIL] >>
+  Cases_on `leafOnly` >>
+  simp[vat_wire_def,do_view_members_def,GSYM APPEND_ASSOC,Excl "APPEND_ASSOC",take_pairs_pack]
 QED
 
 Theorem read_events_encode[simp]:

@@ -8,9 +8,9 @@ import subprocess
 import sys
 
 if __package__:
-    from . import language
+    from . import language, foliation_store
 else:
-    import language
+    import language, foliation_store
 
 
 def packed(value):
@@ -51,7 +51,7 @@ class Store:
         self.db = sqlite3.connect(path, timeout=20, isolation_level=None)
         try:
             self.db.execute("PRAGMA synchronous=FULL")
-            self.db.executescript(SCHEMA)
+            self.db.executescript(SCHEMA + foliation_store.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (str(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != str(world):
@@ -132,7 +132,7 @@ class Store:
         content = self.one("SELECT content FROM roots WHERE id=?", str(root))
         if content is None:
             raise ValueError("unknown pinned root")
-        for m, a, value in content["entries"]:
+        for m, a, value in content.get("entries", []):
             if (m, a) == (method, arg):
                 statement = [*question, value]
                 self.db.execute("INSERT INTO answers VALUES (?,?)", (intent, packed(statement)))
@@ -158,10 +158,17 @@ class Store:
         if state["pending"] is not None:
             return {"op": "ask", "question": state["pending"]}
         step = language.plan(state["program"], state["rows"], state["pc"], {}, self.kernel)
+        if step["op"] == "stage":
+            return foliation_store.stage(self, branch, state, step)
+        if step["op"] == "refoliate":
+            return foliation_store.refoliate(self, branch, state, step)
+        if step["op"] == "regraft":
+            return foliation_store.regraft(self, branch, state)
         if step["op"] == "ask":
-            question = [self.world, int(branch), len(state["rows"]), step["world"], step["root"],
+            slot = state.get("next_slot", len(state["rows"]))
+            question = [self.world, int(branch), slot, step["world"], step["root"],
                         step["method"], step["arg"]]
-            state["pending"] = question
+            state.update(pending=question, next_slot=slot + 1)
             self.save(branch, state)
             refs = [state["rows"][i] for i in language.reads_at(state["program"], state["pc"])]
             self.event(branch, op="ask", pc=state["pc"], question=question, citations=refs)
@@ -190,14 +197,21 @@ class Store:
         # to a ticket. Custody itself is the relay's precondition.
         if statement[0:2] != [self.world, int(branch)]:
             raise ValueError("statement belongs to another caller or branch")
-        if statement in state["rows"]:
+        if statement in state["rows"] or statement in state.get("evidence", []):
             return {"accepted": True, "duplicate": True}
         pending = state["pending"]
         if pending is None or not self.kernel.admits(pending, statement):
             raise ValueError("statement does not match the pending question")
-        self.event(branch, op="deliver", pc=state["pc"], statement=statement)
-        state["rows"].append(statement)
-        state.update(pc=state["pc"] + 1, pending=None)
+        demand = state.pop("evidence_demand", None)
+        if demand is None:
+            self.event(branch, op="deliver", pc=state["pc"], statement=statement)
+            state["rows"].append(statement)
+            state["pc"] += 1
+        else:
+            self.event(branch, op="deliver-evidence", pc=state["pc"], statement=statement, demand=demand)
+            state.setdefault("evidence", []).append(statement)
+        state.update(pending=None, next_slot=max(state.get("next_slot", 0), statement[2] + 1))
+        foliation_store.refresh(self, state)
         self.save(branch, state)
         return {"accepted": True, "duplicate": False}
 
@@ -213,7 +227,14 @@ class Store:
         # by the child's next tick with its own identity; no authority crosses.
         seq = self.db.execute("SELECT MAX(sequence) FROM journal WHERE branch=?", (branch,)).fetchone()[0]
         parent = {"branch": int(branch), "sequence": seq}
-        self.new_branch(child, {**state, "pending": None, "parent": parent})
+        copy = {**state, "pending": None, "evidence_demand": None, "parent": parent}
+        if state["pending"] is not None:
+            # Keep the outstanding slot position on this new branch. Changing
+            # the branch identifier already gives the child a fresh question.
+            copy["next_slot"] = state["pending"][2]
+        if copy.get("proposal") is not None:
+            copy["proposal"] = {**state["proposal"], "editors": []}
+        self.new_branch(child, copy)
         self.db.execute("INSERT INTO objects SELECT ?,key,record FROM objects WHERE branch=?",
                         (child, branch))
         self.event(child, op="fork", parent=parent, pc=state["pc"])
@@ -221,6 +242,12 @@ class Store:
 
     def dispatch(self, req):
         op = req["op"]
+        if op == "publish-history":
+            return foliation_store.publish_history(self, req)
+        if op == "target":
+            return foliation_store.target(self, req["key"])
+        if op in ("grant", "revoke"):
+            return foliation_store.change_grant(self, req)
         if op in ("publish", "publish-image", "publish-slice", "trace-slice", "root-info"):
             root = nat(req["root"])
             if op == "root-info":
@@ -268,6 +295,10 @@ class Store:
             return None if emission is None else emission["form"]
         if op == "tick":
             return self.tick(branch, state)
+        if op == "allow-observer":
+            return foliation_store.allow_observer(self, branch, state, req["editor"])
+        if op == "request-evidence":
+            return foliation_store.request_evidence(self, branch, state, req["demand"])
         if op == "deliver":
             return self.deliver(branch, state, vector(req["statement"], 8))
         if op == "fork":
@@ -290,7 +321,7 @@ class Store:
     def turn(self, req):
         if not isinstance(req, dict) or not isinstance(req.get("op"), str):
             raise ValueError("expected a request object")
-        with self.transaction(read=req["op"] in ("inspect", "output", "explain", "root-info", "quote", "refine", "trace-slice")):
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice")):
             return self.dispatch(req)
 
 

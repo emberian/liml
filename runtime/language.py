@@ -12,12 +12,22 @@ import subprocess
 
 
 FIELDS = ("caller", "branch", "slot", "world", "root", "method", "arg", "answer")
-OPERANDS = {"ask": ("world", "root", "method", "arg"), "put": ("key", "version", "value")}
+EVENT_FIELDS = ("id", "time", "site", "group", "previous", "root", "method", "arg")
+OPERANDS = {
+    "ask": ("world", "root", "method", "arg"),
+    "put": ("key", "version", "value"),
+    "stage": ("history", "level", "group", "key", "value"),
+    "refoliate": ("target", "level", "rank"),
+    "regraft": (),
+}
 OPERATORS = {"add": (2, 2), "eq": (2, 3), "if": (3, 4)}
 INSTRUCTION_KEYS = {
     "ask": set(OPERANDS["ask"]),
     "put": {*OPERANDS["put"], "cite"},
     "emit": {"program", "bind", "cite"},
+    "stage": {*OPERANDS["stage"], "quantifier", "cite"},
+    "refoliate": {*OPERANDS["refoliate"], "cite"},
+    "regraft": set(),
 }
 
 
@@ -25,6 +35,8 @@ def expression_fields(kind, args):
     """Mutable container and expression keys in this instruction's own scope."""
     if kind == "emit":
         return args["bind"], tuple(args["bind"])
+    if kind == "refoliate" and "history" in args:
+        return args, (*OPERANDS[kind], "history")
     return args, OPERANDS[kind]
 
 
@@ -54,7 +66,7 @@ class _Operand:
     reads: set[int]
 
 
-def _operand(source, scope, bindings):
+def _operand(source, scope, bindings, *, event_scope=False):
     tape, params, reads = [], set(), set()
 
     def visit(expr, subst):
@@ -82,6 +94,14 @@ def _operand(source, scope, bindings):
             tape.extend((1, index, FIELDS.index(name)))
             reads.add(index)
             return {op: [index, name]}
+        if op == "event":
+            if not event_scope or arg not in EVENT_FIELDS:
+                raise ValueError("event fields require a named event field in a rank expression")
+            # The event is a distinct lexical binder, lowered into one extra
+            # VM row. A literal statement index can never select that row.
+            if scope is not None:
+                tape.extend((1, scope, EVENT_FIELDS.index(arg)))
+            return {op: arg}
         if op not in OPERATORS:
             raise ValueError(f"unknown expression operator {op!r}")
         arity, instruction = OPERATORS[op]
@@ -101,13 +121,19 @@ class _Instruction:
     citations: list[int]
     scope: int
     template: list[_Instruction] | None
+    quantifier: str | None
+    view: str | None
 
     def source(self):
         args = {name: expr.source for name, expr in self.args.items()}
         if self.kind == "emit":
             return {"emit": {"program": [step.source() for step in self.template],
                              "bind": args, "cite": self.citations.copy()}}
-        if self.kind == "put":
+        if self.quantifier is not None:
+            args["quantifier"] = self.quantifier
+        if self.view is not None:
+            args["view"] = self.view
+        if "cite" in INSTRUCTION_KEYS[self.kind]:
             args["cite"] = self.citations.copy()
         return {self.kind: args}
 
@@ -120,15 +146,21 @@ def _compile(program, bindings):
     for expr in bindings.values():
         # Check syntax even for unused bindings. A used binding is also checked
         # against the precise statement scope at *each* of its occurrence sites.
-        _operand(expr, None, {})
+        _operand(expr, None, {}, event_scope=True)
     instructions, scope = [], 0
     for pc, raw in enumerate(program):
         op, obj = _one_form(raw)
         if op not in INSTRUCTION_KEYS or not isinstance(obj, dict):
             raise ValueError(f"invalid resident instruction {op!r}")
         expected = INSTRUCTION_KEYS[op]
-        if obj.keys() != expected:
+        optional = {"refoliate": {"history"}, "stage": {"view"}}.get(op, set())
+        if not expected <= obj.keys() <= (expected | optional):
             raise ValueError(f"{op} requires {', '.join(sorted(expected))}")
+        quantifier = obj.get("quantifier")
+        if op == "stage" and quantifier not in ("all", "any"):
+            raise ValueError("stage quantifier must be all or any")
+        if "view" in obj and obj["view"] not in ("cut", "leaf"):
+            raise ValueError("stage view must be cut or leaf")
         template = None
         if op == "emit":
             if pc != len(program) - 1:
@@ -141,17 +173,18 @@ def _compile(program, bindings):
             if not set(obj["bind"]).issubset(names):
                 raise ValueError("emit binding must name a parameter of its template")
         container, keys = expression_fields(op, obj)
-        args = {name: _operand(container[name], scope, bindings) for name in keys}
+        args = {name: _operand(container[name], scope, bindings,
+                              event_scope=(op == "refoliate" and name == "rank")) for name in keys}
         citations = obj.get("cite", [])
         if not isinstance(citations, list) or any(not _natural(i) or i >= scope for i in citations):
             raise ValueError("citation index out of scope")
         if len(set(citations)) != len(citations):
             raise ValueError("duplicate citation")
-        if op in ("put", "emit"):
+        if "cite" in expected:
             required = set().union(*(expr.reads for expr in args.values()))
             if not required.issubset(citations):
                 raise ValueError(f"{op} is missing citations {sorted(required.difference(citations))}")
-        instructions.append(_Instruction(op, args, citations.copy(), scope, template))
+        instructions.append(_Instruction(op, args, citations.copy(), scope, template, quantifier, obj.get("view")))
         if op == "ask":
             scope += 1
     return instructions
@@ -180,7 +213,8 @@ class NativeKernel:
         default = Path(__file__).resolve().parents[1] / "cake" / "vat-worker"
         self.executable = executable or os.environ.get("VAT_KERNEL", default)
 
-    def _call(self, tokens):
+    def packet(self, tokens):
+        """Send one natural-list request to the compiled semantic worker."""
         request = " ".join(map(str, tokens)) + "\n"
         reply = subprocess.run([self.executable], input=request, text=True, capture_output=True)
         if reply.returncode:
@@ -194,7 +228,7 @@ class NativeKernel:
         """Bind a trusted return to its exact pending question; custody is checked by the host."""
         if not _vector(question, 7) or not _vector(row, 8):
             return False
-        result = self._call([7, *question, *row])
+        result = self.packet([7, *question, *row])
         if result == [1]:
             return True
         if result in ([0], [2]):
@@ -209,7 +243,7 @@ class NativeKernel:
         packet = [8, len(rows)]
         for row in rows:
             packet.extend(row)
-        result = self._call([*packet, *flat_code])
+        result = self.packet([*packet, *flat_code])
         if len(result) == 2 and result[0] == 1:
             return result[1]
         if result in ([0], [2]):
@@ -233,12 +267,21 @@ def plan(program, rows, pc, params, kernel):
     holes = set().union(*(expr.params for expr in step.args.values()))
     if holes:
         return {"op": "need", "params": sorted(holes)}
-    values = {name: kernel.evaluate(rows, expr.tape) for name, expr in step.args.items()}
+    values = {}
+    for name, expr in step.args.items():
+        if step.kind == "refoliate" and name == "rank":
+            # The custodian supplies each event at execution over its own DAG.
+            values[name] = expr.tape
+        else:
+            values[name] = kernel.evaluate(rows, expr.tape)
     if step.kind == "emit":
         source = [s.source() for s in step.template]
         form = {"version": 1, "program": instantiate(source, values)}
         return {"op": "emit", "form": form, "cite": step.citations.copy()}
     turn = {"op": step.kind, **values}
-    if step.kind == "put":
+    if step.quantifier is not None:
+        turn["quantifier"] = step.quantifier
+        turn["view"] = step.view or "cut"
+    if "cite" in INSTRUCTION_KEYS[step.kind]:
         turn["cite"] = step.citations.copy()
     return turn

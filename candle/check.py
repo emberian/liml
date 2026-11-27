@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the carry counterexample in a fresh Candle process on Linux."""
+"""Replay the selected foundation laws in a fresh Candle process on Linux."""
 
 import argparse
 import hashlib
@@ -18,31 +18,40 @@ EVENT_START = "# The following is a theorem of higher-order logic\n\n"
 CONTEXT = "\n# which is proved in the following context\n"
 FINAL_UPDATE = "(NewType fun 2)"
 EVENT_SHA256 = "223ae0fe272c721654a33fd13a7e5952a2e8686991aeb0e0b19c657d6ca5431f"
+FOL_THEOREMS = (
+    "FOL_EXACT_RESIDUAL", "FOL_RETAINED_WITNESS", "FOL_ALL_OBSERVERS",
+    "FOL_REVOKED_REGRAFT", "FOL_BIRTH_COUNTEREXAMPLE",
+)
+FOL_SHA256 = "f28b43c58d6df4a706697eab6a0a2b6a454439394d144a2dba2c51d04e6ee3c7"
 
 
-def replay_input(root):
+def prelude(root):
     """Use the exact upstream prelude through the last library we need."""
     lib = subprocess.check_output(
         ["git", "-C", str(root), "show", f"{SOURCE}:hol_lib.ml"], text=True
     ).splitlines()
     end = next(i for i, line in enumerate(lib) if line.startswith('loads "theorems.ml";;'))
-    proofs = Path(__file__).with_name("Carry.ml").read_text()
+    return "\n".join(['loads "hol_loader.ml";;', *lib[:end + 1]]) + "\n"
+
+
+def replay_input(root, profile="carry"):
+    if profile == "carry":
+        filename, claims = "Carry.ml", THEOREMS
+        false_equality = 'rand (concl VAT_DISTINCT_FIRST_AFTER)'
+    else:
+        filename, claims = "Foliation.ml", FOL_THEOREMS
+        false_equality = '`fol_all (\\x:bool. T) (\\x. x) = T`'
+    proofs = Path(__file__).with_name(filename).read_text()
     # Candle reports failed top-level phrases and continues. Require that exact
-    # failure on the equality whose negation the positive proof has just established.
+    # negative control along with the named positive theorems.
     return "\n".join([
-        'loads "hol_loader.ml";;', *lib[:end + 1], proofs,
-        'let vat_false_merge = prove (rand (concl VAT_DISTINCT_FIRST_AFTER), REFL_TAC);;',
-        f'let () = Kernel.print_thm (end_itlist CONJ [{"; ".join(THEOREMS)}]);;',
+        prelude(root), proofs,
+        f'let false_equality = prove ({false_equality}, REFL_TAC);;',
+        f'let () = Kernel.print_thm (end_itlist CONJ [{"; ".join(claims)}]);;',
     ]) + "\n"
 
 
-def checked_event(log):
-    errors = re.findall(r'EXCEPTION:[^\n]*|(?:Type|Parse) error[^\n]*', log, re.I)
-    if errors != ['EXCEPTION: Failure "REFL_TAC"']:
-        raise ValueError(f"unexpected prover diagnostics: {errors}")
-    for name in THEOREMS:
-        if not re.search(rf'\bval {name} = \|-', log):
-            raise ValueError(f"missing theorem {name}")
+def event_bytes(log):
     if log.count(EVENT_START) != 1:
         raise ValueError("expected one Kernel.print_thm event")
     _, _, body = log.partition(EVENT_START)
@@ -56,8 +65,19 @@ def checked_event(log):
     return event.encode()
 
 
+def checked_event(log, claims=THEOREMS):
+    errors = re.findall(r'EXCEPTION:[^\n]*|(?:Type|Parse) error[^\n]*', log, re.I)
+    if errors != ['EXCEPTION: Failure "REFL_TAC"']:
+        raise ValueError(f"unexpected prover diagnostics: {errors}")
+    for name in claims:
+        if not re.search(rf'\bval {name} = \|-', log):
+            raise ValueError(f"missing theorem {name}")
+    return event_bytes(log)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=("carry", "foliation"), default="carry")
     parser.add_argument("--candle-root", type=Path, default=Path(
         os.environ.get("CANDLE_ROOT", Path.home() / "dev/candle")))
     parser.add_argument("--save-event", type=Path, help="write the kernel sequent and context")
@@ -71,22 +91,24 @@ def main():
     if not command:
         cwd = root / "candle/build"
         command = ["stdbuf", "-oL", "./cake", "--candle"]
-    result = subprocess.run(command, input=replay_input(root), text=True, cwd=cwd,
+    result = subprocess.run(command, input=replay_input(root, args.profile), text=True, cwd=cwd,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if args.log:
         args.log.write_text(result.stdout)
     if result.returncode:
         sys.exit(result.stdout[-1500:] + f"\nCandle exited with status {result.returncode}")
     try:
-        event = checked_event(result.stdout)
+        claims = THEOREMS if args.profile == "carry" else FOL_THEOREMS
+        expected = EVENT_SHA256 if args.profile == "carry" else FOL_SHA256
+        event = checked_event(result.stdout, claims)
         digest = hashlib.sha256(event).hexdigest()
-        if digest != EVENT_SHA256:
-            raise ValueError(f"expected event {EVENT_SHA256}, got {digest}")
+        if digest != expected:
+            raise ValueError(f"expected event {expected}, got {digest}")
     except ValueError as exc:
         sys.exit(f"Candle check failed: {exc}. Use --log FILE to keep the transcript.")
     if args.save_event:
         args.save_event.write_bytes(event)
-    print(f"Candle verified {len(THEOREMS)} claims and rejected the false path equality.")
+    print(f"Candle verified {len(claims)} {args.profile} claims and rejected the false equality.")
     print(f"Kernel sequent and definition context SHA-256 {digest}")
 
 

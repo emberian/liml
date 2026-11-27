@@ -45,10 +45,13 @@ def refine_read(form, pc, fragment):
     for step in program[pc + 1:]:
         kind, args = next(iter(step.items()))
         expressions, names = expression_fields(kind, args)
-        renamed = {name: _rename(expressions[name], index) for name in names}
+        renamed = args.copy()
+        new_exprs = {name: _rename(expressions[name], index) for name in names}
         if kind == "emit":
             # A nested template creates its own chronological row scope.
-            renamed = {"program": args["program"], "bind": renamed}
+            renamed["bind"] = new_exprs
+        else:
+            renamed.update(new_exprs)
         if "cite" in args:
             renamed["cite"] = [index(row) for row in args["cite"]]
         result.append({kind: renamed})
