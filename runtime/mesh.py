@@ -53,7 +53,7 @@ class Mesh:
                 "deliver-callback", "answer-callback", "recall-callback",
                 "deliver-capsule", "answer-capsule", "recall-capsule",
                 "seal-capsule", "install-capsule", "seal-conversion", "install-conversion",
-                "seal-script", "install-script",
+                "seal-script", "install-script", "seal-fields", "install-fields",
                 "deliver-flight", "answer-flight", "recall-flight",
                 "deliver-fact", "answer-fact", "recall-fact"):
             raise ValueError("use the mesh to route private member operations")
@@ -150,6 +150,10 @@ class Mesh:
         return self._carry("capsule", world, branch, root, target, child,
                            ("program", "entry", "prefix", "evidence"), options)
 
+    def carry_fields(self, world, branch, root, target, child):
+        """Move an open reply, its consumed input prefix and its pinned conversion answer."""
+        return self._carry("fields", world, branch, root, target, child, ("archive", "base", "revision"), {})
+
     def carry_script(self, world, branch, root, target, child):
         """Replay a sealed conversion script at its historical cuts and install its residual."""
         return self._carry("script", world, branch, root, target, child,
@@ -231,6 +235,9 @@ def main():
                     value = mesh.send_conversion_reply(request["world"], request["branch"])
                 elif op == "receive-conversion-reply":
                     value = mesh.receive_conversion_reply(request["ticket"])
+                elif op == "carry-fields":
+                    value = mesh.carry_fields(request["world"], request["branch"], request["root"],
+                                              request["target"], request["child"])
                 elif op == "carry-script":
                     value = mesh.carry_script(request["world"], request["branch"], request["root"],
                                               request["target"], request["child"])

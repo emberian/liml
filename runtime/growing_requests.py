@@ -7,7 +7,7 @@ the same transaction as its return. The producer seals code at an immutable root
 import hashlib
 
 from calculus.check import check, fields, growth_branch, nat, packet, profile, sequence
-from . import capsule_evidence, json_words
+from . import json_words, observed_run
 from .language import decimal_integer, decimal_text
 
 
@@ -79,27 +79,9 @@ def publish(store, root, callbacks, *, run=None):
 
 def callback_from_run(store, run, case):
     """Replay the historical query program, then select its open callback."""
-    fields(run, ["world", "branch", "cut_version", "program", "entry", "prefix", "raw_prefix",
-                 "charts", "grants", "terminal", "arms"], ["origin", "evidence"])
-    for key in ("world", "branch", "cut_version"):
-        nat(run[key])
-    # A query can be asked more than once. The read model has one physical
-    # fact for the key, while the logical clock keeps every observation.
-    observed = dict.fromkeys(map(tuple, sequence(run["raw_prefix"], "physical history")))
-    facts = [list(row) for row in observed]
-    for offer in sequence(run.get("evidence", []), "historical capsule offers"):
-        capsule_evidence.check_offer(store, offer)
-        if tuple(offer["row"]) not in observed:
-            raise ValueError("historical offer supplied an unobserved row")
-    receipt = check({"op": "resume-capsule", "program": run["program"], "entry": run["entry"],
-                     "prefix": run["prefix"], "facts": facts, "grants": run["grants"],
-                     "charts": run["charts"], "budget": 0}, kernel=store.kernel)
-    labels = ["status", "value"] + (["grant"] if receipt["status"] == "wrote" else [])
-    if (receipt["status"] not in ("value", "wrote") or receipt["prefix"] != run["prefix"]
-            or receipt["raw_prefix"] != run["raw_prefix"]
-            or {k: receipt[k] for k in labels} != run["terminal"]):
-        raise ValueError("callback origin does not replay its terminal observation")
-
+    if not isinstance(run, dict) or "arms" not in run:
+        raise ValueError("a published callback needs its authored arms")
+    receipt = observed_run.verify(store, {k: v for k, v in run.items() if k != "arms"})
     arms = {}
     for arm in sequence(run["arms"], "callback arms"):
         fields(arm, ["value", "term"])
@@ -117,21 +99,7 @@ def callback_from_run(store, run, case):
 def publish_run(store, req):
     fields(req, ["op", "root", "branch", "case", "arms"])
     branch, case = nat(req["branch"]), nat(req["case"])
-    state = store.state(decimal_text(branch))
-    completed = state.get("completed")
-    if state.get("kind") != "capsule" or not completed or completed["status"] not in ("value", "wrote"):
-        raise ValueError("run callback requires a completed query capsule")
-    cut = capsule_evidence.cut(store, {"op": "capsule-cut", "version": completed["cut_version"]})
-    terminal = {k: completed[k] for k in ("status", "value", "grant") if k in completed}
-    grants = []
-    if terminal["status"] == "wrote":
-        if terminal["grant"] not in cut["grants"]:
-            raise ValueError("missing historical grant at the callback origin")
-        grants = [terminal["grant"]]
-    run = dict(world=store.world, branch=branch, cut_version=cut["version"], program=state["program"],
-               entry=state["entry"], prefix=state["prefix"], raw_prefix=state.get("raw_prefix", state["prefix"]),
-               charts=cut["charts"], grants=grants, terminal=terminal, arms=req["arms"],
-               origin=state["origin"], evidence=state["evidence"])
+    run = dict(observed_run.capture(store, branch), arms=req["arms"])
     row = callback_from_run(store, run, case)
     return publish(store, req["root"], [row], run=run)
 
