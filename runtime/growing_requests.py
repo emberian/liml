@@ -7,7 +7,7 @@ the same transaction as its return. The producer seals code at an immutable root
 import hashlib
 
 from calculus.check import check, fields, growth_branch, nat, packet, profile, sequence
-from . import json_words
+from . import capsule_evidence, json_words
 from .language import decimal_integer, decimal_text
 
 
@@ -59,7 +59,7 @@ def change_cut(store, request):
     return {"version": expected + 1, "facts": facts}
 
 
-def publish(store, root, callbacks):
+def publish(store, root, callbacks, *, run=None):
     root = decimal_text(nat(root))
     rows = sequence(callbacks, "callbacks")
     for row in rows:
@@ -67,12 +67,75 @@ def publish(store, root, callbacks):
     if len({row["case"] for row in rows}) != len(rows):
         raise ValueError("duplicate callback case in publication")
     content = {"kind": "callbacks", "callbacks": sorted(rows, key=lambda row: row["case"])}
+    if run is not None:
+        content["run"] = run
     existing = store.one("SELECT content FROM roots WHERE id=?", root)
     if existing is None:
         store.db.execute("INSERT INTO roots VALUES (?,?)", (root, packed(content)))
     elif existing != content:
         raise ValueError("immutable root already has different contents")
     return True
+
+
+def callback_from_run(store, run, case):
+    """Replay the historical query program, then select its open callback."""
+    fields(run, ["world", "branch", "cut_version", "program", "entry", "prefix", "raw_prefix",
+                 "charts", "grants", "terminal", "arms"], ["origin", "evidence"])
+    for key in ("world", "branch", "cut_version"):
+        nat(run[key])
+    # A query can be asked more than once. The read model has one physical
+    # fact for the key, while the logical clock keeps every observation.
+    facts = [list(row) for row in dict.fromkeys(map(tuple, run["raw_prefix"]))]
+    receipt = check({"op": "resume-capsule", "program": run["program"], "entry": run["entry"],
+                     "prefix": run["prefix"], "facts": facts, "grants": run["grants"],
+                     "charts": run["charts"], "budget": 0}, kernel=store.kernel)
+    labels = ["status", "value"] + (["grant"] if receipt["status"] == "wrote" else [])
+    if (receipt["status"] not in ("value", "wrote") or receipt["prefix"] != run["prefix"]
+            or receipt["raw_prefix"] != run["raw_prefix"]
+            or {k: receipt[k] for k in labels} != run["terminal"]):
+        raise ValueError("callback origin does not replay its terminal observation")
+
+    arms = {}
+    for arm in sequence(run["arms"], "callback arms"):
+        fields(arm, ["value", "term"])
+        value = nat(arm["value"])
+        growth_branch({"case": case, "clock": [], "term": arm["term"]}, "exact")
+        if value in arms:
+            raise ValueError("callback arms must name distinct return values")
+        arms[value] = arm["term"]
+    if receipt["value"] not in arms:
+        raise ValueError("callback has no arm for the resident's terminal value")
+    return {"case": case, "clock": ["swap" if bit else "idle" for _, _, bit in receipt["prefix"]],
+            "term": arms[receipt["value"]]}
+
+
+def publish_run(store, req):
+    fields(req, ["op", "root", "branch", "case", "arms"])
+    branch, case = nat(req["branch"]), nat(req["case"])
+    state = store.state(decimal_text(branch))
+    completed = state.get("completed")
+    if state.get("kind") != "capsule" or not completed or completed["status"] not in ("value", "wrote"):
+        raise ValueError("run callback requires a completed query capsule")
+    cut = capsule_evidence.cut(store, {"op": "capsule-cut", "version": completed["cut_version"]})
+    terminal = {k: completed[k] for k in ("status", "value", "grant") if k in completed}
+    grants = []
+    if terminal["status"] == "wrote":
+        if terminal["grant"] not in cut["grants"]:
+            raise ValueError("missing historical grant at the callback origin")
+        grants = [terminal["grant"]]
+    run = dict(world=store.world, branch=branch, cut_version=cut["version"], program=state["program"],
+               entry=state["entry"], prefix=state["prefix"], raw_prefix=state.get("raw_prefix", state["prefix"]),
+               charts=cut["charts"], grants=grants, terminal=terminal, arms=req["arms"],
+               origin=state["origin"], evidence=state["evidence"])
+    row = callback_from_run(store, run, case)
+    return publish(store, req["root"], [row], run=run)
+
+
+def check_callback_run(store, reply):
+    if "run" in reply:
+        run, q = reply["run"], reply["question"]
+        if run["world"] != q["world"] or callback_from_run(store, run, q["case"]) != reply["callback"]:
+            raise ValueError("delivered callback does not follow from its donor's run")
 
 
 def provider_list(store, source, providers):
@@ -238,12 +301,14 @@ def answer(store, question):
     if callback is None:
         raise ValueError("no such case in pinned callback publication")
     reply = {"question": question, "callback": callback}
+    if "run" in root:
+        reply["run"] = root["run"]
     store.db.execute("INSERT INTO answers VALUES (?,?)", (intent, packed(reply)))
     return reply
 
 
 def deliver(store, branch, state, reply):
-    fields(reply, ["question", "callback"])
+    fields(reply, ["question", "callback"], ["run"])
     q = reply["question"]
     if not isinstance(q, dict) or (q.get("caller"), q.get("branch")) != (store.world, decimal_integer(branch)):
         raise ValueError("callback reply belongs to another owner or branch")
@@ -260,6 +325,7 @@ def deliver(store, branch, state, reply):
     growth_branch(callback, state["request"].get("schedule", "exact"))
     if callback["case"] != q["case"]:
         raise ValueError("callback supplies the wrong fresh case")
+    check_callback_run(store, reply)
     state["callbacks"].append(callback)
     state["pending"] = None
     store.save(branch, state)
