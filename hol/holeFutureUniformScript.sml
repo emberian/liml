@@ -1,6 +1,6 @@
 Theory holeFutureUniform
 Ancestors
-  holeDonation holeProtocol replyProtocolObservation replyProtocolCut requestTransport
+  holeAffineGuard holeDonation holeProtocol replyProtocolObservation replyProtocolCut requestTransport
   residentConversion residentCalculus list pair option arithmetic
 
 (* A branch carries exact numerical facts for affine terms and signed
@@ -70,6 +70,46 @@ Proof
   >- (BasicProvers.every_case_tac >> simp[] >> metis_tac[hfu_number_sound]) >>
   PairCases_on `x` >> simp[] >> drule hfu_found >>
   simp[hfu_same_def,cv_index_equal_exact,hfu_log_def] >> metis_tac[]
+QED
+
+(* Use a pinned numeral when reopening a hole variable on this branch.
+   rc_sub lifts the substitution across Let; a bound occurrence cannot
+   accidentally acquire the value of a free hole. *)
+Definition hfu_pin_var_def:
+  hfu_pin_var pins i =
+    case hfu_number pins (RVar i) of SOME n => RLit n | NONE => RVar i
+End
+
+Definition hfu_specialize_def:
+  hfu_specialize pins t =
+    if NULL pins then t else rc_sub (hfu_pin_var pins) t
+End
+
+Theorem hfu_specialize_sound:
+  hfu_pins e pins ==> rc_eval e (hfu_specialize pins t) = rc_eval e t
+Proof
+  strip_tac >>
+  `rc_eval e o hfu_pin_var pins = e` by
+    (simp[FUN_EQ_THM,hfu_pin_var_def] >> gen_tac >>
+     Cases_on `hfu_number pins (RVar x)` >> simp[] >>
+     drule_all hfu_number_sound >> simp[]) >>
+  Cases_on `NULL pins` >> simp[hfu_specialize_def,rc_eval_sub]
+QED
+
+(* The false-child address is a portable request to verify the skipped
+   equation. Previously decided guards retain their exact meaning. *)
+Definition hfu_false_def:
+  hfu_false pins guards a b =
+    case hfu_guard pins guards a b of SOME v => ~v
+    | NONE => hag_impossible (hfu_specialize pins a) (hfu_specialize pins b)
+End
+
+Theorem hfu_false_sound:
+  hfu_pins e pins /\ hfu_log e guards /\ hfu_false pins guards a b ==>
+  rc_eval e a <> rc_eval e b
+Proof
+  Cases_on `hfu_guard pins guards a b` >> simp[hfu_false_def] >>
+  metis_tac[hag_impossible_sound,hfu_specialize_sound,hfu_guard_sound]
 QED
 
 Definition hfu_terms_def:
@@ -145,7 +185,7 @@ QED
 Definition hfu_tree_def:
   hfu_tree base goal choices i pins guards (HPLeaf h ds) = hfu_leaf base goal pins h ds /\
   hfu_tree base goal choices i pins guards (HPTest a b yes no) =
-   ((if MEM (2*i+1) choices then hfu_guard pins guards a b = SOME F
+   ((if MEM (2*i+1) choices then hfu_false pins guards a b
      else hfu_tree base goal choices (2*i) (hfu_learn pins a b) ((T,a,b)::guards) yes) /\
     (if MEM (2*i) choices then hfu_guard pins guards a b = SOME T
      else hfu_tree base goal choices (2*i+1) pins ((F,a,b)::guards) no))
@@ -165,7 +205,7 @@ Proof
   Induct >> simp[hfu_tree_def,hp_run_def] >- metis_tac[hfu_leaf_sound] >>
   rpt gen_tac >> Cases_on `rc_eval e r0 = rc_eval e r` >>
   Cases_on `MEM (2*i+1) choices` >> Cases_on `MEM (2*i) choices` >> simp[] >>
-  rpt strip_tac >> metis_tac[hfu_guard_sound,hfu_learn_sound,hfu_log_cons]
+  rpt strip_tac >> metis_tac[hfu_false_sound,hfu_guard_sound,hfu_learn_sound,hfu_log_cons]
 QED
 
 Definition hfu_check_def:
