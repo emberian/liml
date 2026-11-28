@@ -104,7 +104,7 @@ def _stops(checkpoints):
     return _list(stops)
 
 
-def _source(data, *, checkpoints=None, occurrence=None, extension=(), regraft=None):
+def _source(data, *, checkpoints=None, occurrence=None, extension=(), regraft=None, projection_facts=None):
     fields(data, ["spine", "declarations", "frame", "values", "home", "clock"], ["capture"])
     origin = sequence(data["spine"], "spine")
     context = _spine(origin)
@@ -126,7 +126,14 @@ def _source(data, *, checkpoints=None, occurrence=None, extension=(), regraft=No
     baseline = "GenerativeNativeClosureImage" if capture is not None else "GenerativeNativeImage"
     cursor_import = ""
     guarded = ""
-    if checkpoints is None:
+    if projection_facts is not None:
+        if capture is not None or checkpoints is not None:
+            raise ValueError("source projection requires a ground source at its initial cut")
+        triples = ("(" + " , ".join(_node("nat", n) for n in sequence(fact, "fact", 3)) + ")"
+                   for fact in projection_facts)
+        cursor_import = "open import Cubical.Data.Sigma.Base using (_,_)\nimport GenerativeNativeSliceImage as Projection"
+        evaluate = f"Projection.Table.open-words {_list(triples)} {home} incoming {ground} {values} {original_clock}"
+    elif checkpoints is None:
         evaluate = original
     else:
         if regraft is not None:
@@ -187,8 +194,11 @@ def _evaluate(source, failure, options, **cursor):
     return words
 
 
-def compile_frame(source, **options):
+def compile_frame(source, *, projection_facts=None, **options):
     """Decode and normalize an untyped JSON frame, or raise ValueError on rejection."""
+    if projection_facts is not None:
+        return _evaluate(source, "Agda rejected the original source or its full cut before projection", options,
+                         projection_facts=projection_facts)
     return _evaluate(source, "Agda rejected the frame, its declarations, capture, or supplied values", options)
 
 

@@ -160,12 +160,16 @@ def main(argv=None):
             phase.add_argument("--agda", help="Agda executable (default AGDA or agda)")
             phase.add_argument("--cubical-dir", type=Path, help="cubical-0.9 sources (default CUBICAL_DIR or registry)")
             phase.add_argument("-I", "--include-dir", type=Path, action="append", default=[], help="Agda module root")
-        if command in ("resume", "issue", "deliver", "debts", "quote-roster"):
+        if command in ("compile", "resume", "issue", "deliver", "debts", "quote-roster"):
             phase.add_argument("--fact", type=decimal_integer, nargs=3, metavar=("PORT", "KEY", "TICKET"),
                                action="append", default=[], help="present this fact at the current cut (repeatable)")
+        if command in ("resume", "issue", "deliver", "debts", "quote-roster"):
             phase.add_argument("--worker", help="native generativeFrameWorker (default LIML_GENERATIVE_WORKER or bundled)")
         if command == "export":
             phase.add_argument("symbol")
+        elif command == "compile":
+            phase.add_argument("--projected-source", action="store_true",
+                               help="pay the full ground source cut, then retain the source's lexical dependencies")
         elif command in ("park", "advance"):
             phase.add_argument("--at", nargs="*", type=decimal_integer, default=[], metavar="CHILD",
                                help="path from the request key root (default root)")
@@ -193,7 +197,9 @@ def main(argv=None):
             result = compute_words(args.source, args.symbol, **options)
         elif args.command == "compile":
             from calculus.generative_source import compile_frame
-            result = compile_frame(args.source, **options)
+            if args.fact and not args.projected_source:
+                raise ValueError("compile --fact requires --projected-source")
+            result = compile_frame(args.source, projection_facts=args.fact if args.projected_source else None, **options)
         else:
             if args.command == "resume":
                 saved = cursor.reopen(args.source, args.clock_extension, args.regraft, options)

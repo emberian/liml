@@ -35,6 +35,21 @@ python3 -m calculus.generative_frame deliver returned-offer.json --reply 9 \
 
 The extra swap takes the request back to its starting port. Its two-swap history has code 7. The externally arriving ticket, transported ticket and callback each require the same new fact. `debts` returns `[4,1,0,10,9]` (one missing triple). Supplying that triple allows delivery and produces `[3,10,10,9,9,9,7]`. A fresh native process can inspect or deliver the offer with Agda absent. The saved syntax and the payment of the current cut are separate inputs.
 
+### Run a projected copy
+
+The example in `generative-source.json` was written in a scope with tickets 4 for key 10 and 6 for key 20. Its four annotated operands need only key 10 and ticket 4. To save that smaller execution environment, present both original grants at compilation. Keep the resulting image for the next two commands.
+
+```sh
+python3 -m calculus.generative_frame compile calculus/examples/generative-source.json \
+  --projected-source --fact 0 10 4 --fact 0 20 6 -o projected.json
+python3 -m calculus.generative_frame issue projected.json \
+  --fact 0 10 4 --fact 1 10 5 -o projected-offer.json
+python3 -m calculus.generative_frame deliver projected-offer.json --reply 9 \
+  --fact 0 10 4 --fact 1 10 5 --fact 1 10 9 --fact 0 10 8
+```
+
+The original grant for key 20 is due when producing the projection. Omitting `--fact 0 20 6` at compilation refuses it. After payment, the image has two lexical rows and carries its original clock. Issue and delivery take their own current facts. Delivery returns `[3,10,10,9,8,8,3]` even if the unused grant has since expired. Comparing the full and projected compilers gives an equality of the actual executable plans, including their behavior on every possible later reply. Restoring the larger scope requires the omitted evidence at the restoration cut. This mode takes a ground source environment. The ordinary compiler and the higher-order capture and regraft forms retain their existing full-cut payments. [Projection and initial grant audit](../cubical/GenerativeNativeSliceImage.agda) · [Plan equality and fresh-cut obligations](../cubical/GenerativeNativeSliceCorrect.agda)
+
 ### Regraft onto a larger telescope
 
 The capture example also leaves its callback as a free function. Its saved cut closes that function over a key and one ticket. The receiving cut extends those declarations with a ticket of value 8 and supplies a checked substitution for every source slot.
