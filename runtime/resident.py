@@ -313,6 +313,8 @@ class Store:
             return escrow.dispatch(self, req)
         if op == "publish-history":
             return foliation_store.publish_history(self, req)
+        if op == "publish-conversion-proofs":
+            return conversion_evidence.publish(self, req)
         if op == "publish-witnesses":
             return hole_provider.publish(self, req["root"], req["candidates"])
         if op in ("recall-witness", "recall-fact"):
@@ -438,7 +440,7 @@ class Store:
         if not isinstance(req, dict) or not isinstance(req.get("op"), str):
             raise ValueError("expected a request object")
         if req["op"] in ("answer-witness", "answer-fact"):
-            return hole_provider.answer(self, req["question"])
+            return hole_provider.answer(self, req["question"], conversion=req["op"] == "answer-fact")
         if req["op"] == "deliver-fact":
             return conversion_evidence.receive(self, language.decimal_text(nat(req["branch"])), req["reply"])
         if req["op"] == "deliver-witness":

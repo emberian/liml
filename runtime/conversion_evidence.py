@@ -157,7 +157,62 @@ def receive(store, branch, reply):
             status = "admitted"
         receipt = dict(op="conversion-proof", status=status, fact=item["fact"], slot=q["slot"],
                        event_sha256=event, cut_version=growth.current_cut(store)["version"], duplicate=False)
+        if status == "admitted":
+            proof = reply["proof"]
+            receipt["proof_profile"] = proof["profile"]
+            receipt["source_events"] = [node["event_sha256"] for node in proof.get("nodes", [])[:-1]]
         item.update(reply=reply, receipt=receipt)
         store.save(branch, state)
         store.event(branch, **receipt)
         return receipt
+
+
+def publish(store, request):
+    """Seal admitted theorem receipts as reusable premises for another receiver."""
+    from candle.transport import MAX_NODES
+    from .capsule_store import packed
+    from .language import decimal_text
+    fields(request, ["op", "root", "sources"])
+    root = decimal_text(nat(request["root"]))
+    refs = request["sources"]
+    if not isinstance(refs, list) or not 0 < len(refs) < MAX_NODES:
+        raise ValueError("a conversion proof publication needs a bounded list of prior receipts")
+    sources, fact = [], None
+    for ref in refs:
+        if not isinstance(ref, list) or len(ref) != 2:
+            raise ValueError("a source receipt is addressed by its local branch and slot")
+        branch, slot = (nat(x) for x in ref)
+        state = store.state(decimal_text(branch))
+        item = next((x for x in state.get("fact_offers", []) if x["question"]["slot"] == slot), None)
+        if item is None or item.get("receipt", {}).get("status") != "admitted":
+            raise ValueError("publication requires a locally admitted conversion proof")
+        if fact is not None and item["fact"] != fact:
+            raise ValueError("published proof premises must establish the same ground triple")
+        fact = item["fact"]
+        sources.append(dict(claim=item["question"]["claim"], proof=item["reply"]["proof"]))
+    content = dict(kind="conversion-proofs", fact=fact, sources=sources, addresses=refs)
+    known = store.one("SELECT content FROM roots WHERE id=?", root)
+    if known is None:
+        store.db.execute("INSERT INTO roots VALUES (?,?)", (root, packed(content)))
+    elif known != content:
+        raise ValueError("immutable root already has different contents")
+    return dict(fact=fact, events=[source["proof"]["event_sha256"] for source in sources])
+
+
+def derive(content, question):
+    """Reindex the recorded theorem graph on the target's own accepted cases."""
+    from candle.transport import compose
+    claim, fact = question["claim"], content["fact"]
+    scope = claim["scope"]
+    if (len(scope) != 21 or scope[:2] != [28, 29] or scope[9:12] != fact
+            or question.get("candidate") != fact[2] or not claim["cases"]):
+        return None, None
+    sources, picks = [], []
+    for row in claim["cases"]:
+        source = next((s for s in content["sources"] if row in s["claim"]["cases"]), None)
+        if source is None:
+            return None, None
+        if source not in sources:
+            sources.append(source)
+        picks.append(sources.index(source))
+    return fact[2], compose(claim, fact[2], sources, source_for_case=picks)

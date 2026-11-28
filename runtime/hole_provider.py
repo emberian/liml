@@ -37,7 +37,7 @@ def recall(store, caller, branch, slot):
                      str(natural(caller)), str(natural(branch)), str(natural(slot)))
 
 
-def answer(store, question):
+def answer(store, question, *, conversion=False):
     """Search a sealed inventory, produce a proof, and persist the addressed reply.
 
     The proof computation runs outside SQLite's writer transaction. A fresh
@@ -73,18 +73,23 @@ def answer(store, question):
         if cached is not None:
             return cached
         inventory = store.one("SELECT content FROM roots WHERE id=?", str(question["root"]))
-        if inventory is None or inventory["kind"] != "witnesses":
+        if inventory is None or (inventory["kind"] != "witnesses" and
+                                 not (conversion and inventory["kind"] == "conversion-proofs")):
             raise ValueError("unknown pinned witness inventory")
 
-    candidates = inventory["candidates"]
-    if "candidate" in question:
-        # A residual ticket asks for evidence about the already bound value.
-        # Changing the witness here would invalidate all the carried proof steps.
-        w = question["candidate"]
-        candidates = [w] if w in candidates else []
-    witness = next((w for w in candidates
-                    if cases and all(w in allowed for _, allowed in cases)), None)
-    proof = None if witness is None else prove(scope, cases, witness)
+    if inventory["kind"] == "conversion-proofs":
+        from .conversion_evidence import derive
+        witness, proof = derive(inventory, question)
+    else:
+        candidates = inventory["candidates"]
+        if "candidate" in question:
+            # A residual ticket asks for evidence about the already bound value.
+            # Changing the witness here would invalidate all the carried proof steps.
+            w = question["candidate"]
+            candidates = [w] if w in candidates else []
+        witness = next((w for w in candidates
+                        if cases and all(w in allowed for _, allowed in cases)), None)
+        proof = None if witness is None else prove(scope, cases, witness)
     reply = {"question": question, "witness": witness, "proof": proof}
     with store.transaction():
         cached = prior()
