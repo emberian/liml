@@ -135,3 +135,14 @@ Theorem csw_reversed_seam:
   ~csw_verify (λn. n MOD 2) [(0,1);(2,1)] 0 (2,[2])
 Proof EVAL_TAC
 QED
+
+(* Two partial charts carry the sole reached action at state 0 to different
+   actions at state 1. Returning to the origin fixes it. Starting at action
+   2 instead, the reverse first row and forward second row reach action 3. *)
+Theorem csw_fixed_origin_incoherent_fiber:
+  let edges = [(0n,2n);(0,3)]; project = λv. v DIV 2 in
+    cso_fixed project edges 0 /\ ~cso_coherent project edges 0 /\
+    csw_walk edges 0 [2] 2 /\ csw_walk edges 0 [3] 3 /\
+    csw_verify project edges 2 (3,[0;3])
+Proof EVAL_TAC
+QED
