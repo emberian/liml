@@ -3,8 +3,8 @@ module AuthoredReceiptReadout where
 
 open import Cubical.Foundations.Prelude
 open import Cubical.Data.Bool.Base using (Bool; true; false; not) renaming (_≟_ to bit?)
-open import Cubical.Data.Bool.Properties using (not≢const)
-open import Cubical.Data.Empty.Base using (⊥)
+open import Cubical.Data.Bool.Properties using (not≢const; isSetBool)
+open import Cubical.Data.Empty.Base as Empty using (⊥)
 open import Cubical.Data.List.Base using (List; []; _∷_)
 open import Cubical.Data.List.Properties using (discreteList)
 open import Cubical.Data.Maybe.Base using (Maybe; just; nothing)
@@ -129,3 +129,27 @@ same-return? : (x y : Terminal) → Dec (pack x ≡ pack y)
 same-return? x y with words? (encode x) (encode y)
 ... | yes eq = yes (reflects x y eq)
 ... | no apart = no (λ p → apart (preserves x y p))
+
+-- Choose a representative at the requested cut. An absent observation or
+-- decoded cut mismatch uses the scalar default. The retraction below applies
+-- to observations made from terminal deliveries.
+private
+  at-cut : (z : Bool) → ClosedReceipt → M.Receipt z
+  at-cut z (y , r) with bit? y z
+  ... | yes p = subst M.Receipt p r
+  ... | no _ = terminal F.scalar z false false false false
+
+  same-cut : (z : Bool) (r : M.Receipt z) → at-cut z (z , r) ≡ r
+  same-cut z r with bit? z z
+  ... | yes p = cong (λ q → subst M.Receipt q r) (isSetBool z z p refl) ∙ substRefl {B = M.Receipt} r
+  ... | no apart = Empty.rec (apart refl)
+
+restore : (z : Bool) → Maybe Observation → M.Receipt z
+restore z nothing = terminal F.scalar z false false false false
+restore z (just ws) = at-cut z (from-words ws)
+
+restore-terminal : (s : F.Mode) (k w a t b : Bool) →
+  restore (target s k a) (read (terminal s k w a t b)) ≡ terminal s k w a t b
+restore-terminal s k w a t b = cong (restore z) (read-terminal s k w a t b)
+  ∙ cong (at-cut z) (recover (delivery s k w a t b)) ∙ same-cut z (terminal s k w a t b)
+  where z = target s k a
