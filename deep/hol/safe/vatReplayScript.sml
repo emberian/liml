@@ -22,7 +22,8 @@ Libs
   preamble
 
 Inductive vrep:
-  (∀t. vrep (t:'r vtree) [] [] []) ∧
+  (∀t. vrep (t:'r vtree) ([]:(ffi_outcome + word8 list) list)
+          ([]:(ffi_outcome + word8 list) list) []) ∧
   (∀out k as bs j.
      vrep (k (INR [])) as bs j ⇒
      vrep (Vis (ExtCall «emit», out, []) k : 'r vtree)
@@ -138,7 +139,7 @@ QED
    reply said "journal exhausted", before or after the live input arrived,
    and before that input was journalled *)
 Definition stopped_def:
-  stopped (t:'r vtree) as2 ⇔
+  stopped (t:'r vtree) (as2:(ffi_outcome + word8 list) list) ⇔
     as2 = [] ∨
     ∃b k r0.
       t = Vis (ExtCall «jget», [], b) k ∧ LENGTH r0 = 64 ∧ HD r0 ≠ 1w ∧

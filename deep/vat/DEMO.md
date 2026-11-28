@@ -135,7 +135,10 @@ Still assumed, as in upstream's own x64 examples:
   `is_x64_machine_config mc`: the hardware is the modelled ISA.
 - `vat_ffi.c` behaves as the FFI oracle the theorems quantify over: it changes only the array it is given,
   keeps its length, and (for the journal) has the single-cursor behaviour described at the top of the file.
-- `safe_itree` for `vat_prog` (the program never reaches a type error) is not derived here. The
-  inferencer's success above is the premise upstream's `semantics_type_sound` route needs; connecting the
-  two is listed in `OPEN.md`.
+- (No longer assumed.) `safe_itree P (itree_semantics vat_prog)` for every `P` is `vat_prog_safe`
+  (`hol/safe/vatSafe`), derived from the inferencer's success above through inference soundness, type
+  soundness and upstream's `itree_semantics`. The relation between the live replies and the journal replies
+  is derived too (`hol/safe/vatReplay`), and `vat_x64_arm8_resume` (`hol/safe/vatResumeX64Arm8`) states
+  resume by replay for these two binaries with only the first bullet as hypotheses, plus
+  `replay (mcA,msA) ra = SOME cfgA`.
 - Out of memory: the theorem lets either machine stop with `OutOfMemory` at any point.
