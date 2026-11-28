@@ -55,6 +55,7 @@ class Mesh(MembraneRoutes, ScopedTransportRoutes):
             raise ValueError("route a membrane writer turn from its addressed custodian")
         if not isinstance(request, dict) or request.get("op") in (
                 "deliver-scoped-ground", "settle-scoped-transport", "install-circle-warrant", "install-membrane", "seal-membrane",
+                "export-clock-section", "install-clock-section",
                 "import-membrane-proposal", "membrane-question",
                 "deliver-membrane", "read-channel", "recall-channel",
                 "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness", "deliver-environment-query",
@@ -69,6 +70,16 @@ class Mesh(MembraneRoutes, ScopedTransportRoutes):
                 "deliver-fact", "answer-fact", "recall-fact"):
             raise ValueError("use the mesh to route private member operations")
         return self._send(world, request)
+
+    def copy_clock_section(self, world, root, target, as_root):
+        """Deliver an admitted section from its custodian into an immutable receiving root."""
+        if any(type(n) is not int or n < 0 for n in (world, root, target, as_root)):
+            raise ValueError("clock section custody requires natural world and root addresses")
+        envelope = self._send(world, {"op": "export-clock-section", "root": root})
+        if envelope["image"]["donor"] != [world, root]:
+            raise ValueError("section did not come from its addressed donor")
+        return self._send(target, {"op": "install-clock-section", "root": as_root,
+                                   "donor": [world, root], "envelope": envelope})
 
     def copy_circle_warrant(self, world, root, target, as_root):
         """Bind an immutable source judgment to a destination-local evidence root."""
@@ -299,6 +310,8 @@ def main():
                     value = mesh.advance(request["world"], request["branch"], request.get("budget"))
                 elif op == "invoke":
                     value = mesh.invoke(request["world"], request["request"])
+                elif op == "copy-clock-section":
+                    value = mesh.copy_clock_section(request["world"], request["root"], request["target"], request["as_root"])
                 elif op == "send-capsule-query":
                     value = mesh.send_capsule_query(request["world"], request["branch"])
                 elif op == "receive-capsule-query":
