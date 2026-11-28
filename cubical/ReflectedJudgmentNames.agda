@@ -7,6 +7,7 @@ open import Cubical.Data.Int using (ℤ)
 open import Cubical.Data.Sigma.Base using (_×_)
 open import Cubical.Data.Unit.Base using (Unit; tt; tt*)
 import Cubical.HITs.S1.Base as Circle
+import ReflectedIdentity
 import ReflectedJudgments
 import ReflectedWinding
 
@@ -207,3 +208,29 @@ module Clock where
 
   same-run : ∀ {m n} → run-turns m ≡ run-turns n → m ≡ n
   same-run {m} {n} h = sym (degree-run m) ∙ cong degree h ∙ degree-run n
+
+  module I = ReflectedIdentity.Reflection T.Judgment _≡_
+  module Decode = I.Read T.Judgment T.Read (λ x _ → x) (λ j → j) (λ _ _ e → e)
+
+  Code = T.Upper.codeT {T.Upper.empty} T.Upper.empty (T.Upper.name T.Upper.empty)
+  Turn = T.Upper.Tm T.Upper.empty (T.Upper.idT Code (key-code W.origin) (key-code W.origin))
+
+  -- The route also has a representative at a single fixed *object-language*
+  -- identity type. Read its winding in the tower's judgment model.
+  turn-term : ℤ → Turn
+  turn-term n = I.consume {Γ = T.Upper.empty} {a = Code}
+                  {s = key-code W.origin} {t = key-code W.origin} (run-turns n)
+
+  turn-term-is-internal : (n : ℤ) → turn-term n ≡ I.internal (run-turns n)
+  turn-term-is-internal n = I.consume-is-internal (run-turns n)
+
+  read-closure : T.U.El Code tt* → Circle.S¹
+  read-closure c = clock-value (N.endpoint (T.U.Base.resume c tt*))
+
+  read-turn : Turn → ℤ
+  read-turn t = Circle.winding (cong read-closure (T.U.val t tt*))
+
+  read-turn-term : (n : ℤ) → read-turn (turn-term n) ≡ n
+  read-turn-term n = cong (λ p → Circle.winding (cong read-closure p))
+    (Decode.received-exact {Γ = T.Upper.empty} {a = Code}
+      {s = key-code W.origin} {t = key-code W.origin} (run-turns n) tt*) ∙ degree-run n
