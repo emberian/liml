@@ -20,6 +20,8 @@ A receiving vat can run the inverse lookup as a resident. A matched prefix yield
 
 Two successive changes compose through **one shared intermediate receipt**. `Recorded.legs` recovers the two archived comparisons and the middle receipt from a composite comparison. `History.some` and `History.every` use this equivalence to quantify over both stages, even for predicates that depend on the path evidence. Under unique witnessed lifts for old answers, the direct and staged transports produce equal receiving images. Reassociating a third change preserves both middle receipts and all three comparisons. [Three-vat composition](cubical/ConversionSyntaxHigherArchiveComposition.agda) · [Four-vat reassociation](cubical/ConversionSyntaxCompositePrefixAssoc.agda)
 
+At a fresh receipt, an existential query about historical origins has no witness. A universal query over those origins is vacuous. A warrant for this receiving continuation still requires the fresh evidence above. [Quantification at a fresh receipt](cubical/ConversionSyntaxHigherArchiveQuantifiersFrobenius.agda)
+
 The graph of canonical archive growth identifies `Graft α β` with paths from the promoted receipt to `β`. This supplies the left and right adjunctions for predicates on halfway receipts. Conditioning on a recipient observation commutes with the two quantifiers, including observations that carry multiple possible witnesses or inspect the saved machine’s reload proof. [Archive adjunctions](cubical/ConversionSyntaxHigherArchiveQuantifiers.agda) · [Observation windows](cubical/ConversionSyntaxHigherArchiveQuantifiersWindow.agda)
 
 ## The native boundary
