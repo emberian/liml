@@ -1,6 +1,6 @@
 Theory scopedControlMenu
 Ancestors scopedInteractionGate scopedInteractionWords scopedObserverOffer scopedReplyFamily
-          arithmetic list alist option pair
+          arithmetic list alist option pair sorting
 
 (* Assign ordinals before removing funded sites. Edition names are in the
    receiver's catalog order, followed by the parked occurrence's Resume. *)
@@ -42,6 +42,15 @@ Theorem scm_menu_ordinals:
 Proof
   simp[scm_menu_def,LET_THM,MAP_MAP_o,combinTheory.o_DEF] >>
   irule FILTER_ALL_DISTINCT >> simp[ALL_DISTINCT_GENLIST]
+QED
+
+(* Python's stable priority sort uses the order of these original ordinals
+   on ties, including after it skips a funded request. *)
+Theorem scm_menu_order:
+  SORTED $< (MAP FST (scm_menu ed seen cat))
+Proof
+  simp[scm_menu_def,LET_THM,MAP_MAP_o,combinTheory.o_DEF] >>
+  irule SORTED_FILTER >> simp[transitive_LESS,SORTED_EL_LESS,EL_GENLIST]
 QED
 
 Triviality scm_choice_complete:
