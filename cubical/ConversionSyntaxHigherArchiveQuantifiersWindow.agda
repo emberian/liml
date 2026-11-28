@@ -4,7 +4,7 @@ module ConversionSyntaxHigherArchiveQuantifiersWindow where
 open import Cubical.Foundations.Prelude
 open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; fiber; idEquiv; invEquiv; equivΠ)
 open import Cubical.Data.Nat.Base using (ℕ)
-open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv; Σ-cong-equiv-fst)
+open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv; Σ-cong-equiv-fst; Σ-cong-equiv-snd)
 import ConversionSyntaxHigherArchiveQuantifiers as Q
 import ConversionSyntaxHigherArchiveQuantifiersBaseChange as BC
 import ConversionSyntaxHigherArchiveQuantifiersFiber as F
@@ -42,7 +42,22 @@ module Over {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
             -- A point of its pullback includes the comparison path to that cut.
             module Probe {c} {Z : Type c} (g : Z → A.Y) where
               module Window = BC.Along.Change A.promote g
-                using (Square; to-source; to-context; commute; some-base-change; every-base-change)
+                using (Square; to-source; to-context; commute; cone; compare; some-base-change; every-base-change)
+              histories : (Σ[ z ∈ Z ] A.Origins (g z)) ≃ Window.Square
+              histories = Σ-cong-equiv-snd (λ z → present (g z))
+
+              seam : (z : Z) → A.Origins (g z) ≃ fiber Window.to-context z
+              seam z = present (g z) ∙ₑ Window.compare z
+
+              -- A client may use the residual comparison itself, including
+              -- the path from the witness's stored window to the chosen z.
+              some-witnesses : ∀ {p} (z : Z) (P : fiber Window.to-context z → Type p) →
+                (Σ[ o ∈ A.Origins (g z) ] P (seam z .fst o)) ≃ Σ (fiber Window.to-context z) P
+              some-witnesses z P = Σ-cong-equiv-fst {B = P} (seam z)
+              every-witness : ∀ {p} (z : Z) (P : fiber Window.to-context z → Type p) →
+                ((o : A.Origins (g z)) → P (seam z .fst o)) ≃ ((b : fiber Window.to-context z) → P b)
+              every-witness z P = equivΠ {B' = P} (seam z) (λ _ → idEquiv _)
+
               some : ∀ {p} (P : A.X → Type p) (z : Z) →
                 A.Some P (g z) ≃ BC.Some Window.to-context (λ u → P (Window.to-source u)) z
               some P z = some-fiber P (g z) ∙ₑ Window.some-base-change P z
