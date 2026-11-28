@@ -318,6 +318,10 @@ val _ = List.app (ignore o translate o REWRITE_RULE [ml_translatorTheory.MEMBER_
   holeFutureWordsTheory.hfw_claim_def, holeFutureWordsTheory.hfw_neg_check_def,holeFutureWireTheory.hfw_serve_def,
   holeFutureWireTheory.hfw_wire_def];
 
+(* Forecast a stored reply with its own flight, prefix and lexical telescope. *)
+val _ = map translate [framedFutureTheory.ff_read_def,
+  framedFutureTheory.ff_serve_def,framedFutureTheory.ff_wire_def];
+
 val _ = next_ml_names := ["vat_wire"];
 val wire_cert = translate vatWireTheory.vat_wire_def;
 (* Keep the machine's total calling convention observable here. A translation

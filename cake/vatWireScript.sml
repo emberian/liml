@@ -2,7 +2,7 @@ Theory vatWire
 Ancestors
   replyProtocolService liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair
   commonWitness clockClass witnessFrames witnessTransport calculusWire requestConversionWire requestTransport requestTicketMove requestGrowthWire requestGrowth strategyWire strategySearch strategyAdmission dependentFrameService dependentFlightWords capsuleResult residentConvertedTyping natFrames list option
-  conversionScriptWire residentChartService coordinateReadoutService fieldRegraftService holeFutureWire
+  conversionScriptWire residentChartService coordinateReadoutService fieldRegraftService holeFutureWire framedFuture
 
 (* The socket host and the compiled worker share a tiny natural-list alphabet.
    Histories and trails preserve the order of the HOL datatypes. *)
@@ -350,6 +350,7 @@ Definition vat_wire_def:
         else if cmd = 35 then dck_wire args
         else if cmd = 36 then frg_wire args
         else if cmd = 37 then hfw_wire args
+        else if cmd = 38 then ff_wire args
         else image_wire tokens
 End
 
@@ -453,7 +454,7 @@ Proof
 QED
 
 Theorem wire_image_compatible:
-  (cmd < 7 \/ cmd = 30 \/ cmd = 31 \/ 37 < cmd) ==>
+  (cmd < 7 \/ cmd = 30 \/ cmd = 31 \/ 38 < cmd) ==>
   vat_wire (cmd::args) = image_wire (cmd::args)
 Proof
   rw[vat_wire_def] >> fs[]
