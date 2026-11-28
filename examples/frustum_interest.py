@@ -1,12 +1,10 @@
-"""Open, withdraw and fork a shared scene subscription through checked routing."""
+"""Open, withdraw and fork a shared scene subscription through the routing worker."""
 from dataclasses import asdict
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-
-from cake.interactionNetBackend import CheckedRouting
 from runtime import json_words
 from runtime.frustum_feed import FrustumFeed
 from runtime.frustum_view import NeedBaseline, SceneAuthority, decode_patch, mesh, outside
@@ -17,8 +15,8 @@ def allow(route):
     return True
 
 
-def viewer(admission):
-    graph = InteractionNet(allow, origin="bridge", admission=admission)
+def viewer():
+    graph = InteractionNet(allow, origin="bridge")
     graph.source("geometry", "words", mode="event")
     graph.demand("lens", "geometry", listeners=("camera", "inspector"))
     graph.node("viewport", "frustum")
@@ -51,8 +49,8 @@ def settle(graph, feed):
                         feed.repair(route)
 
 
-def run(admission):
-    graph = viewer(admission)
+def run():
+    graph = viewer()
     scene = SceneAuthority(10, [outside(99), mesh(0, 0)])
     feed = FrustumFeed(graph, "geometry", scene)
     graph.publish("camera", True)
@@ -70,7 +68,7 @@ def run(admission):
     hidden_deliveries = feed.publish(hidden)
     parked = graph.snapshot()
 
-    child = InteractionNet.resume(parked, allow, origin="relay", admission=admission)
+    child = InteractionNet.resume(parked, allow, origin="relay")
     receiving = FrustumFeed(child, "geometry", scene)
     child.publish("camera", True)
     renewed, = settle(child, receiving)
@@ -94,5 +92,4 @@ def run(admission):
 
 
 if __name__ == "__main__":
-    with CheckedRouting() as admission:
-        print(json_words.dumps(run(admission), indent=2))
+    print(json_words.dumps(run(), indent=2))

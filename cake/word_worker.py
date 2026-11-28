@@ -10,18 +10,26 @@ from .replay import native_worker
 
 
 class WordWorker:
-    def __init__(self, program, setting, handshake, executable=None):
+    def __init__(self, program, setting, handshake, executable=None, *, megabytes=None):
         command = executable or os.environ.get(setting) or native_worker(program)
         self._program = program
         self._lock = threading.Lock()
-        self._process = subprocess.Popen([command], stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, text=True)
+        environment = None
+        if megabytes is not None:
+            # The CakeML runtime reserves its heap and stack at start, 1 GB each by default.
+            environment = dict(os.environ, CML_HEAP_SIZE=str(megabytes), CML_STACK_SIZE=str(megabytes))
+        self._process = subprocess.Popen([command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         text=True, env=environment)
         try:
             if self.exchange([0]) != handshake:
                 raise RuntimeError(f"incompatible {program} protocol")
         except BaseException:
             self.close()
             raise
+
+    @staticmethod
+    def _line(words):
+        return " ".join(map(decimal_text, words)) + "\n"
 
     def exchange(self, words):
         words = tuple(words)
@@ -31,7 +39,7 @@ class WordWorker:
             process = self._process
             if process is None:
                 raise RuntimeError(f"{self._program} is closed")
-            process.stdin.write(" ".join(map(decimal_text, words)) + "\n")
+            process.stdin.write(self._line(words))
             process.stdin.flush()
             answer = process.stdout.readline()
             if not answer:

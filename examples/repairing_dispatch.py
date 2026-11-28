@@ -10,8 +10,6 @@ import sys
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.interactionResidentBackend import CheckedResidentMachine
 from examples.installed_dispatch import INGRESS, NIGHT_SERVICE, SOCKET, WITNESSED, settle
 from examples.mounted_dispatch import DESKS, DISPATCH, allow
@@ -43,8 +41,8 @@ def unpack(kind, words):
     return words[1], tuple(zip(words[3::2], words[4::2]))
 
 
-def station(origin, wire, authority, routing, machine):
-    net = InteractionNet(allow, origin=origin, admission=routing, machine=machine)
+def station(origin, wire, authority, machine):
+    net = InteractionNet(allow, origin=origin, machine=machine)
     net.mount("desk", DESKS, wires=[wire])
     for name in (INGRESS, "button", "questions", "answers"):
         net.source(name, "words", mode="event")
@@ -131,11 +129,11 @@ def submit(reg, package, borrowed):
     return debt
 
 
-def run(routing, receiver_machine, donor_machine):
-    yard = station("night-yard", NIGHT_SERVICE, lambda _: False, routing, donor_machine)
+def run(receiver_machine, donor_machine):
+    yard = station("night-yard", NIGHT_SERVICE, lambda _: False, donor_machine)
     package = yard.capture(yard.active(SOCKET))
     office = ReceivingOffice(package.words(), WITNESSED)
-    reg = station("central", DISPATCH, office, routing, receiver_machine)
+    reg = station("central", DISPATCH, office, receiver_machine)
     borrowed = reg.certificate(SOCKET)
     first = submit(reg, package, borrowed)
     second = submit(reg, package, borrowed)
@@ -184,7 +182,6 @@ def run(routing, receiver_machine, donor_machine):
 
 if __name__ == "__main__":
     with ExitStack() as workers:
-        routing = workers.enter_context(CheckedRouting())
         central = workers.enter_context(CheckedResidentMachine())
         yard = workers.enter_context(CheckedResidentMachine())
-        print(json_words.dumps(run(routing, central.exchange, yard.exchange), indent=2))
+        print(json_words.dumps(run(central.exchange, yard.exchange), indent=2))

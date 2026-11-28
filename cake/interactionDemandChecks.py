@@ -1,7 +1,5 @@
 """Reopen a real mounted resident through a sleeping event subscription."""
 import unittest
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.interactionResidentBackend import CheckedResidentMachine
 from runtime.interaction_machine import reply_words
 from runtime.interaction_net import InteractionNet
@@ -9,9 +7,8 @@ from runtime.interaction_net import InteractionNet
 
 class DemandResidual(unittest.TestCase):
     def test_one_latest_occurrence_cannot_recover_a_compiled_resident(self):
-        gate = self.enterContext(CheckedRouting())
         machine = self.enterContext(CheckedResidentMachine())
-        graph = InteractionNet(lambda _: True, admission=gate, machine=machine.exchange)
+        graph = InteractionNet(lambda _: True, machine=machine.exchange)
         graph.source("visible", "bool")
         graph.source("click", "words", mode="event")
         graph.demand("listener", "click", listeners=["interest"])

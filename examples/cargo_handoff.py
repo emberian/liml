@@ -14,8 +14,6 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.interactionResidentBackend import CheckedResidentMachine
 from calculus.check import load
 from calculus.reply import archive_parts
@@ -73,8 +71,8 @@ def flight(mesh, serial, clock, offer, answer):
     return expect(mesh.advance(YARD, serial), "returned", reply=answer)
 
 
-def dispatched(admission, machine, dock):
-    net = InteractionNet(lambda route: True, origin="cargo-yard", admission=admission, machine=machine)
+def dispatched(machine, dock):
+    net = InteractionNet(lambda route: True, origin="cargo-yard", machine=machine)
     net.mount("dispatch", DESK)
     net.source("loader", "words", mode="event")
     net.connect("loader", "dispatch", "event")
@@ -118,14 +116,14 @@ def capture(directory, dock):
     directory.mkdir(parents=True, exist_ok=True)
     if any((directory / item).exists() for item in (PARCEL, f"{YARD}.sqlite", f"{PILOT}.sqlite")):
         raise ValueError("capture needs a new cargo yard")
-    with CheckedRouting() as admission, CheckedResidentMachine() as machine:
-        resident = dispatched(admission, machine.exchange, dock)
+    with CheckedResidentMachine() as machine:
+        resident = dispatched(machine.exchange, dock)
         # The live program published the Nat that we now feed to the field
         # worker. The author's dock command is a different word altogether.
         depot = resident.offer[0]
         transfer = prepare(directory, depot)
         with closing(Store(directory / f"{YARD}.sqlite", YARD, NativeKernel())) as store:
-            bridge = FieldInteraction(store, admission=admission, machine=machine.exchange, permit=lambda route: True)
+            bridge = FieldInteraction(store, machine=machine.exchange, permit=lambda route: True)
             parcel = bridge.capture(TARGET_FIELDS, TARGET_ROOT, resident)
         (directory / PARCEL).write_bytes(parcel)
     return {"dock": dock, "depot": depot, "desk_pc": resident.pc, "loader_message": resident.history[0],
@@ -174,13 +172,12 @@ def resume(parcel_path, directory):
     if db.exists():
         raise ValueError("use a fresh receiving journal for this two-branch demonstration")
     rows = receiving_rows()
-    with closing(Store(db, STATION, NativeKernel())) as store, CheckedRouting() as admission, \
-            CheckedResidentMachine() as machine:
+    with closing(Store(db, STATION, NativeKernel())) as store, CheckedResidentMachine() as machine:
         # This station admits a licensed lot and its receipt witness at each
         # destination. The donor's extra lot is deliberately absent.
         change(store, add=flight_facts() + [[17, d, OLD_LOT] for d in (10, 20)]
                + [[d, CUSTODY, RECEIPT_WITNESS] for d in (10, 20)])
-        pair = FieldInteraction(store, admission=admission, machine=machine.exchange, permit=lambda route: True)
+        pair = FieldInteraction(store, machine=machine.exchange, permit=lambda route: True)
         try:
             pair.install(INBOUND, data, authorize=authorizes_cargo, allowed=[])
         except ReplayRefused as refusal:

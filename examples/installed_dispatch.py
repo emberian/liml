@@ -47,8 +47,8 @@ class StationOffice:
         return self.last_lease
 
 
-def prepare(admission, machine):
-    yard = InteractionNet(allow, origin="yard", admission=admission, machine=machine)
+def prepare(machine):
+    yard = InteractionNet(allow, origin="yard", machine=machine)
     yard.mount("night", DESKS, wires=[NIGHT_SERVICE])
     yard.source("yard-button", "words", mode="event")
     yard.connect("yard-button", "night", "event")
@@ -67,8 +67,8 @@ def prepare(admission, machine):
         "departures": len(after["admitted"])}
 
 
-def station(admission, machine, office):
-    net = InteractionNet(allow, origin="central", admission=admission, machine=machine)
+def station(machine, office):
+    net = InteractionNet(allow, origin="central", machine=machine)
     net.mount("day", DESKS, wires=[DISPATCH])
     net.source(INGRESS, "words", mode="event")
     net.source("button", "words", mode="event")
@@ -125,10 +125,10 @@ def refuses_arrival(registry, retired):
             and admitted(registry) == previous and net.value(SOCKET) == ticket)
 
 
-def run(admission, machine):
-    package, diversion, yard = prepare(admission, machine)
+def run(machine):
+    package, diversion, yard = prepare(machine)
     office = StationOffice(diversion, ())
-    central = station(admission, machine, office)
+    central = station(machine, office)
     old = central.active(SOCKET)
     incompatible = deliver(central, central.request(SOCKET, diversion))
     office.approved, office.rows = package.words(), MISMATCHED
@@ -187,10 +187,8 @@ def run(admission, machine):
 
 
 if __name__ == "__main__":
-    from cake.interactionNetBackend import CheckedRouting
     from cake.interactionResidentBackend import CheckedResidentMachine
 
     with ExitStack() as workers:
-        routing = workers.enter_context(CheckedRouting())
         resident = workers.enter_context(CheckedResidentMachine())
-        print(json_words.dumps(run(routing, resident.exchange), indent=2))
+        print(json_words.dumps(run(resident.exchange), indent=2))

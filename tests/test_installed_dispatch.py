@@ -1,7 +1,5 @@
 """End-to-end package delivery using both translated CakeML workers."""
 import unittest
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.interactionResidentBackend import CheckedResidentMachine
 from examples import installed_dispatch
 
@@ -9,8 +7,8 @@ from examples import installed_dispatch
 class InstalledDispatch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        with CheckedRouting() as routing, CheckedResidentMachine() as resident:
-            cls.trip = installed_dispatch.run(routing, resident.exchange)
+        with CheckedResidentMachine() as resident:
+            cls.trip = installed_dispatch.run(resident.exchange)
 
     def test_menu_mismatch_failed_replay_and_deferral_leave_day_service_live(self):
         self.assertEqual(self.trip["day"], {

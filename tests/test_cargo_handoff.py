@@ -5,8 +5,6 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.interactionResidentBackend import CheckedResidentMachine
 from examples import cargo_handoff as cargo
 from runtime import json_words
@@ -55,16 +53,16 @@ class CargoHandoff(unittest.TestCase):
                     self.assertTrue(arrived["duplicate"])
 
     def test_receiving_dock_refuses_a_splice_of_two_individually_valid_captures(self):
-        with TemporaryDirectory() as tmp, CheckedRouting() as admission, CheckedResidentMachine() as machine:
+        with TemporaryDirectory() as tmp, CheckedResidentMachine() as machine:
             folder = Path(tmp)
             cargo.capture(folder / "cold", "cold")
             cold = json_words.loads((folder / "cold" / cargo.PARCEL).read_bytes())
-            other = cargo.dispatched(admission, machine.exchange, "quarantine")
+            other = cargo.dispatched(machine.exchange, "quarantine")
             # The receiver licenses both dispatch instructions. A surviving
             # program and a surviving field also have to agree on the paid depot.
             packet = json_words.dumps(dict(cold, resident=other.words())).encode("utf-8")
             with closing(Store(folder / "receiver.sqlite", cargo.STATION, NativeKernel())) as store:
-                pair = FieldInteraction(store, admission=admission, machine=machine.exchange, permit=lambda route: True)
+                pair = FieldInteraction(store, machine=machine.exchange, permit=lambda route: True)
                 with self.assertRaisesRegex(Refused, "pairing denied"):
                     pair.install(cargo.INBOUND, packet, authorize=cargo.authorizes_cargo,
                                  allowed=cargo.receiving_rows())
