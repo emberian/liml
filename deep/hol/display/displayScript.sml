@@ -585,10 +585,10 @@ End
 val lbl = rhs o concl o EVAL o Term;
 
 Definition lbl_resident_def:
-  lbl_resident = ^(lbl `MAP ORD "  resident "`)
+  lbl_resident = ^(lbl `MAP ORD "  res "`)
 End
 Definition lbl_clicks_def:
-  lbl_clicks = ^(lbl `MAP ORD "   clicks: "`)
+  lbl_clicks = ^(lbl `MAP ORD "  clicks "`)
 End
 Definition lbl_wired_def:
   lbl_wired = ^(lbl `MAP ORD " [ rewire the pad ]  now: resident "`)
@@ -1608,4 +1608,28 @@ Proof
   qspecl_then [`old`,`new`,`0`,`[]`] mp_tac diff_rows_put >> simp[] >>
   disch_then irule >>
   gvs[LIST_REL_EL_EQN, EVERY_EL]
+QED
+
+(* So the terminal follows the display: the cell writes the display sends
+   at boot turn a blank terminal into the first frame, and the cell writes
+   of each turn turn the frame before it into the frame after it, which
+   (dturn_inv) is the composition of the scene the turn reached. *)
+Theorem dboot_screen:
+  FOLDL put (blank 80 24) (diff_rows 0 (blank 80 24) dinit.frame) = dinit.frame
+Proof
+  irule screen_follows >> qexistsl_tac [`24`,`80`] >>
+  simp[wf_blank, dinit_def, wf_compose]
+QED
+
+Theorem dturn_screen:
+  inv st ∧ dturn st rcd = (st',outs) ⇒
+  FOLDL put st.frame (diff_rows 0 st.frame st'.frame) = st'.frame ∧
+  st'.frame = compose st'.wd st'.ht st'.scene
+Proof
+  simp[dturn_def] >> strip_tac >> pairarg_tac >> gvs[] >>
+  drule_all dturn_body_inv >> strip_tac >>
+  conj_tac >- (
+    irule screen_follows >> qexistsl_tac [`st.ht`,`st.wd`] >>
+    gvs[inv_def, same_screen_def, wf_compose]) >>
+  gvs[inv_def]
 QED
