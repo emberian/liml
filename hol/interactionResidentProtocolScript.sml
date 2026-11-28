@@ -225,3 +225,73 @@ Proof
   drule_all rrp_agrees_trace >> disch_then (qspec_then `tape` mp_tac) >>
   simp[rrp_results_def]
 QED
+(* Each numeric field vector has a witness at every declared arity. Distinct
+   tags ensure that every listed edge is reachable at its own row. *)
+Triviality rrp_edges_from_matches:
+  !es ws. LENGTH es = LENGTH ws /\ ALL_DISTINCT (MAP FST es) /\
+    (!tag a p w. ALOOKUP es tag = SOME (a,p) /\
+      rrp_lookup (MAP (λ(k,a,p). (k,a)) es) ws tag = SOME (a,w) ==> MEM (p,w) rel) ==>
+    rrp_edges rel es ws
+Proof
+  Induct >- simp[rrp_edges_def] >>
+  gen_tac >> PairCases_on `h` >> Cases_on `ws` >> simp[rrp_edges_def] >>
+  strip_tac >> conj_tac
+  >- (qpat_x_assum `!tag a p w. _` (qspecl_then [`h0`,`h1`,`h2`,`h`] mp_tac) >>
+      simp[ALOOKUP_def,rrp_lookup_def]) >>
+  first_x_assum irule >> simp[] >> rpt strip_tac >>
+  `tag <> h0` by (strip_tac >> gvs[] >> metis_tac[ALOOKUP_NONE,NOT_SOME_NONE]) >>
+  qpat_x_assum `!tag a p w. _` (qspecl_then [`tag`,`a`,`p`,`w`] mp_tac) >>
+  simp[ALOOKUP_def,rrp_lookup_def]
+QED
+
+Definition rrp_ports_sized_def:
+  rrp_ports_sized pub <=> !w port ws. rrp_select pub w port = SOME ws ==>
+                                      LENGTH (rrp_arms port) = LENGTH ws
+End
+
+Triviality rrp_agrees_row:
+  rrp_agrees code pub rel /\ MEM (pc,w) rel /\
+  oEL pc code = SOME (RRNode name event es) /\ ALL_DISTINCT (MAP FST es) /\
+  rrp_ports_sized pub ==>
+  rrp_check code pub rel (pc,w)
+Proof
+  strip_tac >>
+  qabbrev_tac `port = rr_signature (RRNode name event es)` >>
+  `rr_offer code pc = SOME port` by simp[rr_offer_def,Abbr`port`] >>
+  `rrp_exposes pub w port /\ !m. OPTREL (λp q. MEM (p,q) rel)
+    (rr_advance code pc m) (rrp_next pub w port m)` by metis_tac[rrp_agrees_def,SOME_11] >>
+  `?ws. rrp_select pub w port = SOME ws` by metis_tac[rrp_exposes_def,IS_SOME_EXISTS] >>
+  unabbrev_all_tac >> simp[rrp_check_def,rrp_row_def] >>
+  irule rrp_edges_from_matches >> simp[] >> reverse conj_tac
+  >- (fs[rrp_ports_sized_def] >> first_x_assum drule >>
+      simp[rr_signature_def,rrp_arms_def]) >>
+  rpt strip_tac >>
+  qpat_x_assum `!m. OPTREL _ _ _`
+    (qspec_then `RRMsg (rr_signature (RRNode name event es)) tag (GENLIST (K 0) a)` mp_tac) >>
+  simp[rr_advance_def,rr_reply_def,rrp_next_def,rr_signature_def,rrp_arms_def]
+QED
+
+Theorem rrp_cert_iff_agrees:
+  rr_valid code /\ rrp_ports_sized pub ==>
+  (rrp_cert code pub rel pc w <=> MEM (pc,w) rel /\ rrp_agrees code pub rel)
+Proof
+  strip_tac >> eq_tac
+  >- metis_tac[rrp_cert_sound,rrp_cert_def] >>
+  strip_tac >> simp[rrp_cert_def,EVERY_MEM,FORALL_PROD] >>
+  rpt strip_tac >>
+  `?port. rr_offer code p_1 = SOME port` by metis_tac[rrp_agrees_def] >>
+  Cases_on `oEL p_1 code` >> gvs[rr_offer_def] >>
+  Cases_on `x` >> irule rrp_agrees_row >> simp[] >>
+  `MEM (RRNode n b l) code` by metis_tac[oEL_EQ_EL,MEM_EL] >>
+  fs[rr_valid_def,EVERY_MEM] >> metis_tac[rr_node_ok_def]
+QED
+
+Theorem rrp_certificate_iff_all_tapes:
+  rr_valid c /\ rrp_ports_sized pub ==>
+  (rrp_cert c pub rel pc w <=> MEM (pc,w) rel /\
+     !tape q v. MEM (q,v) rel ==>
+       OPTREL (rrp_results c pub rel)
+              (rrj_trace (rr_advance c) q tape)
+              (rrp_public_trace pub v (rrp_record c q tape)))
+Proof metis_tac[rrp_cert_iff_agrees,rrp_agrees_iff_traces]
+QED
