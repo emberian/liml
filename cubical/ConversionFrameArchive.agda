@@ -14,30 +14,29 @@ import ConversionFrame
 -- The map on archives changes their index with f and transports the
 -- certificate by an equivalence over that index. Compute the homotopy
 -- fiber of the combined map, keeping the identification of proofs.
-private
-  module Over {u v a b} {U : Type u} {V : Type v} (f : U → V)
-              {A : U → Type a} {B : V → Type b} (e : (x : U) → A x ≃ B (f x)) where
-    act : Σ U A → Σ V B
-    act (x , s) = f x , e x .fst s
+module Over {u v a b} {U : Type u} {V : Type v} (f : U → V)
+            {A : U → Type a} {B : V → Type b} (e : (x : U) → A x ≃ B (f x)) where
+  act : Σ U A → Σ V B
+  act (x , s) = f x , e x .fst s
 
-    classify : (t : Σ V B) → fiber act t ≃ fiber f (fst t)
-    classify (v , y) = isoToEquiv (iso unpack pack (λ _ → refl) (λ _ → refl)) ∙ₑ Σ-contractSnd unique
+  classify : (t : Σ V B) → fiber act t ≃ fiber f (fst t)
+  classify (v , y) = isoToEquiv (iso unpack pack (λ _ → refl) (λ _ → refl)) ∙ₑ Σ-contractSnd unique
+    where
+    Part : fiber f v → Type _
+    Part (x , p) = Σ[ s ∈ A x ] PathP (λ i → B (p i)) (e x .fst s) y
+
+    unpack : fiber act (v , y) → Σ (fiber f v) Part
+    unpack ((x , s) , h) = (x , (λ i → h i .fst)) , s , (λ i → h i .snd)
+
+    pack : Σ (fiber f v) Part → fiber act (v , y)
+    pack ((x , p) , s , h) = (x , s) , (λ i → p i , h i)
+
+    unique : (d : fiber f v) → isContr (Part d)
+    unique (x , p) = isOfHLevelRespectEquiv 0 (invEquiv compare)
+      (equiv-proof (snd (e x ∙ₑ pathToEquiv (cong B p))) y)
       where
-      Part : fiber f v → Type _
-      Part (x , p) = Σ[ s ∈ A x ] PathP (λ i → B (p i)) (e x .fst s) y
-
-      unpack : fiber act (v , y) → Σ (fiber f v) Part
-      unpack ((x , s) , h) = (x , (λ i → h i .fst)) , s , (λ i → h i .snd)
-
-      pack : Σ (fiber f v) Part → fiber act (v , y)
-      pack ((x , p) , s , h) = (x , s) , (λ i → p i , h i)
-
-      unique : (d : fiber f v) → isContr (Part d)
-      unique (x , p) = isOfHLevelRespectEquiv 0 (invEquiv compare)
-        (equiv-proof (snd (e x ∙ₑ pathToEquiv (cong B p))) y)
-        where
-        compare : Part (x , p) ≃ fiber (fst (e x ∙ₑ pathToEquiv (cong B p))) y
-        compare = Σ-cong-equiv-snd (λ s → PathP≃Path (λ i → B (p i)) (e x .fst s) y)
+      compare : Part (x , p) ≃ fiber (fst (e x ∙ₑ pathToEquiv (cong B p))) y
+      compare = Σ-cong-equiv-snd (λ s → PathP≃Path (λ i → B (p i)) (e x .fst s) y)
 
 -- prefix acts on schedules. The geometric prepend is invertible and agree
 -- is its computation square with reading. R, S and the certificates may
