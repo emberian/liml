@@ -15,6 +15,9 @@ clockProofChartEqualityExecution
 sectionAttenuationService
 circleTransportExecution
 
+# 1b. Translated in worker/ into the stateful worker (worker/liveStateServeScript.sml).
+liveState
+
 # 2. Loaded by the HOL interpreter at run time (calculus/run.sml).
 dynamicVatModel
 dynamicHandoff
