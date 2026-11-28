@@ -27,7 +27,7 @@ PROGRAMS = {
     "observationPlanWorker": ("observationPlan.sexp", "observationPlan",
                               "interactionNetHarness.cml", "val inet_wire = opp_wire;"),
     "generativeFrameWorker": ("generativeFrame.sexp", "generativeFrame",
-                              "interactionNetHarness.cml", "val inet_wire = gdw_wire;"),
+                              "interactionNetHarness.cml", "val inet_wire = gdv_wire;"),
     "chartSafetyWorker": ("chartSafety.sexp", "chartSafety", "interactionNetHarness.cml", "val inet_wire = csw_wire;"),
     "clockPartitionWorker": ("clockPartition.sexp", "clockPartition",
                              "interactionNetHarness.cml", "val inet_wire = pcp_wire;"),
