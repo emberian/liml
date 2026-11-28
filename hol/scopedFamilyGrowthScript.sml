@@ -129,3 +129,16 @@ Proof
   rw[sf_gate_paid_iff,sf_extends_def] >>
   simp[sf_require_append,SUBSET_DEF,MEM_APPEND,sf_holes_mem] >> metis_tac[]
 QED
+
+(* Replaying with a different reply can split one formerly shared payment:
+   the argument obligation still holds and only the result obligation moves. *)
+Theorem sfg_changed_reply_splits_debt:
+  n <> m ==>
+  let cases = [SFCase 1 (SFBool T) (SFLit 8) (SFLit 4) SFArg;
+               SFCase 2 (SFBool T) (SFLit 8) (SFLit 4) SFResult];
+      q = [0;0;0;0;0;0;n]; ed = SFEdition SONat 1 cases;
+      slots = [(1,8,4,n); (2,8,4,m)]
+  in sf_gate [(8,4,n)] ed q (q ++ [m]) [] = SFWait slots [(8,4,m)] /\
+     sf_gate [(8,4,m);(8,4,n)] ed q (q ++ [m]) [] = SFPaid slots
+Proof strip_tac >> EVAL_TAC >> simp[REV_DEF,nub_def]
+QED
