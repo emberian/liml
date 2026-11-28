@@ -1,6 +1,6 @@
 """Regraft a sealed open field prefix onto another locally completed flight."""
 from calculus.notation import fields, nat
-from . import field_forecast_store, field_provenance, field_store, growing_requests as growth, json_words
+from . import field_provenance, field_store, growing_requests as growth, json_words
 from .capsule_store import digest
 from .conversion_store import previous
 from .language import decimal_text
@@ -69,8 +69,7 @@ def start(store, branch, req):
     state = dict(kind="fields", base=base, schema=schema, revision=revision, input_runs=[],
                  origin=None, regraft=dict(source=image, program=program, cut=cut),
                  archive=moved.get("archive"), last_cut=cut, completed=out if done else None)
-    if "forecast_guard" in image:
-        field_forecast_store.inherit(store, branch, state, image["forecast_guard"])
+    field_store.inherit_guard(store, branch, state, image, {})
     store.new_branch(branch, state)
     store.event(branch, op=req["op"], registration=registration, result=out)
     if done:

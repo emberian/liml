@@ -3,7 +3,7 @@ from calculus.check import check
 from calculus.notation import fields, nat, sequence
 from calculus.reply import archive_parts
 from . import conversion_replies, field_provenance, growing_requests as growth, json_words, observed_run
-from . import field_forecast, field_forecast_store as forecast
+from . import field_forecast, field_forecast_donor as donor, field_forecast_store as forecast
 from .capsule_store import digest, packed
 from .conversion_store import previous
 from .language import decimal_integer, decimal_text
@@ -89,26 +89,25 @@ def advance(store, branch, state, req):
     supply = req["op"] == "supply-field"
     source = "from_capsule" if "from_capsule" in req else "value"
     fields(req, ["op", "branch", "revision", source] if supply else ["op", "branch"],
-           ["filling"] if supply else [])
+           ["filling", "charts"] if supply else [])
     revision = state["revision"]
     if supply:
         expected, supplied = nat(req["revision"]), nat(req[source])
         # A retry must name the same producing run, even when two runs yielded the same number.
-        if "filling" in req:
-            filling = [nat(n) for n in sequence(req["filling"], "forecast filling")]
-            intent = packed({source: supplied, "filling": filling})
-        else:
-            intent = packed({"from_capsule": supplied}) if source == "from_capsule" else decimal_text(supplied)
+        charts = sequence(req.get("charts", []), "forecast charts")
+        filling = [nat(n) for n in sequence(req["filling"], "forecast filling")] if "filling" in req else None
         if expected != revision:
             prior = store.db.execute("SELECT submission,outcome FROM field_inputs WHERE branch=? AND revision=?",
                                      (branch, decimal_text(expected))).fetchone()
-            if prior and "filling" not in req:
+            if prior:
                 record = next((r for r in state.get("forecast_receipts", []) if r["revision"] == expected), None)
+                path = record["guard"].get("charts", []) if record is not None else []
+                if packed(charts) != packed(path):
+                    raise ValueError("field retry names a different forecast chart history")
                 if record is not None:
-                    arity = record["guard"]["question"]["arity"]
-                    intent = packed({source: supplied, "filling": field_forecast.input_filling(arity, record["value"], None)})
-            if prior and prior[0] == intent:
-                return dict(json_words.loads(prior[1]), duplicate=True)
+                    filling = field_forecast.input_filling(forecast.external_arity(record["guard"]), record["value"], filling)
+                if prior[0] == submission(source, supplied, filling, charts):
+                    return dict(json_words.loads(prior[1]), duplicate=True)
             raise ValueError("field revision already consumed another value or is outside this custodian's history")
     if state["completed"] is not None:
         if supply:
@@ -133,7 +132,8 @@ def advance(store, branch, state, req):
     guard_record = forecast.spent(store, branch, state, revision, req, cut, supplied, decision)
     if guard_record is not None:
         state.setdefault("forecast_receipts", []).append(guard_record)
-        intent = packed({source: req[source], "filling": guard_record["filling"]})
+        filling = guard_record["filling"]
+    intent = submission(source, req[source], filling, charts)
     out["revision"] = revision + 1
     state.update(revision=out["revision"], archive=decision.get("archive"), last_cut=dict(cut, world=store.world))
     if run is not None:
@@ -149,6 +149,15 @@ def advance(store, branch, state, req):
     return out
 
 
+def submission(source, value, filling, charts):
+    if filling is None:
+        return packed({"from_capsule": value}) if source == "from_capsule" else decimal_text(value)
+    entry = {source: value, "filling": filling}
+    if charts:
+        entry["charts"] = charts
+    return packed(entry)
+
+
 def checkpoint(store, branch, state, root):
     if state.get("kind") != "fields" or state["completed"] is not None:
         raise ValueError("only an open field protocol can be sealed")
@@ -161,6 +170,9 @@ def checkpoint(store, branch, state, root):
     guard = forecast.portable(state)
     if guard is not None:
         image["forecast_guard"] = guard
+        offer = donor.portable_offer(state["forecast_guard"])
+        if offer is not None:
+            image["forecast_offer"] = offer
     if state.get("forecast_receipts"):
         image["forecast_receipts"] = state["forecast_receipts"]
     return image
@@ -216,18 +228,36 @@ def verify_origin(store, image, received):
     check_inherited_guard(prior, image)
 
 
-def check_inherited_guard(source, image):
+def check_inherited_guard(source, image, *, direct=True):
     spec = source.get("forecast_guard")
     if spec is None:
         return
     revision = source["revision"]
     if revision == image["revision"]:
         target = image.get("forecast_guard")
+        field, offer = image["archive"], image.get("forecast_offer")
+        custodian = image["world"], image["branch"]
     else:
         record = next((r for r in image.get("forecast_receipts", []) if r["revision"] == revision), None)
         target = forecast.portable({"forecast_guard": record["guard"]}) if record is not None else None
-    if packed(target) != packed(spec):
+        field = record["guard"]["question"]["field"] if record else None
+        offer = donor.portable_offer(record["guard"]) if record else None
+        custodian = (record["world"], record["branch"]) if record else None
+    # A consumer can add caller-side maps. The maps inherited from its source
+    # must still appear verbatim, in order, at the donor end of the chain.
+    previous = spec.get("charts", [])
+    path = target.get("charts", []) if target else []
+    suffix = path[len(path) - len(previous):]
+    if (target is None or len(path) < len(previous) or packed(suffix) != packed(previous)
+            or any(packed(target[k]) != packed(spec[k]) for k in ("provider", "arity", "slots", "event"))):
         raise ValueError("field ancestry lost the experiment or provider of the inherited forecast")
+    if path and source.get("forecast_offer") is not None and packed(field) == packed(source["archive"]):
+        if packed(source["forecast_offer"]) != packed(offer):
+            # A direct uncharted child may have fetched its own offer before
+            # installing a chart. A previously charted source carries its proof.
+            addressed = offer and (offer["question"]["caller"], offer["question"]["branch"]) == custodian
+            if previous or (direct and not addressed):
+                raise ValueError("field ancestry lost the original addressed charted forecast offer")
 
 
 def verify_checkpoint(store, image):
@@ -259,7 +289,17 @@ def verify_checkpoint(store, image):
         raise ValueError("field archive differs from its issued request, schema or input prefix")
     check_receipt(base, historical)
     if "forecast_guard" in image:
-        forecast.validate_spec(image["forecast_guard"])
+        spec = forecast.validate_spec(image["forecast_guard"])
+        target_arity = spec["arity"]
+        for chart in reversed(spec.get("charts", [])):
+            field_forecast.check_chart(store, chart, target_arity)
+            target_arity = chart["arity"]
+    if "forecast_offer" in image:
+        if "forecast_guard" not in image:
+            raise ValueError("a sealed forecast offer requires its guard")
+        subject = forecast.question(image["world"], image["branch"], image["revision"],
+                                    image["archive"], image["forecast_guard"])
+        donor.bind_carried(store, subject, image["forecast_offer"])
     prefix = historical["received_fields"]
     prior_revision = -1
     for record in sequence(image.get("forecast_receipts", []), "forecast receipts"):
@@ -290,14 +330,38 @@ def validate(store, image):
     return field_provenance.verify(store, image)
 
 
+def inherited_spec(image, options):
+    spec = image.get("forecast_guard")
+    if "chart" in options:
+        if spec is None:
+            raise ValueError("a handed-off forecast chart needs a guarded source")
+        spec = forecast.validate_spec(dict(spec, charts=[options["chart"], *spec.get("charts", [])]))
+    return spec
+
+
+def inherit_guard(store, branch, state, image, options):
+    spec = inherited_spec(image, options)
+    if "chart" in options:
+        previous = image["forecast_guard"]
+        arity = field_forecast.validate_charts(previous.get("charts", []), previous["arity"])
+        field_forecast.check_chart(store, options["chart"], arity)
+    forecast.inherit(store, branch, state, spec)
+    if (spec and spec.get("charts") and "forecast_offer" in image
+            and packed(state["archive"]) == packed(image["archive"])):
+        forecast.attach_carried(store, state["forecast_guard"], image["forecast_offer"])
+
+
 def install(store, branch, req):
-    fields(req, ["op", "branch", "archive"])
+    fields(req, ["op", "branch", "archive"], ["chart"])
     image = fields(req["archive"], ["world", "branch", "root", "base", "schema", "revision", "archive", "last_cut"],
-                   ["input_runs", "origin", "regraft", "forecast_guard", "forecast_receipts"])
+                   ["input_runs", "origin", "regraft", "forecast_guard", "forecast_receipts", "forecast_offer"])
     origin = {k: nat(image[k]) for k in ("world", "branch", "root")}
     if origin["world"] == store.world:
         raise ValueError("field handoff requires a different custodian")
     registration = dict(op=req["op"], origin=origin, image=digest(image))
+    if "chart" in req:
+        inherited_spec(image, req)
+        registration["chart"] = req["chart"]
     old = previous(store, branch, registration)
     if old is not None:
         return old
@@ -315,8 +379,7 @@ def install(store, branch, req):
         state["regraft"] = image["regraft"]
     if image.get("forecast_receipts"):
         state["forecast_receipts"] = image["forecast_receipts"]
-    if "forecast_guard" in image:
-        forecast.inherit(store, branch, state, image["forecast_guard"])
+    inherit_guard(store, branch, state, image, registration)
     cut = growth.current_cut(store)
     live = judge(store, cut, [], archive=state["archive"])
     out = dict(op=req["op"], status="installed", origin=origin, revision=state["revision"],

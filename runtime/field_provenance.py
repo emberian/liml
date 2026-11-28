@@ -21,7 +21,7 @@ def _links(image):
     seen = set()
     while True:
         fields(image, ["world", "branch", "root", "base", "schema", "revision", "archive", "last_cut"],
-               ["input_runs", "regraft", "origin", "forecast_guard", "forecast_receipts"])
+               ["input_runs", "regraft", "origin", "forecast_guard", "forecast_receipts", "forecast_offer"])
         address = nat(image["world"]), nat(image["root"])
         nat(image["branch"])
         if address in seen:
@@ -105,5 +105,5 @@ def verify(store, image):
             raise ValueError("a direct field input claims an inherited transport index")
         if any(item["revision"] < len(prefix) for item in node.get("forecast_receipts", [])):
             raise ValueError("a direct forecast receipt claims an inherited transport index")
-        check_inherited_guard(edge["source"], node)
+        check_inherited_guard(edge["source"], node, direct="origin" not in node)
     return historical
