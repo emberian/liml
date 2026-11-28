@@ -194,8 +194,10 @@ def apply_package(function, argument, fuel=None):
     _expect_type(package_type(argument), fn_type["arrow"][0])
     fn_pool = function["pool"]
     arg = rebase_value(argument["value"], len(fn_pool))
-    _, _, body, env = function["value"]
-    value = _eval(body, [arg, *env], None if fuel is None else nat(fuel))
+    # The received function and argument occupy the two slots of the HOL
+    # application frame. The call itself contributes one formation level.
+    application = [2, [0, 0], [0, 1]]
+    value = _eval(application, [function["value"], arg], None if fuel is None else nat(fuel))
     return {"pool": [*fn_pool, *argument["pool"]], "value": value}
 
 

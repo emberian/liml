@@ -104,6 +104,11 @@ class ConversionFunctionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "depth budget"):
             form_package(expr, [], 1)
         self.assertEqual(form_package(expr, [], 2), {"pool": [], "value": [0, [0]]})
+        received_fn = form_package(identity, [])
+        received_arg = form_package({"script": "id"}, [])
+        with self.assertRaisesRegex(ValueError, "depth budget"):
+            apply_package(received_fn, received_arg, 1)
+        self.assertEqual(apply_package(received_fn, received_arg, 2), received_arg)
         for source in ({"var": 0}, {"lam": ["Script", {"var": 1}]},
                        {"app": [identity, {"addr": "now"}]},
                        {"lam": ["Addr", {"do": [{"script": "id"}, {"return": 21}]}]},
