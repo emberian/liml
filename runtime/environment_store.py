@@ -17,9 +17,16 @@ def _state(store, branch):
 
 
 def _cut_reader(store, graph, rows, prepared):
-    from . import environment_questions
+    from . import environment_observation, environment_questions
     pins, witnesses, offers = {}, {}, {}
+    methods, observation_cache, exact_names = {}, {}, set()
     for row in sequence(rows, "receiving query cut"):
+        if isinstance(row, dict) and "observation" in row:
+            name, method = environment_observation.bind(store, graph, row, observation_cache)
+            if name in methods or name in exact_names:
+                raise Refused("duplicate receiving query method")
+            methods[name] = method
+            continue
         if isinstance(row, dict):
             fields(row, ["query", "argument", "root", "claim"], ["ask", "carry"])
             address = graph.address(row["query"], row["argument"])
@@ -37,7 +44,8 @@ def _cut_reader(store, graph, rows, prepared):
             address = graph.address(name, arg)
             destination = store.world, nat(root), nat(method)
             selected = pins
-        if address in pins or address in witnesses or address in offers:
+        exact_names.add(address[0])
+        if address[0] in methods or address in pins or address in witnesses or address in offers:
             raise Refused("duplicate receiving query observation")
         selected[address] = destination
 
@@ -47,6 +55,9 @@ def _cut_reader(store, graph, rows, prepared):
     cut = TableQueryCut(graph, pins, publication)
     def read(name, argument):
         address = name, argument
+        if name in methods:
+            cut.reads.append(address)
+            return methods[name](argument)
         if address in witnesses:
             cut.reads.append(address)
             root, expected = witnesses[address]
