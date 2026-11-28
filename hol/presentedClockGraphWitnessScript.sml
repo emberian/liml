@@ -1,5 +1,5 @@
 Theory presentedClockGraphWitness
-Ancestors presentedClockPartitionWords presentedClockPartitionRows presentedClockPartition
+Ancestors presentedClockGeneratedRows presentedClockPartitionWords presentedClockPartitionRows presentedClockPartition
   presentedClockPartitionClosure presentedClockComponents presentedClockDeductions
   presentedClockObservationSquares presentedClockObservation presentedClockPermutation
   chartSafetyArena list rich_list indexedLists pair arithmetic
@@ -111,8 +111,7 @@ Definition pcg_move_def:
 End
 Definition pcg_tables_def:
   pcg_tables n m os ns f f' =
-    GENLIST (λj. GENLIST (pcg_move m os ns f f' T j) (n*m*2))
-            (LENGTH os + LENGTH ns + 2)
+    pwt_rows (n*m*2) (LENGTH os + LENGTH ns + 2) (pcg_move m os ns f f')
 End
 Theorem pcg_move_wf:
   pcw_actions m os /\ pcw_actions n ns /\ x < n*m*2 ==>
@@ -134,43 +133,31 @@ Proof
   asm_simp_tac bool_ss [pcg_move_def,pcg_at_index,pcg_bit_bound,pcg_bit_twice,pcg_index_bound]
 QED
 
-val move_pos = SIMP_RULE bool_ss [] (Q.INST [`p` |-> `T`] pcg_move_wf);
-val move_neg = SIMP_RULE bool_ss [] (Q.INST [`p` |-> `F`] pcg_move_wf);
-
-Triviality pcg_perm:
-  (!x. x < N ==> pos x < N /\ neg (pos x) = x) /\
-  (!x. x < N ==> neg x < N /\ pos (neg x) = x) ==>
-  cg_perm_ok N N (GENLIST pos N)
+Triviality pcg_move_inverse:
+  pcw_actions m os /\ pcw_actions n ns ==>
+  pwt_inverse (n*m*2) (LENGTH os + LENGTH ns + 2) (pcg_move m os ns f f')
 Proof
-  simp[cg_perm_ok_def,ALL_DISTINCT_GENLIST,EVERY_MEM,MEM_GENLIST,MEM_COUNT_LIST] >>
-  metis_tac[]
+  strip_tac >> pure_rewrite_tac[pwt_inverse_def] >> rpt gen_tac >> strip_tac >>
+  irule pcg_move_wf >> asm_rewrite_tac[]
 QED
 Theorem pcg_tables_actions:
   pcw_actions m os /\ pcw_actions n ns ==>
   pcw_actions (n*m*2) (pcg_tables n m os ns f f')
 Proof
-  strip_tac >> asm_simp_tac bool_ss [pcw_actions_def,pcg_tables_def,EVERY_EL,LENGTH_GENLIST,EL_GENLIST] >>
-  qx_gen_tac `j` >> strip_tac >> irule pcg_perm >>
-  qexists_tac `pcg_move m os ns f f' F j` >>
-  rpt strip_tac >> mp_tac move_pos >> mp_tac move_neg >> asm_simp_tac bool_ss []
+  strip_tac >> pure_rewrite_tac[pcg_tables_def] >>
+  irule pwt_actions >> irule pcg_move_inverse >> asm_rewrite_tac[]
 QED
 Theorem pcg_tables_forward:
   j < LENGTH os + LENGTH ns + 2 /\ x < n*m*2 ==>
   pcw_forward (pcg_tables n m os ns f f') j x = pcg_move m os ns f f' T j x
-Proof simp[pcg_tables_def,pcw_forward_def,oEL_THM,EL_GENLIST]
+Proof strip_tac >> asm_simp_tac bool_ss [pcg_tables_def,pwt_forward]
 QED
 Theorem pcg_tables_step:
   pcw_actions m os /\ pcw_actions n ns /\ j < LENGTH os + LENGTH ns + 2 /\
   x < n*m*2 ==>
   pcg_step (pcg_tables n m os ns f f') p j x = pcg_move m os ns f f' p j x
 Proof
-  strip_tac >> Cases_on `p` >> simp[pcg_step_def,pco_letter_def,pcg_tables_forward] >>
-  `pcw_actions (n*m*2) (pcg_tables n m os ns f f')` by metis_tac[pcg_tables_actions] >>
-  `j < LENGTH (pcg_tables n m os ns f f')` by simp[pcg_tables_def] >>
-  `pcg_move m os ns f f' F j x < n*m*2 /\
-    pcg_move m os ns f f' T j (pcg_move m os ns f f' F j x) = x`
-    by metis_tac[move_neg] >>
-  metis_tac[pcg_tables_forward,pcw_actions_wf]
+  strip_tac >> asm_simp_tac bool_ss [pcg_tables_def,pcg_step_def,pwt_letter,pcg_move_inverse]
 QED
 
 Definition pcg_raise_def:

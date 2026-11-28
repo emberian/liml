@@ -89,3 +89,17 @@ Theorem cpt_compare_packet:
 Proof
   simp[cpt_execute_def]
 QED
+
+Theorem cpt_packets_exact:
+  (cpt_execute ws <> [0]) <=>
+  ws = [0] \/ (?p k. ws = 0::cpt_put p k) \/
+              (?p k q l. ws = 1::(cpt_put p k ++ cpt_put q l))
+Proof
+  reverse eq_tac
+  >- (strip_tac >> gvs[cpt_run_packet,cpt_compare_packet,cpt_run_def,cpt_compare_def] >>
+      simp[cpt_execute_def]) >>
+  Cases_on `ws = [0]` >> simp[] >>
+  Cases_on `ws` >> simp[cpt_execute_def] >>
+  BasicProvers.every_case_tac >> gvs[cpt_frame_exact,NULL_EQ] >>
+  metis_tac[APPEND_NIL]
+QED

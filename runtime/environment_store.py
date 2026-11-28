@@ -49,6 +49,7 @@ def _cut_reader(store, graph, rows, prepared):
     }
     pins, witnesses, offers, debts = {}, {}, {}, {}
     methods, exact_names = {}, set()
+    signals, signal_cache = {}, {}
     for row in sequence(rows, "receiving query cut"):
         kinds = bindings.keys() & row.keys() if isinstance(row, dict) else set()
         if kinds:
@@ -59,7 +60,11 @@ def _cut_reader(store, graph, rows, prepared):
                 raise Refused("duplicate receiving query method")
             methods[name] = method
             continue
-        if isinstance(row, dict):
+        if isinstance(row, dict) and "signal" in row:
+            from . import environment_signal
+            address, destination = environment_signal.bind_exact(store, graph, row, signal_cache)
+            selected = signals
+        elif isinstance(row, dict):
             fields(row, ["query", "argument", "root", "claim"],
                    ["ask", "carry", "row_maps", "clock_choice", "section_route", "shared_route", "strategy_question"])
             address = graph.address(row["query"], row["argument"])
@@ -98,7 +103,7 @@ def _cut_reader(store, graph, rows, prepared):
             destination = store.world, nat(root), nat(method)
             selected = pins
         exact_names.add(address[0])
-        if address[0] in methods or address in pins or address in witnesses or address in offers:
+        if address[0] in methods or address in pins or address in witnesses or address in offers or address in signals:
             raise Refused("duplicate receiving query observation")
         selected[address] = destination
 
@@ -111,6 +116,9 @@ def _cut_reader(store, graph, rows, prepared):
         if name in methods:
             cut.reads.append(address)
             return methods[name](argument)
+        if address in signals:
+            cut.reads.append(address)
+            return signals[address](argument)
         if address in debts:
             witness_guard(store, debts[address])
         if address in witnesses:
@@ -202,14 +210,22 @@ def _candidate(store, req, old, *, prepared=None):
 
 
 def confirm_cut(store, state):
+    if any(isinstance(row, dict) and "signal" in row for row in state["cut"]):
+        from . import environment_signal
+        environment_signal.confirm_cut(store, state, _confirm_local)
+    else:
+        _confirm_local(store, state)
+
+
+def _confirm_local(store, state):
     # Most evidence names immutable roots. Survey game methods also cite a
     # mutable owner ticket, which must survive until this result is committed.
     from . import clock_port, clock_section, generative_vat, observation_arena, section_repair, section_strategy, section_view
     observation_arena.check_consumed(store, state, {"survey_game": observation_arena.KIND,
                                                    "clock_port": clock_port.KIND, "clock_choice": clock_port.KIND,
                                                    "clock_section": clock_section.KIND, "section_route": clock_section.KIND,
-                                                   "shared_route": section_repair.KIND, "section_repair": section_repair.KIND,
-                                                   "section_strategy": section_strategy.KIND, "strategy_question": section_strategy.KIND})
+                                                   "shared_route": section_repair.KIND, "section_repair": section_repair.KIND})
+    section_strategy.check_consumed(store, state)
     section_view.check_consumed(store, state)
     generative_vat.confirm_cut(store, state)
 
@@ -252,6 +268,19 @@ def handle(store, req):
         from . import environment_questions
         return environment_questions.handle(store, req)
     branch = decimal_text(nat(req.get("branch")))
+    if op == "pin-environment-query":
+        from . import environment_signal
+        fields(req, ["op", "branch"])
+        with store.transaction(read=True):
+            return environment_signal.pin(store, req["branch"])
+    if op == "refresh-environment-query":
+        fields(req, ["op", "branch", "ticket"])
+        with store.transaction(read=True):
+            prior = _state(store, branch)
+            if prior is None:
+                raise Refused("unknown query branch")
+        return handle(store, {"op": "renew-environment-query", "branch": req["branch"],
+                              "ticket": req["ticket"], "cut": prior["cut"]})
     if op in ("start-environment-query", "renew-environment-query"):
         if op == "start-environment-query":
             fields(req, ["op", "branch", "source", "query", "argument", "cut"], ["archive", "stage"])

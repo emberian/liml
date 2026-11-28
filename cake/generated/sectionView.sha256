@@ -1,13 +1,13 @@
 # sectionViewWorker compiler inputs and generated assembly.
-# HOL source: sectionViewServiceTheory.svq_ast_def, exported by cake/sectionViewExport.sml.
-# CakeML v3400 driver entry: val inet_wire = svq_service;
+# HOL source: sectionAttenuationServiceTheory.saq_ast_def, exported by cake/sectionViewExport.sml.
+# CakeML v3400 driver entry: val inet_wire = saq_service;
 # Check against the pinned compiler with CAKE_DIR=/path/to/v3400 cake/sectionViewWorker --check.
 # Check the stored files with shasum -a 256 -c cake/generated/sectionView.sha256.
-# sectionView-arm8.S (uncompressed) SHA-256: 37834fbade2d6422200b52f3186ae9ad89bcd7009d1d070ffdb4d06f7743fdd1
-# sectionView-x64.S (uncompressed) SHA-256: 241182ff63bce3a1f9b954baa282fd4bc4897223fae7055c8146420eb763ea51
-499b5fe615c958d7c3606bb114f38da63e5ff0c0df3e70544469ce4f35803f40  cake/sectionView.sexp
+# sectionView-arm8.S (uncompressed) SHA-256: fb5bda4dc54c33e34ab297062e2ff94dec189ecd5d4b73acb15615106ad5f69b
+# sectionView-x64.S (uncompressed) SHA-256: 503cabc17663937edc67a31a2a8dd5b4a121a4f24c9cbd1b522927a8da57eb43
+9897d3a9a030a6bd8c0949f1c2a53d4e9bedf9578d866ff7f0e4914f80b8adc1  cake/sectionView.sexp
 f189e84924866f256982b232f3c4275b276679ecf5ee03a8efbb1ee7fdf4a649  cake/interactionNetHarness.cml
 e8b8c4f78e63e8d9087054c7af2ef3b94eb15ce8a3f4be8c41977b88ab83b93b  cake/compile-native.sh
 04da4d58c97ad7ea649bf94c9d6f1af8313913078330442a901b501d5289c735  cake/generated/basis_ffi.c
-ec63e6ef393c5e5842821fff46574ab746e965720fa96c192afa316aa9874376  cake/generated/sectionView-arm8.S.gz
-26f115d1e1bf259bef9251de47b20847348341a4e65971354fdef594cc6a50b8  cake/generated/sectionView-x64.S.gz
+2ccac810c0925be68ea89dd694ef52acca8ca3322f10581454ce50298bf83942  cake/generated/sectionView-arm8.S.gz
+a1bbcd40c379fd241d9e99bb393f8ee5994f956218e640f7dfc60cda51258e9f  cake/generated/sectionView-x64.S.gz

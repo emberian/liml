@@ -11,8 +11,13 @@ def select(store, binding, program):
         return program, [], None
     fields(program, ["resident", "inputs", "alternatives"])
     alternatives = sequence(program["alternatives"], "delegation alternatives")
-    if not alternatives or any(not isinstance(rules, list) for rules in alternatives):
+    if not alternatives:
         raise Refused("expected a nonempty menu of delegation rule lists")
+    # Every potential continuation names a well-formed primitive program.
+    # Its reads and permission checks take place after the resident selects it.
+    from .section_attenuation import program_words
+    for rules in alternatives:
+        program_words(rules)
     resident = OperationProgram.from_source(program["resident"])
     if resident.result_type != "Nat":
         raise Refused("the delegation resident must return a natural alternative index")

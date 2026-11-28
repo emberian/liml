@@ -274,5 +274,78 @@ Proof simp[srs_best_def,srs_first_none] >>
   metis_tac[srs_bounded_exact,srs_cap_complete,LESS_EQ_REFL]
 QED
 
+Theorem srs_empty_domain[simp]:
+  srs_best read legal keys answers [] = SOME (0,SRSEmpty)
+Proof simp[srs_best_def,srs_first_depth_def,srs_solve_def,srs_terminal_def,srs_close_def]
+QED
+
+(* A finite prefix of the optimal-depth table is equivalent to the usual
+   minimax recurrence. The maximum counts the more expensive disclosure
+   branch; the existential over authorized keys takes the least such cost. *)
+Definition srs_cost_def:
+  srs_cost read legal keys answers ws = OPTION_MAP FST (srs_best read legal keys answers ws)
+End
+
+Theorem srs_cost_within:
+  (?n. srs_cost read legal keys answers ws = SOME n /\ n <= d) <=>
+  srs_solve d read legal keys answers ws <> NONE
+Proof
+  Cases_on ‘srs_best read legal keys answers ws’ >> simp[srs_cost_def]
+  >- metis_tac[srs_best_none,srs_bounded_exact] >>
+  PairCases_on ‘x’ >> simp[] >>
+  metis_tac[srs_best_exact,srs_fuel_weaken,srs_bounded_exact,NOT_SOME_NONE,NOT_LESS_EQUAL]
+QED
+
+Theorem srs_minimax_step:
+  srs_terminal legal answers ws = NONE ==>
+  ((?n. srs_cost read legal keys answers ws = SOME n /\ n <= SUC d) <=>
+    ?k a b. MEM k keys /\ srs_split read k ws /\
+       srs_cost read legal keys answers (srs_part read k F ws) = SOME a /\
+       srs_cost read legal keys answers (srs_part read k T ws) = SOME b /\ MAX a b <= d)
+Proof
+  strip_tac >> once_rewrite_tac[srs_cost_within] >> once_rewrite_tac[srs_solve_step] >>
+  asm_rewrite_tac[] >> simp[GSYM srs_cost_within,MAX_LE] >> metis_tac[]
+QED
+
+(* Expose the actual calls on a compatible world, including redundant
+   questions in a competing tree. No costs are assigned to unrealized arms. *)
+Definition srs_walk_def:
+  srs_walk read w SRSEmpty = ([],NONE) /\
+  srs_walk read w (SRSStop a) = ([],SOME a) /\
+  srs_walk read w (SRSAsk k l r) =
+    let out = if read k w then srs_walk read w r else srs_walk read w l
+    in (k::FST out,SND out)
+End
+
+Theorem srs_run_walk:
+  !t d. srs_run d read keys w t =
+        if LENGTH (FST (srs_walk read w t)) <= d /\
+           EVERY (λk. MEM k keys) (FST (srs_walk read w t)) then SND (srs_walk read w t) else NONE
+Proof
+  Induct >> simp[srs_walk_def] >> rpt gen_tac >>
+  Cases_on ‘d’ >> Cases_on ‘read b w’ >> simp[srs_walk_def,srs_run_def,LET_THM] >> metis_tac[]
+QED
+
+Theorem srs_wins_paths:
+  srs_wins d read legal keys answers ws t <=>
+  !w. MEM w ws ==>
+      LENGTH (FST (srs_walk read w t)) <= d /\
+      EVERY (λk. MEM k keys) (FST (srs_walk read w t)) /\
+      ?a. SND (srs_walk read w t) = SOME a /\ MEM a answers /\ legal w a
+Proof simp[srs_wins_def,srs_run_walk] >> metis_tac[]
+QED
+
+Theorem srs_worst_world:
+  ws <> [] /\ srs_best read legal keys answers ws = SOME (d,t) ==>
+  ?w. MEM w ws /\ LENGTH (FST (srs_walk read w t)) = d
+Proof
+  strip_tac >> drule srs_best_sound >> strip_tac >>
+  ‘!w. MEM w ws ==> LENGTH (FST (srs_walk read w t)) <= d’ by metis_tac[srs_wins_paths] >>
+  CCONTR_TAC >> fs[] >> Cases_on ‘d’
+  >- (Cases_on ‘ws’ >> gvs[] >> metis_tac[LESS_EQ_0]) >>
+  ‘srs_wins n read legal keys answers ws t’ by
+    (fs[srs_wins_paths] >> metis_tac[DECIDE “j <= SUC n /\ j <> SUC n ==> j <= n”]) >>
+  metis_tac[DECIDE “~(SUC n <= n)”]
+QED
 val _ = List.app (fn (name,th) => if null (hyp th) then () else raise Fail name)
   (DB.thms "sectionRouteStrategy");

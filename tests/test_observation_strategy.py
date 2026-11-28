@@ -1,31 +1,36 @@
 from itertools import product
 import unittest
 
-from runtime.observation_strategy import synthesize
+from runtime.observation_strategy import synthesize, synthesize_partial
 
 
 def reference(atoms, outcomes, worlds, unread):
     """Enumerate legal first moves using direct sets of original world indices."""
     rows = [set(outcomes[w]) for w in worlds]
-    if set.intersection(*rows) or not any(rows):
+    if not rows or set.intersection(*rows) or not any(rows):
         return 0, None
     costs = []
     for i in unread:
         cut = [[w for w in worlds if (w >> i) & 1 == bit] for bit in (0, 1)]
+        if not all(cut):
+            continue
         rest = unread - {i}
         costs.append((1 + max(reference(atoms, outcomes, ws, rest)[0] for ws in cut), atoms[i]))
     return min(costs)
 
 
 class ObservationStrategy(unittest.TestCase):
-    def check_plan(self, atoms, outcomes):
-        report = synthesize(atoms, outcomes)
+    def check_plan(self, atoms, outcomes, *, partial=False):
+        report = (synthesize_partial if partial else synthesize)(atoms, outcomes)
         nodes = report["nodes"]
         visited = set()
-        rows = [set(row) for row in outcomes]
-        self.assertEqual(report["uniform"], sorted(set.intersection(*rows)))
-        self.assertEqual(report["possible"], sorted(set.union(*rows)))
-        self.assertEqual(report["worldwise"], all(rows))
+        live = [w for w, row in enumerate(outcomes) if row is not None]
+        rows = {w: set(outcomes[w]) for w in live}
+        if partial:
+            self.assertEqual(report["inhabited"], bool(live))
+        self.assertEqual(report["uniform"], sorted(set.intersection(*rows.values())) if live else [])
+        self.assertEqual(report["possible"], sorted(set().union(*rows.values())))
+        self.assertEqual(report["worldwise"], all(rows.values()))
 
         def check(idx, worlds, unread):
             visited.add(idx)
@@ -33,7 +38,8 @@ class ObservationStrategy(unittest.TestCase):
             node = nodes[idx]
             if "ranks" in node:
                 self.assertIsNone(expected_atom)
-                self.assertEqual(node["ranks"], sorted(set.intersection(*(rows[w] for w in worlds))))
+                expected = sorted(set.intersection(*(rows[w] for w in worlds))) if worlds else []
+                self.assertEqual(node["ranks"], expected)
                 if not node["ranks"]:
                     self.assertFalse(any(rows[w] for w in worlds))
                 return 0
@@ -48,7 +54,7 @@ class ObservationStrategy(unittest.TestCase):
             self.assertEqual(1 + max(depths), expected_depth)
             return expected_depth
 
-        depth = check(report["root"], list(range(len(rows))), set(range(len(atoms))))
+        depth = check(report["root"], live, set(range(len(atoms))))
         self.assertEqual(depth, report["depth"])
         self.assertEqual(visited, set(range(len(nodes))))
         return report
@@ -92,3 +98,29 @@ class ObservationStrategy(unittest.TestCase):
                             ([4], [[]]), ([], [[3, 2]]), ([], [[-1]]), ([], [[False]])):
             with self.subTest(atoms=atoms, rows=rows), self.assertRaises(ValueError):
                 synthesize(atoms, rows)
+
+    def test_all_two_bit_partial_relations(self):
+        for table in product((None, [], [3], [12], [3, 12]), repeat=4):
+            with self.subTest(table=table):
+                result = self.check_plan([10, 40], list(table), partial=True)
+                if None not in table:
+                    self.assertEqual(result, dict(synthesize([10, 40], table), inhabited=True))
+
+    def test_paid_history_and_impossible_worlds(self):
+        vacant = synthesize_partial([], [None])
+        refused = synthesize_partial([], [[]])
+        self.assertEqual(vacant, {"nodes": [{"ranks": []}], "root": 0, "depth": 0,
+                                  "possible": [], "uniform": [], "worldwise": True, "inhabited": False})
+        self.assertEqual(refused, dict(vacant, worldwise=False, inhabited=True))
+        with self.assertRaises(ValueError):
+            synthesize([], [None])
+
+        # Only (True,False) and (True,True) survived the prior source receipts.
+        report = self.check_plan([7, 9], [None, [11], None, []], partial=True)
+        self.assertEqual(report["nodes"], [{"ranks": [11]}, {"ranks": []},
+                                           {"ask": 9, "no": 0, "yes": 1}])
+
+        # On a diagonal, the smaller fact also determines the second one.
+        diagonal = self.check_plan([5, 13], [[6], None, None, [90]], partial=True)
+        self.assertEqual(diagonal["nodes"][diagonal["root"]]["ask"], 5)
+        self.assertEqual(diagonal["depth"], 1)

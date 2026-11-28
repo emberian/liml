@@ -2,6 +2,8 @@
 module GenerativeGroundMap where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
+open import Cubical.Foundations.HLevels using (isSetRetract; isSetΣSndProp; isSet×; isSetΠ; isPropΠ)
+open import Cubical.Data.Sigma.Base using (_×_)
 open import Cubical.Relation.Nullary using (Discrete→isSet)
 open import PureLambdaDiscrete using (varDiscrete)
 open import GenerativeRenamingCriterion using (var-injective)
@@ -35,6 +37,21 @@ owns (map-path {α = α} {β = β} {f = f} {g = g} p q i) v = isProp→PathP
   (λ j → Discrete→isSet varDiscrete (O.owner β (q v j)) (p (O.owner α v) j))
   (owns f v) (owns g v) i
 
+map-set : {α : O.Layout Γ} {β : O.Layout Δ} → isSet (Map α β)
+map-set {Γ} {Δ} {α} {β} = isSetRetract pack unpack (λ f → refl)
+  (isSetΣSndProp (isSet× (isSetΠ (λ _ → var-set)) (isSetΠ (λ _ → var-set)))
+                 (λ z → isPropΠ (λ _ → var-set _ _)))
+  where
+  var-set : ∀ {a} → isSet (L.Var Δ a)
+  var-set = Discrete→isSet varDiscrete
+  Fields = (L.Var Γ L.key → L.Var Δ L.key) × (L.Var Γ L.ticket → L.Var Δ L.ticket)
+  Rule : Fields → Type
+  Rule z = (v : L.Var Γ L.ticket) → O.owner β (snd z v) ≡ fst z (O.owner α v)
+  pack : Map α β → Σ Fields Rule
+  pack f = (keys f , tickets f) , owns f
+  unpack : Σ Fields Rule → Map α β
+  unpack ((k , t) , p) = mapping k t p
+
 identity : (α : O.Layout Γ) → Map α α
 identity α = mapping (λ v → v) (λ v → v) (λ v → refl)
 
@@ -42,9 +59,8 @@ then : Map α β → Map β χ → Map α χ
 then f g = mapping (λ v → keys g (keys f v)) (λ v → tickets g (tickets f v))
   (λ v → owns g (tickets f v) ∙ cong (keys g) (owns f v))
 
-private
-  only-name : (A : G.Ty Γ L.key) → A ≡ G.name
-  only-name G.name = refl
+only-name : (A : G.Ty Γ L.key) → A ≡ G.name
+only-name G.name = refl
 
 realize : (g : Q.Ground Γ) (h : Q.Ground Δ) (T : G.Tel Γ) (U : G.Tel Δ)
   (valid : G.Valid U) (σ : L.Sub Γ Δ) → Scope.SubFit T U σ →

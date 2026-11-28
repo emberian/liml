@@ -142,6 +142,48 @@ Proof
   Cases_on ‘move’ >> gvs[srw_legal_def,Abbr‘keys’,srg_projected_ranks]
 QED
 
+(* Minimax over finite representatives is exactly minimax over all live
+   valuations satisfying the paid history, even outside the surveyed support. *)
+Theorem srg_live_winning_iff:
+  (!a b. MEM (a,b) history ==> MEM a (srg_keys cohort offers policy)) ==>
+  let keys = srg_keys cohort offers policy; ans = srg_answers cohort offers policy in
+  (srs_wins n (λa v. v a) (srw_legal ans) keys (srg_actions offers)
+     (srw_cut history (srw_worlds keys prior)) tree <=>
+   !w. (!a b. MEM (a,b) history ==> w a = b) ==>
+     ?move. srs_run n (λa v. v a) keys w tree = SOME move /\
+            MEM move (srg_actions offers) /\ srw_legal ans w move)
+Proof
+  strip_tac >> simp[LET_THM,srs_wins_def] >> eq_tac
+  >- (rpt strip_tac >> qabbrev_tac ‘keys = srg_keys cohort offers policy’ >>
+      ‘MEM (srg_patch keys prior w) (srw_cut history (srw_worlds keys prior))’
+        by (simp[srw_cut_worlds,srg_patch_def] >> metis_tac[]) >>
+      qpat_x_assum ‘!v. MEM v _ ==> _’ (qspec_then ‘srg_patch keys prior w’ mp_tac) >>
+      simp[] >> disch_then (qx_choose_then ‘found’ strip_assume_tac) >>
+      qexists_tac ‘found’ >> simp[] >> conj_tac
+      >- metis_tac[srg_run_projects] >>
+      Cases_on ‘found’ >> gvs[srw_legal_def,Abbr‘keys’,srg_projected_ranks]) >>
+  simp[srw_cut_worlds] >> metis_tac[]
+QED
+
+Triviality srg_candle_member:
+  cohort <> [] ==>
+  (common_decision scope scope (src_rows name (λold r. srw_eval world (policy old r)) cohort offers) rank = 0 <=>
+   MEM rank (srg_answers cohort offers policy world))
+Proof simp[src_decision,srg_answers_def,srw_rank_exact,oEL_EQ_EL]
+QED
+
+Theorem srg_live_candle_or_refusal:
+  cohort <> [] /\ srg_best cohort offers policy prior history = SOME (d,t) /\
+  (!a b. MEM (a,b) history ==> MEM a (srg_keys cohort offers policy) /\ world a = b) ==>
+  let result = srs_run d (λa v. v a) (srg_keys cohort offers policy) world t;
+      cases = src_rows name (λold r. srw_eval world (policy old r)) cohort offers
+  in (?rank. result = SOME (SOME rank) /\ common_decision scope scope cases rank = 0) \/
+     (result = SOME NONE /\ !rank. common_decision scope scope cases rank <> 0)
+Proof
+  strip_tac >> drule_all srg_live_answer >> strip_tac >>
+  Cases_on ‘move’ >> gvs[LET_THM,srg_candle_member,srw_legal_def]
+QED
+
 (* The final rank invokes the actual compiled, scoped admission at each
    old row in the same world. Taking the None answer certifies that no such
    rank exists in that world. *)

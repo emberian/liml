@@ -53,6 +53,18 @@ python3 -m calculus.generative_frame deliver offer.json --reply 9 --fact 0 10 4 
 
 The two histories can be distinguished at their first occurrence after the fork. For the pure source conversion, Agda proves that the transported permit agrees in both schedules. If a remote reply comes with the same fresh witness, an arrival proof valid in one schedule can be transported to the other. The reconstructed callbacks then return equal evidence, even when the types of keys, tickets and warrants have higher paths. [Histories, permits and callbacks after a join](../cubical/GenerativeKeyTraceGridMeaning.agda)
 
+### Carry the addresses and reconstruct the intermediates
+
+A long history can store the complete annotated key once per contraction. For transport, the original source and the sequence of root-relative addresses suffice to regenerate those terms. The following commands audit the full `joined.json` from the fork example, archive just the addresses with the original source, and reconstruct an ordinary v2 cursor.
+
+```sh
+python3 -m calculus.generative_compact pack joined.json -o addresses.json
+python3 -m calculus.generative_compact unpack addresses.json -o restored.json
+python3 -m calculus.generative_frame resume restored.json --fact 0 10 4 -o restored-offer.json
+```
+
+Packing checks every claimed intermediate before dropping it. Unpacking opens the original source and capture, then contracts each address at the annotated term reached by its prefix. Each reconstructed stop agrees with the corresponding original stop, including every intermediate word. This representation can travel as a proposed source history. A publisher expands mixed or address-only proposals in one pass and submits the full reconstructed preimage to its usual independent checker before issuing a publication root. Callbacks and grants are still admitted at the receiving cut. [Exact reconstruction and mixed claims](../cubical/GenerativeCompactHistory.agda) · [Word-level round trip](../cubical/GenerativeCompactHistoryWire.agda)
+
 ### Run a projected copy
 
 The example in `generative-source.json` was written in a scope with tickets 4 for key 10 and 6 for key 20. Its four annotated operands need only key 10 and ticket 4. To save that smaller execution environment, present both original grants at compilation. Keep the resulting image for the next two commands.
@@ -121,6 +133,32 @@ python3 -m calculus.generative_branch reply second-ask.json 1 --grant 0 0 0
 The debt quote `[9,1,0,0,0]` asks for the one missing grant `(physical 0, key 0, warrant 0)`. This was the read that selected the branch. After paying it, the independent second reply yields `[8,0,0,0,1]`. Supplying only `--grant 0 0 1` on that same reply returns `[2]`; the earlier read has lost its authority. The `read` command supplies unit and consults the current grants. The method computes its branch using the previously delivered warrant.
 
 An ordinary offer begins with tag 6, a method-read offer with 7, and a terminal result with 8. The next four words give the physical cut, logical key, raw unit token (0) and warrant. A pending offer also contains the original cut, declarations, completed events and source. Subsequent commands can use just the offer and current grants on a machine with the native worker. `history-debts` covers completed reads; a newly pending read is charged when consumed. The quoted facts also allow the CLI to rederive the saved status header before displaying the quote. [Checked source archive](../cubical/GenerativeBranchWordImage.agda) · [Native replay and transfer](../cake/generativeDemandExecutionScript.sml)
+
+### Compare and cull future computations
+
+`ask.json` and `second-ask.json` from the preceding example display the same pending request, `[6,0,0,0,0]`. A second invocation of the same ordinary reply reveals different continuations.
+
+```sh
+python3 -m calculus.generative_branch compare ask.json second-ask.json --fact 0 0 0 --fact 0 0 1
+python3 -m calculus.generative_branch cull ask.json second-ask.json ask.json --fact 0 0 0 --fact 0 0 1
+```
+
+`compare` returns either `{"equivalent":true}` or a concrete installation, event suffix and the resulting left and right displays. At the installation above the witness is the single ordinary event `[0,0,0]`. Replay it on each offer with `reply OFFER 0 --grant 0 0 0 --grant 0 0 1`. The earlier offer requests a method read (`[7,0,0,0,0]`) and the later one returns (`[8,0,0,0,0]`). A witness can be empty when the two images already reopen differently. The suffix is shortest at the reported installation.
+
+`cull` returns original zero-based indices of representatives and one representative index per input, preserving the user's input order in that mapping. This run keeps indices `[1,2]` and maps the three inputs to `[2,1,2]`. The duplicate first offer shares a representative with its copy. The later offer retains its own representative despite its identical current display. Culling only produces a selection; all input files remain available.
+
+With no `--fact`, comparison uses an empty installation. `--all-cuts` instead quantifies over all fixed installations and every future event suffix in this branch language. Two completed histories can coalesce at an empty cut because both historical reads have lost permission, yet separate when one read is authorized. `snapshot` retains the original source and prefix for this kind of terminal comparison:
+
+```sh
+python3 -m calculus.generative_branch snapshot branch.json calculus/examples/generative-branch-cut.json \
+  --event 0 0 1 --event 1 0 0 --grant 0 0 1 -o done-true.json
+python3 -m calculus.generative_branch snapshot branch.json calculus/examples/generative-branch-cut.json \
+  --event 0 0 0 --event 1 0 0 --event 0 0 1 --grant 0 0 0 -o done-false.json
+python3 -m calculus.generative_branch compare done-true.json done-false.json
+python3 -m calculus.generative_branch compare done-true.json done-false.json --all-cuts
+```
+
+The numeric status-only terminal row lacks the source and prefix needed to reopen a terminal. Both neutral snapshots and full pending offers are valid comparison inputs. The CLI rechecks the displayed header of each offered screenshot. Add `--words` to inspect the underlying CakeML report. [Behavior for every suffix](../hol/demandFrustumScript.sml) · [Witness readback](../hol/demandFrustumDiagnosticScript.sml) · [Representative selection](../hol/demandFrustumPartitionScript.sml)
 
 ## Source format
 
