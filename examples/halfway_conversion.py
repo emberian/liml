@@ -61,9 +61,14 @@ def capture(directory):
         replies, parked = [], []
         for version, (branch, root, marks, code, _, actual) in enumerate(RUNS):
             rows = [[10, 7, marks[0]], [20, 41, marks[1]]]
-            mesh.invoke(ORIGIN, {"op": "capsule-cut", "version": version, "facts": rows, "grants": []})
+            # Each history lives at its own immutable root on the receiving vat.
+            # The producer must obtain the two replies in program order.
+            mesh.invoke(RECEIVER, {"op": "publish-capsule-replies", "root": branch, "facts": rows})
+            pins = [{"key": row[0], "world": RECEIVER, "root": branch} for row in rows]
+            mesh.invoke(ORIGIN, {"op": "capsule-cut", "version": version, "pins": pins, "facts": [], "grants": []})
             mesh.invoke(ORIGIN, {"op": "start-capsule", "branch": branch, "program": PRODUCER})
-            producer = expect(mesh.advance(ORIGIN, branch, budget=2), "value", prefix=rows, value=code)
+            expect(mesh.advance(ORIGIN, branch), "parked", key=20, prefix=rows[:1])
+            producer = expect(mesh.advance(ORIGIN, branch), "value", prefix=rows, value=code)
             mesh.invoke(ORIGIN, {"op": "publish-run-callback", "branch": branch,
                                  "root": root, "case": CASE, "arms": ARMS})
             admission = mesh.carry_conversion(ORIGIN, ORIGINAL, SEALED, RECEIVER, branch,
@@ -119,6 +124,14 @@ def resume(directory):
             if (run["program"] != PRODUCER or run["arms"] != ARMS or donation["question"]["root"] != root
                     or [row[2] for row in run["prefix"]] != marks or run["terminal"]["value"] != code):
                 raise ValueError("callback has a different producer or clock history")
+            evidence = run["evidence"]
+            if [offer["row"] for offer in evidence] != [[10, 7, marks[0]], [20, 41, marks[1]]]:
+                raise ValueError("the published run lost one of its two historical replies")
+            for slot, offer in enumerate(evidence):
+                q = offer["question"]
+                if (q["world"], q["root"], q["caller"], q["branch"], q["slot"], q["key"]) != (
+                        RECEIVER, branch, ORIGIN, branch, slot, offer["row"][0]):
+                    raise ValueError("historical reply belongs to a different publication or call")
             if sum(event["op"] == "conversion-return" for event in events) != 1:
                 raise ValueError("expected one settled continuation per receiving branch")
             returns.append({"origin": state["origin"], "callback_run": run,
