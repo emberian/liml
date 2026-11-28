@@ -18,6 +18,25 @@ Both booking handlers receive the same checked walk-up observation and both ask 
 
 An outstanding grant is checked at every step for each enclosing unfinished call. Revoking or rebinding an ancestor while a second nested request is outstanding blocks further activity under that ancestor. The first accepted nested receipt remains in the session journal. A branch can receive an exported binding through its own route and grant. Merely producing an equal-looking descriptor at the caller does not import it. [Scope and custody](tests/test_operation_custody.py)
 
+Three logical vats can use the same forms for a new unary operation. Here `owner`, `server` and `reader` come from `fabric.vat(...)` with separate addresses.
+
+```python
+client = OperationProgram.compile({}, {"f": ("Nat", "Nat")}, "Nat", {
+    "perform": {"op": "f", "arg": 40, "bind": "observed",
+                "then": {"return": {"param": "observed"}}}})
+name = owner.evaluate({"declare": {"argument": "Nat", "reply": "Nat",
+                       "bind": "new", "then": {"export": "new"}}})
+received = fabric.transfer(owner, server, name)
+method = OperationProgram.compile({"n": "Nat"}, {}, "Nat", {
+    "return": {"add": [{"param": "n"}, 2]}})
+bound = server.evaluate({"install": {"op": "incoming", "argument": "n",
+                        "handler": method.source(), "as": "service",
+                        "then": {"export": "service"}}}, operations={"incoming": received})
+answer = reader.execute(client, operations={"f": fabric.transfer(server, reader, bound)})
+assert answer.value == 42
+assert answer.calls[0].row == (*answer.calls[0].question, 42)
+```
+
 ## What the vats exchange
 
 An exported word packet encodes the declaring vat, branch, fresh ordinal, argument type and result type. A handler export also encodes its provider vat, branch and binding epoch. These names are scoped to a trusted fabric which allocates vat/branch addresses and counters. In the example the fabric connects separate logical vats in one process. The transport records the actual word-event route, binding origin, epoch, cursor and body in each direction.
@@ -29,6 +48,8 @@ The caller retains a tree whose edges contain the outward and returning transit,
 ## Kernel boundary
 
 The native vat worker evaluates scalar expression tapes using opcode 8 and checks a returned eight-word statement against the pending seven-word request using opcode 7. The separate interaction-net worker admits a routed occurrence under its endpoint binding, cursor and receiving grant. These two existing interfaces run the entire example. The host elaborates source, allocates names, holds grants, freezes captures, records transit and schedules calls. The finite language gives each declared operation a fixed parameter and result type. Programs can still make their next operation and its argument depend on any earlier typed result or available evidence. The general Cubical development permits reply families and transports along paths between cuts. [Executable source and frozen worker calls](cake/scopedOperationExecutionScript.sml) · [Scoped dispatch relation](hol/scopedOperationDispatchScript.sml) · [Elaborated program semantics](hol/scopedOperationProgramScript.sml)
+
+`sod_receipt_inversion` reconstructs the selected provider body, its nested receipts and reverse route, and the suspended client resumed with that particular answer. `so_resume_request` identifies the continuation recovered by replay from its original lexical bindings and admitted prefix. For the represented source, `soe_dispatch_exact` relates nested execution to the existing CakeML evaluation, return-matching and route-admission closures with the same typed result and receipt tree. `soe_occurrence_packets` exposes the worker decisions for each completed occurrence. These theorems quantify over the receiving cuts and authorities used at each boundary. The trusted host supplies them. [Elaborated request and resumption](hol/scopedOperationProgramScript.sml) · [Receipt inversion](hol/scopedOperationDispatchScript.sml) · [Worker correspondence](cake/scopedOperationExecutionScript.sml)
 
 ## Dependent source laws
 
