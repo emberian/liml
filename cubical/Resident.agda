@@ -24,6 +24,9 @@ module GrowingFiber = GrowthResident.Growth
 module Descent = FiberGrowth.Growth
 module Exchange = ExchangeCube.MachineCube
 
+import LiveInteraction
+module Interaction = LiveInteraction
+
 import PersistentImage
 import PresentedImage
 import ResidentUniverse

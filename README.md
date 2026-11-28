@@ -2,6 +2,12 @@
 
 A resident can ask another world a question, inspect both the answer and the question it answered, and use those grounds to decide what to ask next. It can return an open program that someone else can change and run. Each world owns its journal. The implementation targets a cooperating cluster.
 
+## What comes back to life in a screenshot?
+
+A running interface offers a surface and accepts the events that surface permits. Its wiring has a continuation too. A button can carry a route, a click can install a new subscription, and a later click on the same pixels can reach a different resident. The source calculus lets a resident send a live component together with its current wire. In the runnable graph a capture includes port programs, pending messages, subscription cursors, and the incremental state of the view. [Interaction semantics](METATHEORY.md#live-interaction-and-wiring) · [Runnable ports](REACTIVE-PORTS.md)
+
+Run `python3 examples/reactive_view.py --interactive` and enter `click rail` twice. Both clicks count. Run `python3 examples/membrane_interaction.py` for a three-vat source: the panel keeps one cited reply frozen, follows a changing upstream channel, and clears its displayed answer when its dependent query changes address. Reopening a fork checks new deliveries under that fork’s current grants. [Portable membranes](MEMBRANES.md) · [Certified incremental views](INCREMENTAL-VIEWS.md)
+
 ## The language
 
 A saved continuation may depend on every answer that brought it to its current cut. The resident calculus gives that continuation a source telescope, lets another resident reconstruct it, and describes which evidence a change of fiber requires. The [metatheory](METATHEORY.md) starts with the formation rules and derives composition, suspension and reconstruction. The [ground-language reference](calculus/README.md) explains how to check and execute an authored program with the packaged CakeML worker.
