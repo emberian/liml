@@ -1,0 +1,6 @@
+INCLUDES = ../base ../vat $(CAKEMLDIR)/misc \
+           $(CAKEMLDIR)/semantics \
+           $(CAKEMLDIR)/semantics/alt_semantics \
+           $(CAKEMLDIR)/semantics/alt_semantics/proofs \
+           $(CAKEMLDIR)/compiler/backend/semantics \
+           $(CAKEMLDIR)/compiler/backend/proofs

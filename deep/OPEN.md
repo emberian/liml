@@ -1,0 +1,52 @@
+# OPEN
+
+Hard items still open, in programme order. A milestone counts only if it closes or narrows one of these.
+"Built" means the theory compiled on hbox against HOL4 `a9846ebe` / CakeML `ed31510b` with no `cheat`.
+
+## T1. Resume by replay
+
+1. **`hol/t1` is written but not yet built.** `resumeReplay` (`resume_by_replay`, `resume_by_replay_gen`,
+   `migration_prunes_source`, `resume_image_is_state`) and `vatResume` (`vat_resume`) need upstream
+   `backend_itreeProofTheory`, which needs the whole backend proof rebuilt (in progress; one run was terminated by
+   memory pressure from other tenants). Until it builds, T1 is a statement with a proof script, not a theorem.
+2. **The whole vat program is not yet shown to follow the journaling discipline.** Built: `shim_tree`,
+   `shim_replay`, `replays_follow` (`hol/vat`) and `shim_vat_tree` (`hol/node`): the shim code, inside any
+   surrounding program, journals a live input before continuing and continues identically from the record. Open:
+   `vat_tree (itree_semantics vat_prog)` and the matching `replays` fact. That is a coinduction over the event
+   loop with an invariant on the resident's state, which is a CakeML closure built up by earlier inputs (each call
+   of it must be shown to terminate without FFI). Without it, `vat_resume` and `crash_refinement` apply to
+   `vat_prog` only under that hypothesis.
+3. **`safe_itree` for `vat_prog`** (the program never reaches a type error) is a hypothesis. Upstream gets it from
+   type inference plus type soundness; the instantiation for `vat_prog` is in `hol/compile` (see `vat/DEMO.md` for
+   what is proved there).
+4. **`loaded prog mc ms`** keeps `installed`, `mc_conf_ok`, `mc_init_ok` as assumptions about the loader and
+   the hardware, as every CakeML end-to-end theorem does. `compile ... = SOME ...` should be a theorem per target.
+5. **Out of memory.** `prune ... F` lets the target stop with `OutOfMemory` at any point, and the replaying machine
+   may run out during replay (the second disjunct of `resume_by_replay`). Nothing bounds this. Narrowing it needs
+   `is_safe_for_space` for the vat program, or a heap budget carried in the image.
+6. **Outputs are re-emitted on replay.** The resumed machine repeats the `emit` calls of the replayed turns
+   (`asked` is equal on both machines). Exactly-once needs a sink that deduplicates by turn number, or a program
+   that suppresses emits while the journal is not exhausted. Stated in `vatNode` as: every incarnation's output is
+   a prefix-comparable output of `M` (`crash_refinement`, `mrun_chain`); the deduplicating sink is not modelled.
+7. **Eval.** Upstream's interaction-tree semantics has no Eval case, and `oracle_IMP_itree_preservation` assumes
+   `eval_state = NONE`. Route taken: build the tree of an Eval program from the big-step semantics by probing it
+   with list oracles, which needs `evaluate` to be continuous in the FFI oracle. Status in `hol/eval/STATUS.md`.
+   Upstream supports Eval on x64 only, so with Eval both machines are x64.
+
+## T2. Snapshot equals replay
+
+8. Not started. `resume_image_is_state` says the residual after any nonempty replay is `interp` of a concrete
+   small-step state (store, stamps, environment, continuation stack); that state is what a source-level snapshot
+   would serialise. Replay cost is linear in the journal until this exists.
+
+## T3. The cluster refines one sequential machine
+
+9. **One node only.** `crash_refinement` covers one vat, a durable journal, live inputs and crashes at any step.
+   Open: the journal write is atomic in the model (a torn record is handled only in C); output commit with a
+   modelled sink; a network; more than one vat; migration with messages in flight; liveness.
+10. `M` (`mrun`) is a run of one tree on a list of records. The multi-vat machine with a bag of deliveries and its
+    closure under exchanging independent turns is not defined.
+
+## T4. Theorems as values across vats
+
+11. Not started. Needs item 7 (Candle's REPL uses Eval) and item 10.
