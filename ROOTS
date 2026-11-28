@@ -6,12 +6,13 @@ vatTranslation
 conversionFunctionTranslation
 interactionNetExecution
 interactionResidentTranslation
-generativeDemandTranslation
+observationPlanTranslation
+generativePortGrowthTranslation
 chartSafetyTranslation
 presentedClockPartitionExecution
 presentedClockMergeExecution
-clockProofTransformerExecution
-sectionViewService
+clockProofChartEqualityExecution
+sectionAttenuationService
 circleTransportExecution
 
 # 2. Loaded by the HOL interpreter at run time (calculus/run.sml).
@@ -23,8 +24,8 @@ residentDynamics
 conversionFunctionExtensional
 
 # 4. State what a shipped worker's closure returns (they import a translation
-#    theory). Listed mechanically at 1392cbf: the maximal such theories. Most are
-#    packet lemmas for one scenario and have not been reviewed one by one.
+#    theory). Listed mechanically: the maximal such theories. Most are packet
+#    lemmas for one scenario and have not been reviewed one by one.
 capsuleResumeExecution
 circleTransportMemoryWarrant
 circleTransportQueryReceipt
@@ -40,7 +41,6 @@ framedAdaptiveExecution
 framedAdaptiveMergeExample
 framedExperimentChartExecution
 frontierNativeExecution
-generativeDemandScreen
 holeFutureReissueExample
 interactionDemandExecution
 interactionFieldFlightRun
@@ -57,10 +57,12 @@ methodWorkerExecution
 nativeReplyEvidence
 nativeWindingOrigin
 observationPilotExecution
+observationPlanExecution
 observerConsumerExecution
 openClockExecution
 presentedClockGraphExecution
 presentedClockPartitionOptimality
+presentedClockStreamGuardExecution
 replyExperimentArchiveExample
 replyExperimentMachineCut
 replyProtocolRecutExecution
@@ -77,9 +79,7 @@ scopedObserverReadout
 scopedRepairAdmission
 scopedStrategyWorker
 scopedTraceExecution
-sectionAttenuationService
-sectionDisclosureNativeSecurity
+sectionAttenuationNativeReadback
 sectionRouteCandle
-sectionViewHandoffExecution
 strategyDeployment
 strategyTranslation
