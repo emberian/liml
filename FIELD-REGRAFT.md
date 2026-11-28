@@ -50,3 +50,22 @@ On acceptance, one SQLite transaction binds the root to the old checkpoint and r
 Run `python3 examples/field_regraft_vats.py` for a three-vat example. The first flight returns 203 at clock 3. A separate sensor run supplies 47, so its continuation asks for a witness at `Ground(13,50)`. The second flight receives 202 from vat 3 at clock 7. Both flights pull their replies back to 202. The transport inspects the two clocks, maps 47 to 74 and owes the target fact `[17,7,74]`. The clock-7 schema then asks for a fresh offset. A second sensor run reads 80 and supplies 81, determining the next address `Ground(17,88)`. The original branch accepts 88 under its own warrant. After restart, the sibling requires its revoked target fact again before accepting 99. To run the two phases separately, give `--capture` a fresh directory and then pass the same directory to `--resume`. The second command needs only the receiving journal. [Three-vat program](examples/field_regraft_vats.py)
 
 The transported first field retains the old capsule that produced 47, the program that computed 74, and the cut that admitted 74. The newly supplied offset retains its own producing capsule. When the branch travels again, the recipient replays the ancestry from oldest to newest, checking each archived field protocol, each transport, the current prefix and the addressed evidence available at that vat. Known immutable pins fix the recorded program and runs. The first transfer between members relies on the trusted vat carrying its journal contents faithfully. [Ancestry replay](runtime/field_provenance.py)
+
+## Which predicates descend to a merged checkpoint?
+
+Suppose two open historical checkpoints regraft to the same waiting packet. A predicate on the historical packets has a well-defined truth value on the destination exactly when it agrees on every pair that reaches that destination. This criterion applies to a specified collection of histories. The descended predicate is unique wherever some history reaches the destination. For example, every predicate on the four source words (key, port, warrant, pulled-back reply) descends across every successful open regraft. The proof reads those words from both actual return receipts. [Wire relation](cake/fieldCheckpointReachScript.sml) · [Predicate descent and source anchors](cake/fieldCheckpointDescentScript.sml)
+
+An approved reply needs a stronger property. Consider two regrafts whose resident transport reads the destination clock from its receipt.
+
+| | Left history | Right history |
+| --- | ---: | ---: |
+| Clock read by the original callback | 1 | 2 |
+| Field already received | 5 | 9 |
+| Original next ground address | (1, 6) | (2, 11) |
+| Destination clock and transported field | 4 | 4 |
+| Destination next ground address | (4, 8) | (4, 8) |
+| Witness admitted at the receiving cut | 41 | 73 |
+
+Both opcode-36 calls produce the same bytes, including the entire destination archive. Both cuts admit a next reply, and the receipt for either successful reply reports clock 4. The predicate “the original clock was 1” has opposite truth values across these histories. The predicate “41 advances this checkpoint” also splits. Each receiving worker accepts exactly its own ground witness. A resident observing only the shared checkpoint cannot choose a number that advances both. [Kernel-checked calls to the CakeML worker](cake/fieldCheckpointMergeExampleScript.sml)
+
+When another history reaches an existing observation, any previously admissible common reply must also pass the new history’s field check. The set of uniform replies is their intersection. For a predicate already known to descend, a growing fiber imposes two obligations. Incoming histories must agree with one another wherever they meet, and those reaching an old observation must agree with its previous truth value. These rules compose across successive identifications, including partial maps where some intermediate checkpoints have no predecessor or no successor. [Reachable-image and growth laws](hol/fieldCheckpointImageScript.sml)

@@ -176,3 +176,16 @@ Proof
     (INST_TYPE [alpha |-> ``:num list``] fcp_local_without_common)) >>
   simp[fcm_edges,fcm_advance_iff]
 QED
+
+(* Looking at every byte of the new packet still cannot tell which clock
+   the original callback read. This predicate distinguishes the old packets
+   themselves, independently of how the receiving custodian represents facts. *)
+Theorem fcm_clock_has_no_descent:
+  roster (fcm_packet [] 5 41) /\ roster (fcm_packet [F] 9 73) ==>
+  ~?Q. fci_descends (fcp_projects roster) (\old. EL 5 old = 1) Q
+Proof
+  strip_tac >>
+  `EL 5 (fcm_historical [] 5) = 1 /\ EL 5 (fcm_historical [F] 9) = 2`
+    by (simp[fcm_historical_def,fcm_old_waits,fcm_receipt_def] >> EVAL_TAC) >>
+  simp[fci_descends_def] >> metis_tac[fcp_projects_def,fcm_edges,DECIDE ``1n <> 2``]
+QED
