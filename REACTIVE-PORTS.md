@@ -52,6 +52,10 @@ A shorter report may preserve everything one client needs. For a particular save
 
 The client's observation type determines how much information can be discarded. Collapsing a two-position switch to “confirmed” preserves every proposition-valued policy and loses the switch setting. Closing a circle-valued dial preserves every set-valued policy on its selected point. An editor that retains the dial can observe winding. An integer-valued reader given an explicit loop can already distinguish one turn from none, although both project to the same loop in the closed dialog. In general, recovery of all policies of a given homotopy level requires exactly that each origin fiber become contractible at that truncation level. Recovering arbitrary dependent programs on all reports requires an equivalence. Restricting the obligation to reports that have been emitted requires an embedding. [Observation levels and the two dialogs](cubical/InteractionFoliationObservation.agda) · [Sufficient report formats and emitted receipts](cubical/InteractionFoliationRefinement.agda)
 
+## Which clock changes preserve a live controller?
+
+For one-shot ports, an accepted input settles its whole clock fiber. A controller that can probe 22 and inspect 11 can distinguish two clocks with identical earlier scalar evidence. A resident clock program can still add an independent port or merge a port that has already settled. The receiving vat can decide whether the proposal preserves every permitted future and, when it fails, return a shortest separating probe. [Current-cut refoliation, proof replay and native execution](CLOCK-PORTS.md)
+
 ## Receiving an asynchronous reply
 
 `connect(provider,sink,slot)` returns a route carrying all three addresses plus a binding origin and epoch. `reply(route,cursor,value)` queues an addressed response. Acceptance requires that the route still names the active binding, its current grant permits delivery, and its natural cursor exceeds the slot's last accepted cursor. A signal whose value is unchanged can still advance its cursor. A fresh event cursor always represents an occurrence. Duplicate or older cursors are consumed without reaction.
