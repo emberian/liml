@@ -3,6 +3,7 @@ module LiveInteraction where
 
 open import InteractionMachine public
 import InteractionSocket
+import InteractionProtocolPass
 import InteractionArchive
 import InteractionCompilation
 import InteractionHandler
@@ -17,6 +18,7 @@ import InteractionFeedback
 import InteractionFeedbackAsync
 
 module Socket = InteractionSocket.Socket
+module ProtocolPassing = InteractionProtocolPass.Registry
 module Portable = InteractionArchive.Portable
 module Compilation = InteractionCompilation
 module Handlers = InteractionHandler

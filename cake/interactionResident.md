@@ -29,6 +29,10 @@ The last command replays the delivery with an empty receiver whitelist. The four
 
 Collections are length-prefixed. Complete commands consume the entire packet. Malformed inputs return no words. For a well-formed replay that stops, `0 offset source-pc reason` distinguishes an invalid image or entry (`0`), a mismatched complete offer (`1`), denied permission (`2`), and an unavailable tag or wrong arity (`3`).
 
+## What the resumed control means
+
+A successful install gives the source process and each private wire its own coordinate in the compiled control. On a successful permission audit, HOL4 recovers precisely those coordinates by executing the accepted transcript in the independent source semantics. The approved rows contain the complete message at its issuing control, including the payload. From the recovered tuple, a caller may choose each further message after reading the bytes of every preceding response. For any finite such dialogue the source and the shipped closure agree on every response and the final packed control. This covers refusals and revisits to previously displayed offers. Branches in the compiled source language select on constructor tags. [Source coordinates](../hol/interactionResidentStackScript.sml) · [Native re-admission and future experiments](interactionResidentContinuationScript.sml)
+
 ## Verification and local replay
 
 The shipped binaries include the standard CakeML FFI and use the shared worker launcher. On a supported Linux or macOS architecture, a C compiler suffices to link the native executable from its compressed assembly. Running `python3 -m unittest cake.interactionResidentChecks` exercises installation, stack composition, delivery, repeated controls, malformed messages, and both replay modes through that executable.
