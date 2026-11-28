@@ -107,6 +107,19 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
       v = snd (eval (L.embedNe n) (ρ r))
 
 
+  -- An equality of emitted trees may be presented by any path in the
+  -- finite syntax. Opening it also moves the returned erased value.
+  normal-along : ∀ {Γ a} {n m : L.Nf Γ a} (p : n ≡ m) (r : Cuts Γ)
+    {A B : S.Ty Γ a} (e : A S.≅ B)
+    (h : S.Has (s r) A (L.embed n)) (k : S.Has (u r) B (L.embed m)) →
+    PathP (λ i → convert-family e (ρ r) (eval (L.embed (p i)) (ρ r)) i)
+      (evalW h (ρ r) (η r)) (evalW k (ρ r) (ξ r))
+  normal-along {n = n} p r {B = B} e h = J
+    (λ m q → (k : S.Has (u r) B (L.embed m)) →
+      PathP (λ i → convert-family e (ρ r) (eval (L.embed (q i)) (ρ r)) i)
+        (evalW h (ρ r) (η r)) (evalW k (ρ r) (ξ r)))
+    (normal n r e h) p
+
   -- All annotations may be reconstructed independently. Agreement
   -- concerns the computed proof object at a fixed run's warrant slots.
   normal-agrees : ∀ {Γ a} {s : S.Tel Γ} {A : S.Ty Γ a} (n : L.Nf Γ a)
