@@ -11,6 +11,7 @@ open import Cubical.Foundations.Path using (compPathlEquiv; compPathrEquiv; Path
 open import Cubical.Foundations.Pointed.Base using (_→∙_)
 open import Cubical.Data.Sigma using (Σ-cong-equiv; Σ-cong-equiv-snd; Σ-cong-equiv-fst; fiberProjEquiv; Σ≡Prop; Σ≡PropEquiv; Σ-assoc-≃; _×_)
 import Cubical.HITs.Delooping.Two.Base as C
+import Cubical.HITs.S1 as Circle
 
 -- Evaluation of a dependent continuation at a cut forgets its behavior
 -- on the generating tick and on the equation tick · tick = identity.
@@ -165,3 +166,54 @@ module Projection {ℓ ℓ'} {G : Group ℓ} {H : Group ℓ'} (q : GroupHom G H)
   archived-lifts : (s : T.Based) → fiber post s ≃ GeneratorLift (fst (invEq T.realization s))
   archived-lifts s = Σ-cong-equiv-snd (λ u → compPathrEquiv (sym (secEq T.realization s)))
     ∙ₑ pinned-lifts (invEq T.realization s)
+
+-- Change of clock that imposes the two-tick equation on the free tick.
+impose : Circle.S¹ → C.Bℤ₂
+impose Circle.base = C.base
+impose (Circle.loop i) = C.loop i
+
+module NewEquation {ℓ} (P : C.Bℤ₂ → Type ℓ) (groupoids : ∀ z → isGroupoid (P z)) where
+  module S = Sections P groupoids
+  Free = (z : Circle.S¹) → P (impose z)
+  Archive = λ (u : P C.base) → fiber (λ (f : Free) → f Circle.base) u
+
+  restrict : ∀ {u} → S.Pinned u → Archive u
+  restrict (s , e) = (λ z → s (impose z)) , e
+
+  record-tick : ∀ {u} → S.Step u → Archive u
+  record-tick {u} p = Circle.elim (λ z → P (impose z)) u p , refl
+
+  private
+    cells : Free → Σ (P C.base) S.Step
+    cells s = s Circle.base , λ i → s (Circle.loop i)
+
+    free : Free ≃ Σ (P C.base) S.Step
+    free = isoToEquiv (iso cells (λ { (u , p) → fst (record-tick p) }) (λ _ → refl)
+      (λ s → funExt (Circle.elim _ refl (λ i j → s (Circle.loop i)))))
+
+  generator : (u : P C.base) → Archive u ≃ S.Step u
+  generator u = Σ-cong-equiv-fst {B = λ c → fst c ≡ u} free
+    ∙ₑ invEquiv (fiberProjEquiv (P C.base) S.Step u)
+
+  private
+    natural : ∀ {u} (s : S.Pinned u) →
+      fst (generator u) (restrict s) ≡ fst (fst (S.classify u) s)
+    natural (s , e) = J (λ u e → fst (generator u) (restrict (s , e)) ≡ fst (fst (S.classify u) (s , e)))
+      (substRefl {B = S.Step} (λ i → s (C.loop i)) ∙ sym (cong fst (S.at-refl s))) e
+
+  -- Fix the whole old continuation, including its receipt at the saved cut.
+  -- Its extension space is exactly the relation over its transported tick.
+  residual : ∀ {u} (old : Archive u) → fiber (restrict {u}) old ≃ S.Relation (fst (generator u) old)
+  residual {u} old = Σ-cong-equiv-snd (λ s → congEquiv (generator u) ∙ₑ compPathlEquiv (sym (natural s)))
+    ∙ₑ Σ-cong-equiv-fst {B = λ d → fst d ≡ fst (generator u) old} (S.classify u)
+    ∙ₑ invEquiv (fiberProjEquiv (S.Step u) S.Relation (fst (generator u) old))
+
+  residual-for-tick : ∀ {u} (p : S.Step u) → fiber restrict (record-tick p) ≃ S.Relation p
+  residual-for-tick p = residual (record-tick p) ∙ₑ pathToEquiv (cong S.Relation (substRefl {B = S.Step} p))
+
+  -- At groupoid-valued replies the remaining equation is a proposition.
+  -- When it is inhabited the extension, including its restriction receipt,
+  -- is unique up to a contractible space of choices.
+  unique-extension : ∀ {u} (old : Archive u) → isProp (fiber (restrict {u}) old)
+  unique-extension old = isOfHLevelRespectEquiv 1 (invEquiv (residual old))
+    (isOfHLevelPathP' 1 (isOfHLevelPathP' 2 (groupoids _) _ _) _ _)
