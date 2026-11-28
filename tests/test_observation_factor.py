@@ -6,7 +6,6 @@ from cake.replay import native_worker
 from examples.scoped_family import policy, source
 from runtime import scoped_observation, scoped_store
 from runtime.language import NativeKernel
-from runtime.observation_factor import compare
 from runtime.resident import Store
 from runtime.vat import Refused
 
@@ -45,8 +44,8 @@ class ObservationFactor(unittest.TestCase):
                                 "live_policy": policy(*facts), "replay_policy": policy()})["ticket"]
 
     def compare(self, owner, first, second):
-        return compare(self.store, owner={"branch": 1, "ticket": owner, "roots": ROOTS},
-                       first=first, second=second, origin=0)
+        return self.store.turn({"op": "factor-scoped-observations", "first": first, "second": second,
+                                "owner": {"branch": 1, "ticket": owner, "roots": ROOTS}, "origin": 0})
 
     def test_parked_payment_does_not_become_a_standing_gate(self):
         family = ["Family", "Nat", 0, [[41, True, *SECOND_EDGE]]]
