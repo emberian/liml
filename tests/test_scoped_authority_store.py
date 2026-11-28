@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from cake.replay import native_worker
+from examples import scoped_family as survey
 from examples.scoped_handoff import OPEN, source
 from runtime import scoped_checkpoint
 from runtime.language import NativeKernel
@@ -144,6 +145,33 @@ class ScopedAuthorityStore(GrantReceiptTestCase):
         self.assertNotIn("local_grant_receipt", forked)
         self.assertEqual(self.invoke(29, 3, "inspect")["live_policy"]["state"], 93)
         self.assertEqual(self.invoke(29, 2, "inspect")["live_policy"]["state"], 40)
+
+    def test_changing_a_parked_family_pays_for_both_bindings_once(self):
+        parked = survey.survey_return(self.mesh, 17, 1, 0, OPEN)
+        self.assertEqual(parked["event"]["missing"], [survey.WEST_FACT])
+        replay = survey.policy(survey.WEST_FACT, survey.EXTRA_FACT)
+        live = dict(counter(100), grounds=[survey.WEST_FACT])
+        ready = survey.set_cut(self.mesh, 17, 1, parked, replay, live)
+
+        grown = survey.step(self.mesh, 17, 1, ready, edition=survey.GROWN)
+        self.assertEqual(grown["status"], "family-wait")
+        self.assertEqual(grown["event"]["missing"], [survey.EXTRA_FACT])
+        self.assertEqual(grown["event"]["row"], parked["event"]["row"])
+        self.assert_spent(grown, list(range(len(grown["grants"]) + 1)))
+        grant = next(row for row in grown["grants"] if row[0] == "strengthen")
+        old_binding = next(row[4] for row in parked["grants"] if row[0] == "return")
+        self.assertNotEqual(grant[4], old_binding)
+        for binding in [old_binding, grant[4]]:
+            self.assertEqual([g[0] for g in grown["grants"] if g[4] == binding and g[0] in ("call", "return")],
+                             ["call", "return"])
+
+        cached = survey.step(self.mesh, 17, 1, ready, edition=survey.GROWN)
+        self.assertEqual(cached, dict(grown, duplicate=True))
+        another = [*survey.GROWN[:2], 2, survey.GROWN[3]]
+        with self.assertRaisesRegex(ValueError, "different command"):
+            survey.step(self.mesh, 17, 1, ready, edition=another)
+        self.assertEqual(self.invoke(17, 1, "reopen-scoped"), grown)
+        self.assertEqual(self.invoke(17, 1, "inspect")["live_policy"]["state"], len(grown["grants"]))
 
 
 class ScopedBudgetRace(GrantReceiptTestCase):
