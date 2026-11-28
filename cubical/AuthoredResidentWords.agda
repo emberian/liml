@@ -213,3 +213,59 @@ module Expr (n : ℕ) = Complete (exprCodec n)
 module Wire (n : ℕ) = Complete (wireCodec n)
 module Method (n : ℕ) = Complete (methodCodec n)
 module Producer (n : ℕ) = Complete (producerCodec n)
+
+-- These packets are SAME_SCALAR and OPEN_PROGRAM in
+-- tests/test_authored_resident.py, where both execute on the native VM.
+module NativePackets where
+  open import Cubical.Data.List.Base using (_++_)
+  private
+    newest : ∀ {n} → S.Expr (suc n)
+    newest = S.ref S.here
+
+    previous : ∀ {n} → S.Expr (two n)
+    previous = S.ref (S.there S.here)
+
+  same-scalar : S.Producer 0
+  same-scalar = S.offer S.scalar (S.lit true) (S.lit false)
+    (S.deliver (S.lit true) (S.lit true) newest)
+
+  scalar-words : Words
+  scalar-words = 0 ∷ 0 ∷ 0 ∷ 1 ∷ 0 ∷ 0 ∷ 2 ∷ 0 ∷ 1 ∷ 0 ∷ 1 ∷ 1 ∷ 0 ∷ []
+
+  scalar-encode : Producer.encode 0 same-scalar ≡ scalar-words
+  scalar-encode = refl
+
+  scalar-decode : Producer.decode 0 scalar-words ≡ just same-scalar
+  scalar-decode = Producer.round 0 same-scalar
+
+  private
+    driver : S.Method 5
+    driver = S.askM (S.wire previous newest (S.lit true))
+      (S.ifM newest
+        (S.deliver previous (S.mux newest previous (S.lit false)) newest)
+        (S.deliver (S.lit false) previous newest))
+
+    driver-words : Words
+    driver-words =
+      0 ∷ 1 ∷ 1 ∷ 1 ∷ 0 ∷ 0 ∷ 1 ∷
+      1 ∷ 1 ∷ 0 ∷
+      2 ∷ 1 ∷ 1 ∷ 2 ∷ 1 ∷ 0 ∷ 1 ∷ 1 ∷ 0 ∷ 0 ∷ 1 ∷ 0 ∷
+      2 ∷ 0 ∷ 0 ∷ 1 ∷ 1 ∷ 1 ∷ 0 ∷ []
+
+  open-program : S.Producer 1
+  open-program = S.askP (S.wire newest (S.lit false) newest) (S.ifP newest
+    (S.offer S.packet (S.lit false) (S.lit true) driver)
+    (S.offer S.scalar (S.lit true) (S.lit false) driver))
+
+  open-words : Words
+  open-words = 1 ∷ 1 ∷ 0 ∷ 0 ∷ 0 ∷ 1 ∷ 0 ∷ 2 ∷ 1 ∷ 0 ∷
+    0 ∷ 1 ∷ 0 ∷ 0 ∷ 0 ∷ 1 ∷ (driver-words ++ (0 ∷ 0 ∷ 0 ∷ 1 ∷ 0 ∷ 0 ∷ driver-words))
+
+  open-encode : Producer.encode 1 open-program ≡ open-words
+  open-encode = refl
+
+  open-decode : Producer.decode 1 open-words ≡ just open-program
+  open-decode = Producer.round 1 open-program
+
+  missing-capture : Producer.decode 0 open-words ≡ nothing
+  missing-capture = refl
