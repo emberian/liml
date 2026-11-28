@@ -75,6 +75,11 @@ class _WitnessRef:
     index: int
 
 
+def resolve_witnesses(tape, witnesses):
+    """Fill lexical witness literals without introducing statement rows."""
+    return [witnesses[word.index] if isinstance(word, _WitnessRef) else word for word in tape]
+
+
 @dataclass
 class _Operand:
     source: object
@@ -83,8 +88,7 @@ class _Operand:
     reads: set[int]
 
     def resolve(self, witnesses):
-        return [witnesses[word.index] if isinstance(word, _WitnessRef) else word
-                for word in self.tape]
+        return resolve_witnesses(self.tape, witnesses)
 
 
 def _operand(source, scope, witness_scope, bindings, *, event_scope=False, case_scope=False):
