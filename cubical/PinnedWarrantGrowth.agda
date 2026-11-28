@@ -2,7 +2,7 @@
 module PinnedWarrantGrowth where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEq; secEq; equivFun; fiber)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; invEq; retEq; equivFun; fiber)
 open import Cubical.Foundations.Equiv.Properties using (congEquiv)
 open import Cubical.Foundations.Path using (compPathlEquiv)
 open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-fst; Σ-cong-equiv-snd)
@@ -34,26 +34,34 @@ module Model {ℓ} (K T : Type ℓ) where
       Recorded = Then.resume (trace p) n ≡ Then.resume (trace q) n
       Fix = Now.fixes-at p q (Now.O.emit n)
 
-      current = Now.archive-exact p q n
-      historical-result = Then.archive-exact (trace p) (trace q) n
+      current = Now.Compare.assemble p q (Now.O.emit n)
+      historical-result = Then.Compare.assemble (trace p) (trace q) (Then.O.emit n)
       module R = Recovery.Along report Fix (λ h → Fix (report h)) (λ _ z → z)
 
-      -- Read precisely the old worlds out of a proof comparing the two
-      -- complete saved packages. Both ends retain the chosen clock tracks.
+      -- The implementation literally projects the saved warrant in each
+      -- recorded world; the normal code is shared. Taking its action on
+      -- paths replays a whole comparison between two archived programs.
+      project : Now.B.Normal → Then.B.Normal
+      project (code , evidence) = code , λ h → evidence (report h)
+
       replay : Current → Recorded
-      replay e = invEq historical-result (R.restrict (equivFun current e))
+      replay = cong project
+
+      pointwise : (z : Now.fixes p q (Now.O.emit n)) →
+        replay (equivFun current z) ≡ equivFun historical-result (R.restrict z)
+      pointwise z = refl
 
       exact : (old : Recorded) → fiber replay old ≃
-        ((w : I.World Ω) → R.Payment (equivFun historical-result old) w)
-      exact old = Σ-cong-equiv-fst
-          {B = λ z → invEq historical-result (R.restrict z) ≡ old} current
-        ∙ₑ Σ-cong-equiv-snd (λ z → congEquiv historical-result
-          ∙ₑ compPathlEquiv (sym (secEq historical-result (R.restrict z))))
-        ∙ₑ R.exact (equivFun historical-result old)
+        ((w : I.World Ω) → R.Payment (invEq historical-result old) w)
+      exact old = invEquiv (Σ-cong-equiv-fst {B = λ e → replay e ≡ old} current)
+        ∙ₑ Σ-cong-equiv-snd (λ z → compPathlEquiv (sym (pointwise z))
+          ∙ₑ congEquiv (invEquiv historical-result)
+          ∙ₑ compPathlEquiv (sym (retEq historical-result (R.restrict z))))
+        ∙ₑ R.exact (invEq historical-result old)
 
       -- With an empty historical fiber the whole fixed-point path is due.
       -- At a merge the same fixed-point path must reproduce every old
       -- comparison after transport along that recording's actual origin path.
       fresh : (old : Recorded) (w : I.World Ω) → (fiber report w → ⊥) →
-        R.Payment (equivFun historical-result old) w ≃ Fix w
-      fresh old = R.fresh (equivFun historical-result old)
+        R.Payment (invEq historical-result old) w ≃ Fix w
+      fresh old = R.fresh (invEq historical-result old)

@@ -4,11 +4,14 @@ module PinnedWarrantMonodromy where
 open import Cubical.Foundations.Prelude hiding (Sub)
 open import Cubical.Foundations.Equiv using (_≃_; invEquiv; _∙ₑ_; equivΠCod)
 open import Cubical.Foundations.Equiv.Properties using (congEquiv)
-open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
+open import Cubical.Foundations.Isomorphism using (invIso; isoToEquiv)
+open import Cubical.Functions.FunExtEquiv using (funExtEquiv)
+open import Cubical.Data.Sigma.Properties using (Σ-contractFstIso)
 open import Cubical.Foundations.Path using (compPathlEquiv; compPathrEquiv)
 open import Cubical.Foundations.Transport using (substComposite; substSubst⁻)
 open import Cubical.Foundations.Univalence using (pathToEquiv)
-import PureLambdaSyntax as L
+import PureLambdaNormal as L
+import PureLambdaCompare as C
 import ExternalCutRealization
 
 module Model {ℓ} (Key Ticket : Type ℓ) where
@@ -50,23 +53,40 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
     fixes : (p q : Track) → O.Raw → Type ℓ
     fixes p q x = (ω : I.World Ω) → fixes-at p q x ω
 
-    raw-exact : (p q : Track) (x : O.Raw) →
-      (B.normalize (read p x) ≡ B.normalize (read q x)) ≃ fixes p q x
-    raw-exact p q x@(t , h) = invEquiv (B.same-source-path (L.substT σ t) (snd (read p x)) (snd (read q x)))
-      ∙ₑ isoToEquiv (iso (λ e ω i → e i ω) (λ e i ω → e ω i) (λ _ → refl) (λ _ → refl))
-      ∙ₑ equivΠCod compare
-      where
-      compare : (ω : I.World Ω) →
-        (snd (read p x) ω ≡ snd (read q x) ω) ≃
-        (subst (A (m ω)) (sym (value-line p t ω) ∙ value-line q t ω) (h (m ω)) ≡ h (m ω))
-      compare ω = congEquiv (pathToEquiv (cong F lq))
-        ∙ₑ compPathrEquiv (substSubst⁻ F lq w)
-        ∙ₑ compPathlEquiv (substComposite F (sym lp) lq w)
+    module Compare (p q : Track) (x : O.Raw) where
+      t = fst x
+      out = L.substT σ t
+      left = B.normalize (read p x)
+      right = B.normalize (read q x)
+
+      -- At a single world, move the old proof of agreement to the raw
+      -- comparison, then along the actual normalization route.
+      local : (ω : I.World Ω) → fixes-at p q x ω ≃ (snd left ω ≡ snd right ω)
+      local ω = invEquiv to-fixed
+        ∙ₑ congEquiv (pathToEquiv (cong F (D.normalization out (I.env Ω ω))))
         where
         F = A (m ω)
-        w = h (m ω)
+        w = snd x (m ω)
         lp = value-line p t ω
         lq = value-line q t ω
+        to-fixed : (snd (read p x) ω ≡ snd (read q x) ω) ≃ fixes-at p q x ω
+        to-fixed = congEquiv (pathToEquiv (cong F lq))
+          ∙ₑ compPathrEquiv (substSubst⁻ F lq w)
+          ∙ₑ compPathlEquiv (substComposite F (sym lp) lq w)
+
+      -- This direction computes pointwise under restriction to any
+      -- historical cut. Its path of normal code is definitionally constant.
+      assemble : fixes p q x ≃ (left ≡ right)
+      assemble = equivΠCod local ∙ₑ funExtEquiv
+        ∙ₑ isoToEquiv (invIso (Σ-contractFstIso {B = line} (refl , C.nfSet _ _ refl)))
+        ∙ₑ B.normal-path left right
+        where
+        line : fst left ≡ fst left → Type ℓ
+        line l = PathP (λ i → B.Proof (L.embed (l i))) (snd left) (snd right)
+
+    raw-exact : (p q : Track) (x : O.Raw) →
+      (B.normalize (read p x) ≡ B.normalize (read q x)) ≃ fixes p q x
+    raw-exact p q x = invEquiv (Compare.assemble p q x)
 
     exact : (p q : Track) (x : O.Raw) → (saved p x ≡ saved q x) ≃ fixes p q x
     exact p q x = compPathlEquiv (sym (Run.substitute-square p x))
