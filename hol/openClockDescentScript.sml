@@ -224,3 +224,82 @@ Theorem ocd_greedy_relay:
 Proof
   EVAL_TAC
 QED
+
+Theorem ocd_view_compose:
+  ocd_view n1 d1 (ocd_view n2 d2 db) =
+    ocd_view (λq. n2 (n1 q)) (λq b. OPTION_BIND (d2 (n1 q) b) (d1 q)) db
+Proof
+  rw[FUN_EQ_THM,ocd_view_def] >> Cases_on `db (n2 (n1 x))` >> simp[] >>
+  BasicProvers.every_case_tac >> simp[]
+QED
+
+Triviality ocd_row_member:
+  !ks rows. ocd_rows pick ks = INR rows ==>
+    !k a. MEM (k,a) rows ==> pick k = SOME a
+Proof
+  Induct >> simp[ocd_rows_def] >> gen_tac >> Cases_on `pick h` >>
+  simp[ocd_rows_def] >> Cases_on `ocd_rows pick ks` >> simp[] >>
+  rw[] >> gvs[] >> metis_tac[]
+QED
+
+Triviality ocd_archive_on:
+  af_valid (ocd_view name read db) tape ==>
+  ?rows. MAP FST rows = ocd_keys name tape /\
+         af_valid (ocd_view name read (ALOOKUP rows)) tape /\ af_valid db rows
+Proof
+  strip_tac >>
+  `!k. MEM k (ocd_keys name tape) ==> ?v. db k = SOME v`
+    by metis_tac[ocd_valid_classes] >>
+  `?rows. ocd_rows db (ocd_keys name tape) = INR rows` by metis_tac[ocd_rows_has] >>
+  qexists_tac `rows` >>
+  imp_res_tac ocd_rows_lookup >> imp_res_tac ocd_row_domain >>
+  gvs[af_valid_mem,ocd_read_at] >>
+  metis_tac[ocd_row_member,ocd_key_at]
+QED
+
+Triviality ocd_archive_back:
+  af_valid (ocd_view name read (ALOOKUP rows)) tape /\ af_valid db rows ==>
+  af_valid (ocd_view name read db) tape
+Proof
+  simp[af_valid_mem,ocd_read_at] >> metis_tac[ALOOKUP_MEM]
+QED
+
+Triviality ocd_key_domain:
+  MEM k (ocd_keys name tape) <=>
+  ?q. MEM q (MAP FST tape) /\ name q = k
+Proof
+  simp[ocd_key_at,MEM_MAP,EXISTS_PROD] >> metis_tac[]
+QED
+
+Triviality ocd_relay_domain:
+  MAP FST mid = ocd_keys n1 tape ==>
+  (MEM k (ocd_keys n2 mid) <=> MEM k (ocd_keys (λq. n2 (n1 q)) tape))
+Proof
+  strip_tac >> simp[ocd_key_domain] >> metis_tac[]
+QED
+
+(* An intermediate clock may have several equally good preimages for an
+   old answer. The relay must leave their choice open until the outer cut
+   is known. All intervening facts named here belong to the reached scope. *)
+Theorem ocd_relay_exact:
+  (?rows. ocd_solve (λq. n2 (n1 q))
+          (λq b. OPTION_BIND (d2 (n1 q) b) (d1 q)) offered tape = INR rows) <=>
+  ?mid raw. MAP FST mid = ocd_keys n1 tape /\
+            af_valid (ocd_view n1 d1 (ALOOKUP mid)) tape /\
+            ocd_solve n2 d2 offered mid = INR raw
+Proof
+  eq_tac >> strip_tac
+  >- (imp_res_tac ocd_solve_sound >>
+      `af_valid (ocd_view n1 d1 (ocd_view n2 d2 (ALOOKUP rows))) tape`
+        by metis_tac[ocd_view_compose] >>
+      drule ocd_archive_on >> disch_then (qx_choose_then `mid` strip_assume_tac) >>
+      `ocd_allowed n2 offered mid (ALOOKUP rows)`
+        by (fs[ocd_allowed_def] >> metis_tac[ocd_relay_domain]) >>
+      metis_tac[ocd_solve_complete]) >>
+  imp_res_tac ocd_solve_sound >>
+  `af_valid (ocd_view n1 d1 (ocd_view n2 d2 (ALOOKUP raw))) tape` by
+    metis_tac[ocd_archive_back] >>
+  `ocd_allowed (λq. n2 (n1 q)) offered tape (ALOOKUP raw)`
+    by (fs[ocd_allowed_def] >> metis_tac[ocd_relay_domain]) >>
+  metis_tac[ocd_view_compose,ocd_solve_complete]
+QED
