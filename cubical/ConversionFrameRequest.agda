@@ -3,7 +3,7 @@ module ConversionFrameRequest where
 
 open import Cubical.Foundations.Prelude hiding (Sub; empty; Lift)
 open import Cubical.Foundations.Equiv using (_≃_)
-open import Cubical.Foundations.Transport using (substComposite)
+open import Cubical.Foundations.Transport using (substComposite; transport⁻-fillerExt)
 open import Cubical.Foundations.GroupoidLaws using (symDistr)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Univalence using (pathToEquiv)
@@ -61,6 +61,27 @@ module Requests {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) (gate : X → 
     request-clock : {a b : Point} (t : Trip a b) →
                     cong (R.request-key x) (resumed t) ≡ fst t
     request-clock t = refl
+
+    -- A reopened frame already contains an executable packet. Retarget that
+    -- packet using the supplied clock. An independently received answer
+    -- travels back to the lexical environment of the suspended callback.
+    module Retarget (a : Point) {z : X} (p : here a ≡ z) where
+      replies-back : PathP (λ i → F (p i) → reply a) (λ v → v) (subst F (sym p))
+      replies-back = transport⁻-fillerExt (cong F p)
+
+      moved-packet : R.Payload x A z
+      moved-packet = subst (λ q → F (gate x q)) p (warrant a) ,
+        (λ v → destination a (subst F (sym p) v)) , (λ v → callback a (subst F (sym p) v))
+
+      packet-line : PathP (λ i → R.Payload x A (p i)) (packet a) moved-packet
+      packet-line i = subst-filler (λ q → F (gate x q)) p (warrant a) i ,
+        (λ v → destination a (replies-back i v)) , (λ v → callback a (replies-back i v))
+
+      arrived : Point
+      arrived = z , moved-packet , transport (λ i → Audit (p i) (packet-line i)) (stamp a)
+
+      trip : Trip a arrived
+      trip = p , (λ i → packet-line i , transport-filler (λ j → Audit (p j) (packet-line j)) (stamp a) i)
 
     -- An actual reply arrives at the *far* end. The waiting callback is
     -- recovered by following the very same line backwards. Its receipt
