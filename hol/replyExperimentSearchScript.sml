@@ -32,12 +32,12 @@ Definition res_search_def:
                     addr need fs gs) alphabet
 End
 
-Triviality res_probe_none:
+Theorem res_probe_none:
   res_probe d xs fs e ys gs = NONE <=> rex_res d xs fs = rex_res e ys gs
 Proof simp[res_probe_def] >> rw[]
 QED
 
-Triviality res_branch_none:
+Theorem res_branch_none:
   res_branch search addr need fs gs x = NONE <=>
     (rpa_admits (need ++ fs) addr x <=> rpa_admits (need ++ gs) addr x) /\
     let gift = rex_fund addr x need fs gs in search x (gift ++ fs) (gift ++ gs) = NONE
@@ -73,7 +73,7 @@ Definition res_witness_def:
     rpa_trace (rex_view d) (xs,fs) ms <> rpa_trace (rex_view e) (ys,gs) ms
 End
 
-Triviality res_head_witness:
+Theorem res_head_witness:
   res_probe d xs fs e ys gs = SOME ms ==> res_witness alphabet n d xs fs e ys gs ms
 Proof
   rw[res_probe_def] >> gvs[res_witness_def,rpa_trace_def,rpa_next_def] >>
@@ -88,7 +88,7 @@ Triviality res_open_pair:
 Proof simp[rex_exposes,rex_open_res] >> metis_tac[]
 QED
 
-Triviality res_child_witness:
+Theorem res_child_witness:
   (!x ls rs t. search x ls rs = SOME t ==>
     res_witness alphabet n d (xs ++ [x]) ls e (ys ++ [x]) rs t) /\
   MEM x alphabet /\ rex_res d xs fs = rex_res e ys gs /\ rex_open d xs fs = SOME(addr,need) /\
@@ -116,7 +116,7 @@ QED
 
 Theorem res_search_sound = REWRITE_RULE [res_witness_def] res_search_witness
 
-Triviality res_agree_test:
+Theorem res_agree_test:
   res_agree alphabet (SUC n) (rex_view d) (xs,fs) (rex_view e) (ys,gs) <=>
     rex_res d xs fs = rex_res e ys gs /\
     !addr need x. rex_open d xs fs = SOME (addr,need) /\ MEM x alphabet ==>
