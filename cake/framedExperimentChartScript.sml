@@ -89,3 +89,13 @@ Theorem fec_discarded_coordinate:
   fec_evaluate [] 1 [u] fec_discarding = NONE
 Proof EVAL_TAC
 QED
+(* The order of the reply is observable. As in df_missing, repeated
+   obligations retain their last source occurrence across chart components. *)
+Theorem fec_repair_order:
+  let a = RKnown 2 7 3; b = RKnown 2 7 4;
+      cs = [(1n,[RLet a (RLit 0); RLet b (RLet a (RLit 0))])] in
+    rch_formed 1 cs /\
+    df_missing [] (rch_debts cs) = [(2,7,4);(2,7,3)] /\
+    df_missing [(2,7,3)] (rch_debts cs) = [(2,7,4)]
+Proof EVAL_TAC
+QED
