@@ -4,14 +4,33 @@ import sys
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from examples.query_candle_leaf import source
+from examples.query_candle_leaf import source as citation_client
+from examples.scoped_operation import call, var
 from runtime import json_words
 from runtime.mesh import Mesh, local_member
+from runtime.operation_program import OperationProgram
+
+
+def source():
+    code = citation_client()
+    nn, nb = ["Nat", "Nat"], ["Nat", "Bool"]
+    code["leaves"].update({"at-gate": nb, "next-gate": nn})
+    code["programs"][0][1]["cite"] = "walk"
+    code["programs"][1][1]["cite"] = "walk"
+    descend = call("next-gate", var("desk"), "next",
+                   call("walk", var("next"), "value", {"return": var("value")}))
+    stop = call("clearance", var("desk"), "witness", {"return": var("witness")})
+    walk = OperationProgram.compile({"desk": "Nat"}, {"next-gate": nn, "at-gate": nb, "walk": nn,
+                                     "clearance": nn}, "Nat",
+                                    call("at-gate", var("desk"), "here", {"if": [var("here"), stop, descend]}))
+    code["programs"].append(["walk", walk.source()])
+    return code
 
 
 def run(directory):
     owner, donor, branch = 29, 17, 1
     members = {w: local_member(w, directory / f"{w}.sqlite") for w in (owner, donor)}
+    routing = [["at-gate", 7, 21, 0], ["next-gate", 7, 22, 0], ["at-gate", 1, 23, 0]]
     case_a, case_b = [41, [7, 8]], [53, [9, 7]]
     previous = {"scope": [owner, 1], "cases": [case_a]}
     grown = {"scope": [owner, 2], "cases": [case_a, case_b]}
@@ -21,7 +40,7 @@ def run(directory):
                "ask": {"world": donor, "root": 1}}
         if carry is not None:
             row["carry"] = carry
-        return [row]
+        return [*routing, row]
 
     def renew(mesh, head, cut):
         return mesh.invoke(owner, {"op": "renew-environment-query", "branch": branch,
@@ -32,9 +51,16 @@ def run(directory):
 
     with Mesh(members) as mesh:
         mesh.invoke(donor, {"op": "publish-witnesses", "root": 1, "candidates": [9, 7]})
-        pending = mesh.invoke(owner, {"op": "start-environment-query", "source": source(), "branch": branch,
-                                     "query": "review", "argument": 1, "cut": route(previous, 10)})
+        for (_, arg, root, method), value in zip(routing, [0, 1, 1]):
+            mesh.invoke(owner, {"op": "publish", "root": root, "entries": [[method, arg, value]]})
+        first_cut = route(previous, 10)
+        folded = mesh.invoke(owner, {"op": "start-environment-query", "source": source(), "branch": branch,
+                                    "query": "review", "argument": 7, "stage": 3, "cut": first_cut})
+        assert folded["frontier"] == "unfold" and folded["pending"][-1] == ["walk", 1]
+        pending = mesh.invoke(owner, {"op": "renew-environment-query", "branch": branch,
+                                     "ticket": folded["ticket"], "stage": 4, "cut": first_cut})
         assert pending["pending"][-1] == ["clearance", 1]
+        assert [2, "walk", 7, 2] in pending["reused"]
         issued = mesh.send_environment_witness(owner, branch, pending["ticket"])
 
     with Mesh(members) as mesh:
