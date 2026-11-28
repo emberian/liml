@@ -5,7 +5,7 @@ that report and the original callback's evidence are currently admissible.
 """
 from calculus.check import check
 from calculus.notation import fields, nat, sequence
-from . import growing_requests as growth, json_words
+from . import growing_requests as growth, json_words, observed_run
 from .capsule_store import digest, packed
 from .conversion_store import previous
 from .language import decimal_integer, decimal_text
@@ -115,7 +115,7 @@ def run(store, branch, state, *, schedule):
 
 
 def deliver(store, branch, state, reply):
-    fields(reply, ["question", "value"])
+    fields(reply, ["question", "value"], ["run"])
     q, value = reply["question"], nat(reply["value"])
     fields(q, ["caller", "branch", "slot", "channel", "world", "root", "frame"])
     slot = decimal_text(nat(q["slot"]))
@@ -129,7 +129,14 @@ def deliver(store, branch, state, reply):
         return dict(json_words.loads(accepted[1]), duplicate=True)
     if state["completed"] is not None or packed(q) != packed(state["pending"]):
         raise ValueError("measurement does not answer the outstanding instrument question")
-    state["reports"].append({k: q[k] for k in ("slot", "world", "root", "channel")} | {"value": value})
+    report = {k: q[k] for k in ("slot", "world", "root", "channel")} | {"value": value}
+    if "run" in reply:
+        producing_run = reply["run"]
+        receipt = observed_run.verify(store, producing_run)
+        if producing_run["world"] != q["world"] or receipt["value"] != value:
+            raise ValueError("measurement does not reproduce the named instrument's terminal value")
+        report["run"] = producing_run
+    state["reports"].append(report)
     state["pending"] = None
     store.save(branch, state)
     store.event(branch, op="measurement-recorded", slot=q["slot"], channel=q["channel"],
