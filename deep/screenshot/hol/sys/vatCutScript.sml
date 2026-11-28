@@ -171,6 +171,7 @@ Theorem peel_inj:
   local roots J G ∧ consistent J G ⇒
   ∃G'. sub J G' s ∧ local roots J G' ∧ consistent J G' ∧
        J usr = s.hist usr ∧ G' usr = s.out usr ∧
+       (∀w. w ≠ usr ⇒ G' w = G w) ∧
        ∀r'. is_restore roots J G' r' ⇒
             ∃r. mstep (Inj m) r' r ∧ is_restore roots J G r
 Proof
@@ -191,6 +192,7 @@ Proof
   >- (rw[consistent_def, upd] >> metis_tac[consistent_def])
   >- gvs[local_def, minv_def]
   >- simp[upd]
+  >- simp[upd]
   >- (rw[is_restore_def] >> simp[mstep_cases, is_restore_def, upd] >>
       rw[] >> first_x_assum drule >> simp[upd])
 QED
@@ -200,6 +202,7 @@ Theorem peel_emt:
   local roots J G ∧ consistent J G ⇒
   ∃G'. sub J G' s ∧ local roots J G' ∧ consistent J G' ∧
        J v = s.hist v ∧ G' v = s.out v ∧
+       (∀w. w ≠ v ⇒ G' w = G w) ∧
        ∀r'. is_restore roots J G' r' ⇒
             ∃r. mstep (Emt v) r' r ∧ is_restore roots J G r
 Proof
@@ -241,6 +244,7 @@ Proof
   >- (rw[consistent_def, upd] >> metis_tac[consistent_def])
   >- simp[]
   >- simp[upd]
+  >- simp[upd]
   >- (
     rw[is_restore_def] >> gvs[upd] >>
     `r'.pos v = s.pos v` by metis_tac[mrun_det] >>
@@ -255,6 +259,7 @@ Theorem peel_dlv:
   local roots J G ∧ consistent J G ⇒
   ∃J'. sub J' G s ∧ local roots J' G ∧ consistent J' G ∧
        J' v = s.hist v ∧ G v = s.out v ∧
+       (∀w. w ≠ v ⇒ J' w = J w) ∧
        ∀r'. is_restore roots J' G r' ⇒
             ∃r. mstep (Dlv v u i) r' r ∧ is_restore roots J G r
 Proof
@@ -290,6 +295,7 @@ Proof
   >- (rw[consistent_def] >> metis_tac[consistent_def])
   >- simp[upd]
   >- simp[]
+  >- simp[upd]
   >- (
     rpt strip_tac >>
     `v ≠ usr` by metis_tac[] >>
@@ -319,36 +325,41 @@ QED
 
 Theorem cut_reachable_gen[local]:
   ∀a s. (λa (b:'r sys). ∃l. mstep l a b)꙳ a s ⇒
-    a = minit roots ⇒
-    minv roots s ∧
+    minv roots a ⇒
+    minv roots s ∧ (∀v. a.hist v ≼ s.hist v ∧ a.out v ≼ s.out v) ∧
     ∀J G r.
+      (∀v. a.hist v ≼ J v ∧ a.out v ≼ G v) ∧
       sub J G s ∧ local roots J G ∧ consistent J G ∧ is_restore roots J G r ⇒
-      (λa b. ∃l. mstep l a b)꙳ (minit roots) r ∧
+      (λa b. ∃l. mstep l a b)꙳ a r ∧
       (λa b. ∃l. mstep l a b)꙳ r s
 Proof
   ho_match_mp_tac RTC_INDUCT_RIGHT1 >> conj_tac
   >- (
-    rpt gen_tac >> strip_tac >> simp[minv_init] >> rpt gen_tac >> strip_tac >>
-    gvs[] >>
-    `J = (minit roots).hist ∧ G = (minit roots).out` by
-      gvs[sub_def, minit_def, FUN_EQ_THM] >>
-    `is_restore roots J G (minit roots)` by
-      (gvs[] >> irule capture_restore >> simp[minv_init]) >>
-    `r = minit roots` by metis_tac[is_restore_unique] >> simp[]) >>
+    rpt gen_tac >> strip_tac >> simp[] >> rpt gen_tac >> strip_tac >>
+    `J = a.hist ∧ G = a.out` by
+      (simp[FUN_EQ_THM] >> metis_tac[sub_def, IS_PREFIX_ANTISYM]) >>
+    `is_restore roots J G a` by (gvs[] >> irule capture_restore >> simp[]) >>
+    `r = a` by metis_tac[is_restore_unique] >> simp[]) >>
   rpt gen_tac >> strip_tac >> strip_tac >> gvs[] >>
+  rename1 `mstep l s1 s2` >>
   conj_asm1_tac >- metis_tac[minv_step] >>
+  conj_asm1_tac >- metis_tac[mstep_mono, IS_PREFIX_TRANS] >>
   rpt gen_tac >> strip_tac >>
-  Cases_on `sub J G a'`
+  Cases_on `sub J G s1`
   >- (first_x_assum drule_all >> strip_tac >> simp[] >>
       irule (CONJUNCT2 (SPEC_ALL RTC_RULES_RIGHT1)) >> metis_tac[]) >>
-  `∃J' G'. sub J' G' a' ∧ local roots J' G' ∧ consistent J' G' ∧
-           J' (vat_of l) = a'.hist (vat_of l) ∧ G' (vat_of l) = a'.out (vat_of l) ∧
+  `∃J' G'. sub J' G' s1 ∧ local roots J' G' ∧ consistent J' G' ∧
+           J' (vat_of l) = s1.hist (vat_of l) ∧ G' (vat_of l) = s1.out (vat_of l) ∧
+           (∀w. a.hist w ≼ J' w ∧ a.out w ≼ G' w) ∧
            ∀r'. is_restore roots J' G' r' ⇒
                 ∃r. mstep l r' r ∧ is_restore roots J G r` by
     (Cases_on `l` >> simp[vat_of_def]
-     >- (drule_all peel_inj >> strip_tac >> qexistsl_tac [`J`,`G'`] >> simp[])
-     >- (drule_all peel_emt >> strip_tac >> qexistsl_tac [`J`,`G'`] >> simp[])
-     >- (drule_all peel_dlv >> strip_tac >> qexistsl_tac [`J'`,`G`] >> simp[])) >>
+     >- (drule_all peel_inj >> strip_tac >> qexistsl_tac [`J`,`G'`] >> simp[] >>
+         metis_tac[])
+     >- (drule_all peel_emt >> strip_tac >> qexistsl_tac [`J`,`G'`] >> simp[] >>
+         metis_tac[])
+     >- (drule_all peel_dlv >> strip_tac >> qexistsl_tac [`J'`,`G`] >> simp[] >>
+         metis_tac[])) >>
   `∃r1. is_restore roots J' G' r1` by metis_tac[is_restore_exists] >>
   `∃r0. mstep l r1 r0 ∧ is_restore roots J G r0` by metis_tac[] >>
   `r0 = r` by metis_tac[is_restore_unique] >> gvs[] >>
@@ -356,7 +367,20 @@ Proof
   conj_tac
   >- (irule (CONJUNCT2 (SPEC_ALL RTC_RULES_RIGHT1)) >> metis_tac[]) >>
   irule (SRULE [msteps_def] msteps_slide) >>
-  qexistsl_tac [`r1`,`l`,`a'`] >> gvs[is_restore_def]
+  qexistsl_tac [`r1`,`l`,`s1`] >> gvs[is_restore_def]
+QED
+
+(* The cut theorem from any state that is a replay of its logs under the
+   code `roots` (for instance the state just after an upgrade): a local
+   consistent cut that contains the logs of a restores to a state reachable
+   from a, and the state the cut was taken from is reachable from it. *)
+Theorem cut_reachable_from:
+  minv roots (a:'r sys) ∧ msteps a s ∧
+  (∀v. a.hist v ≼ J v ∧ a.out v ≼ G v) ∧
+  sub J G s ∧ local roots J G ∧ consistent J G ∧ is_restore roots J G r ⇒
+  msteps a r ∧ msteps r s
+Proof
+  rw[msteps_def] >> metis_tac[cut_reachable_gen]
 QED
 
 (* A local consistent cut of a reachable state restores to a reachable
@@ -366,7 +390,10 @@ Theorem cut_reachable:
   sub J G s ∧ local roots J G ∧ consistent J G ∧ is_restore roots J G r ⇒
   reach roots r ∧ msteps r s
 Proof
-  rw[reach_def, msteps_def] >> metis_tac[cut_reachable_gen]
+  strip_tac >> gvs[reach_def] >>
+  `∀v. (minit roots).hist v ≼ J v ∧ (minit roots).out v ≼ G v` by
+    simp[minit_def] >>
+  metis_tac[cut_reachable_from, minv_init]
 QED
 
 (* The restore of a cut that is not consistent is not a state of the system:
