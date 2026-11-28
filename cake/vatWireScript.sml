@@ -1,7 +1,7 @@
 Theory vatWire
 Ancestors
   liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair
-  commonWitness clockClass witnessFrames witnessTransport calculusWire requestConversionWire requestTransport requestTicketMove residentConvertedTyping natFrames list option
+  commonWitness clockClass witnessFrames witnessTransport calculusWire requestConversionWire requestTransport requestTicketMove requestGrowthWire requestGrowth residentConvertedTyping natFrames list option
 
 (* The socket host and the compiled worker share a tiny natural-list alphabet.
    Histories and trails preserve the order of the HOL datatypes. *)
@@ -329,6 +329,7 @@ Definition vat_wire_def:
         else if cmd = 20 then rc_inst_wire_with rc_run_inst args
         else if cmd = 21 then rq_wire_with rq_run args
         else if cmd = 22 then rq_wire_with rq_move args
+        else if cmd = 23 then rg_wire_with rg_run args
         else image_wire tokens
 End
 
@@ -383,6 +384,18 @@ Proof
   simp[vat_wire_def,rq_wire_with_def]
 QED
 
+Theorem wire_request_growth:
+  mode <= 2 ==>
+  vat_wire (23::rg_packet mode sel old fresh donors seams fs vs s pre post l r w a B) =
+    rg_run mode sel old fresh donors seams fs vs s pre post l r w a B
+Proof simp[vat_wire_def,rg_packet_with]
+QED
+
+Theorem wire_request_growth_malformed:
+  rg_parse args = NONE ==> vat_wire (23::args) = [2]
+Proof simp[vat_wire_def,rg_wire_with_def]
+QED
+
 Theorem split_prefix_append:
   !front back. split_prefix (LENGTH front) (front ++ back) = SOME (front,back)
 Proof
@@ -420,7 +433,7 @@ Proof
 QED
 
 Theorem wire_image_compatible:
-  (cmd < 7 \/ 22 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
+  (cmd < 7 \/ 23 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
 Proof
   rw[vat_wire_def] >> fs[]
 QED

@@ -109,7 +109,19 @@ val _ = map translate [
   requestTicketActionTheory.rq_ticket_move_def,
   requestTicketMoveTheory.rq_move_normal_eq,
   requestConversionWireTheory.rq_bool_def, requestConversionWireTheory.rq_read_bits_def,
-  requestConversionWireTheory.rq_parse_def, requestConversionWireTheory.rq_wire_with_def
+  requestConversionWireTheory.rq_parse_def, requestConversionWireTheory.rq_wire_with_def,
+  (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] listTheory.ALL_DISTINCT),
+  alistTheory.ALOOKUP_def, listTheory.NULL,
+  (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] requestGrowthCoverTheory.rg_shape_def),
+  (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] requestGrowthCoverTheory.rg_missing_def),
+  requestGrowthSeamTheory.rg_body_ok_def, requestGrowthSeamTheory.rg_seam_ok_def,
+  requestGrowthTheory.rg_keys_def, requestGrowthTheory.rg_agrees_def,
+  requestGrowthTheory.rg_first_bad_def, requestGrowthTheory.rg_plan_def,
+  (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] requestGrowthTheory.rg_fresh_def),
+  requestGrowthTheory.rg_resume_def, requestGrowthTheory.rg_run_def,
+  requestGrowthWireTheory.rg_read_row_def, requestGrowthWireTheory.rg_read_rows_def,
+  requestGrowthWireTheory.rg_read_context_def, requestGrowthWireTheory.rg_parse_def,
+  requestGrowthWireTheory.rg_wire_with_def
 ];
 
 val _ = next_ml_names := ["vat_wire"];
