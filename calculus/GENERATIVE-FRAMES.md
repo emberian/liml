@@ -16,6 +16,41 @@ The source declares keys 10 and 20 followed by their respective tickets 4 and 6.
 
 To see why a discarded argument matters, change the last `["slot", 1]` in `frame.permit` to `["slot", 0]`. The function still returns the original permit. Its argument now belongs to key 20. Compilation rejects the frame before an offer can be issued.
 
+## Pause inside the key conversion
+
+The example key applies a function to a dependent pair. Its argument contains the key and that key’s warrant. The function projects the key from its bound argument. Park the outer application before reducing the ensuing projection. The cursor saves the original source, the selected occurrence and the kernel's encoding of the intermediate key. The saved term is now the projection applied to the concrete pair. `--at` takes a path of child indices from the key root. Omitting it selects the root.
+
+```sh
+python3 -m calculus.generative_frame park calculus/examples/generative-source.json -o key-cursor.json
+python3 -m calculus.generative_frame resume key-cursor.json --clock-extension 1 \
+  --fact 0 10 4 --fact 0 20 6 -o returned-offer.json
+python3 -m calculus.generative_frame debts returned-offer.json --reply 9 \
+  --fact 0 10 4 --fact 0 20 6
+python3 -m calculus.generative_frame deliver returned-offer.json --reply 9 \
+  --fact 0 10 4 --fact 0 20 6 --fact 0 10 9
+```
+
+On resume, Agda checks the original source, addresses the reduction again and checks the saved intermediate words. It lowers the remaining frame using the archived home and values. The native worker checks the original scope against the caller's current grants before issuing. Omitting the grant for the second key, `(0,20,6)`, prevents issue even though the callback returns at key 10.
+
+The extra swap takes the request back to its starting port. Its two-swap history has code 7. The externally arriving ticket, transported ticket and callback each require the same new fact. `debts` returns `[4,1,0,10,9]` (one missing triple). Supplying that triple allows delivery and produces `[3,10,10,9,9,9,7]`. A fresh native process can inspect or deliver the offer with Agda absent. The saved syntax and the payment of the current cut are separate inputs.
+
+### Regraft onto a larger telescope
+
+The capture example also leaves its callback as a free function. Its saved cut closes that function over a key and one ticket. The receiving cut extends those declarations with a ticket of value 8 and supplies a checked substitution for every source slot.
+
+```sh
+python3 -m calculus.generative_frame park calculus/examples/generative-capture.json -o open-cursor.json
+python3 -m calculus.generative_frame resume open-cursor.json \
+  --regraft calculus/examples/generative-grown-cut.json --clock-extension 1 \
+  --fact 0 10 4 --fact 0 10 8 --fact 1 10 5 -o grown-offer.json
+python3 -m calculus.generative_frame debts grown-offer.json --reply 9 \
+  --fact 0 10 4 --fact 0 10 8 --fact 1 10 5
+```
+
+Issue requires the retained ticket 4, the newly declared ticket 8 and the transported outgoing warrant 5. For a remote reply 9, the clock brings back 8. Its local fact is already present. The native debt report is `[4,1,1,10,9]`; adding the remote fact `--fact 1 10 9` allows `deliver` to return `[3,10,10,9,8,8,3]`.
+
+The target supplies its `spine`, `declarations`, `arguments` and `values`. The capture and replacement substitutions must type-check. The example retains the old values as a prefix, so the prior local grant remains due. A different well-typed substitution can realize an open callback differently. In a copy of the target JSON, set `arguments[0][2]` (the callback body) to `["slot",2]`. This selects the older ticket captured under the lambda. Resume the same cursor with those target arguments and the same facts. Delivering the same remote reply now yields `[3,10,10,9,8,4,3]`. The remote ticket and its transport agree in both runs; the observable callback result changes.
+
 ## Source format
 
 | Field | Meaning |

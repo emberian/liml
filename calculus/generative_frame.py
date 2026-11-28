@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from calculus.notation import nat
+from calculus.notation import fields, nat, sequence
 from runtime.language import NativeKernel, decimal_integer, decimal_text
 
 
@@ -94,13 +94,12 @@ def read_words(path):
     return [nat(n) for n in words]
 
 
-def write_words(words, path):
-    encoded = "[" + ",".join(map(decimal_text, words)) + "]\n"
+def write_text(encoded, path):
     if path is None:
         sys.stdout.write(encoded)
         return
     # A failed re-export or interrupted delivery must leave the last receipt intact.
-    with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=path.parent, delete=False) as out:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as out:
         try:
             out.write(encoded)
             out.close()
@@ -109,54 +108,112 @@ def write_words(words, path):
             Path(out.name).unlink(missing_ok=True)
 
 
+def write_words(words, path):
+    write_text("[" + ",".join(map(decimal_text, words)) + "]\n", path)
+
+
+def run_native(operation, saved, facts, reply, worker):
+    visiting = [nat(word) for triple in facts for word in triple]
+    tag = [0] if reply is None else [2 if operation == "debts" else 1, nat(reply)]
+    executable = worker or os.environ.get("LIML_GENERATIVE_WORKER") or ROOT / "cake/generativeFrameWorker"
+    result = NativeKernel(executable).packet([*tag, len(facts), *visiting, *saved])
+    if result in ([0], [2]):
+        return result
+    if operation == "debts":
+        valid = len(result) >= 2 and result[0] == 4 and len(result) == 2 + 3 * result[1]
+    elif reply is None:
+        valid = result[0] == 1
+    else:
+        valid = len(result) == 7 and result[0] == 3
+    if not valid:
+        raise ValueError("unexpected response from the generative frame worker")
+    return result
+
+
+CURSOR = "liml-key-cursor-v1"
+
+
+def park_source(path, occurrence, options):
+    from calculus.generative_source import park_frame
+    source = json.loads(path.read_text(encoding="utf-8"))
+    site = [nat(i) for i in occurrence]
+    residual = park_frame(source, site, **options)
+    return {"format": CURSOR, "source": source, "occurrence": site, "intermediate": residual}
+
+
+def reopen(path, extension, regraft, options):
+    from calculus.generative_source import resume_frame
+    frame = fields(json.loads(path.read_text(encoding="utf-8")),
+                   ("format", "source", "occurrence", "intermediate"))
+    if frame["format"] != CURSOR:
+        raise ValueError("unknown key cursor format")
+    site = [nat(n) for n in sequence(frame["occurrence"], "key occurrence")]
+    residual = [nat(n) for n in sequence(frame["intermediate"], "intermediate term words")]
+    target = json.loads(regraft.read_text(encoding="utf-8")) if regraft else None
+    return resume_frame(frame["source"], site, residual, extension=[bool(b) for b in extension],
+                        regraft=target, **options)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     phases = parser.add_subparsers(dest="command", required=True)
-    for command, help_text in [
-        ("export", "normalize a checked Agda List Nat symbol"),
-        ("compile", "open a JSON source frame in Agda and lower its closed fields"),
-        ("issue", "check the current facts and save the complete outstanding offer"),
-        ("deliver", "reopen an offer with an independently supplied reply and current facts"),
-    ]:
+    descriptors = (
+        ("export", "SOURCE", "normalize a checked Agda List Nat symbol"),
+        ("compile", "SOURCE", "open a JSON source frame in Agda and lower its closed fields"),
+        ("park", "SOURCE", "save a key reduction at an authored occurrence, with its residual"),
+        ("resume", "CURSOR", "check the key reduction, append a clock suffix and issue at the current cut"),
+        ("issue", "IMAGE", "check the current facts and save the complete outstanding offer"),
+        ("deliver", "OFFER", "reopen an offer with an independently supplied reply and current facts"),
+        ("debts", "OFFER", "list outstanding facts for an arriving reply at the current cut"),
+    )
+    for command, metavar, help_text in descriptors:
         phase = phases.add_parser(command, help=help_text)
-        phase.add_argument("source", type=Path, metavar="SOURCE" if command in ("export", "compile")
-                           else ("IMAGE" if command == "issue" else "OFFER"))
+        phase.add_argument("source", type=Path, metavar=metavar)
         phase.add_argument("-o", "--output", type=Path, help="write the successful result here (default stdout)")
-        if command in ("compile", "export"):
-            if command == "export":
-                phase.add_argument("symbol")
+        if command in ("export", "compile", "park", "resume"):
             phase.add_argument("--agda", help="Agda executable (default AGDA or agda)")
             phase.add_argument("--cubical-dir", type=Path, help="cubical-0.9 sources (default CUBICAL_DIR or registry)")
             phase.add_argument("-I", "--include-dir", type=Path, action="append", default=[], help="Agda module root")
-        else:
+        if command in ("resume", "issue", "deliver", "debts"):
             phase.add_argument("--fact", type=decimal_integer, nargs=3, metavar=("PORT", "KEY", "TICKET"),
                                action="append", default=[], help="present this fact at the current cut (repeatable)")
             phase.add_argument("--worker", help="native generativeFrameWorker (default LIML_GENERATIVE_WORKER or bundled)")
-            if command == "deliver":
-                phase.add_argument("--reply", required=True, type=decimal_integer, help="new ticket supplied by the remote vat")
+        if command == "export":
+            phase.add_argument("symbol")
+        elif command == "park":
+            phase.add_argument("--at", nargs="*", type=decimal_integer, default=[], metavar="CHILD",
+                               help="path from the request key root (default root)")
+        elif command == "resume":
+            phase.add_argument("--clock-extension", nargs="+", type=int, choices=(0, 1), metavar="BIT", default=[],
+                               help="append these steps to the clock carried by the cursor")
+            phase.add_argument("--regraft", type=Path, metavar="TARGET",
+                               help="interpret the saved source through a checked substitution into this target cut")
+        elif command in ("deliver", "debts"):
+            phase.add_argument("--reply", required=True, type=decimal_integer, help="new ticket supplied by the remote vat")
     args = parser.parse_args(argv)
     try:
-        if args.command in ("compile", "export"):
+        if hasattr(args, "agda"):
             options = dict(agda=args.agda, cubical_dir=args.cubical_dir, include_dirs=tuple(args.include_dir))
-            if args.command == "export":
-                result = compute_words(args.source, args.symbol, **options)
-            else:
-                from calculus.generative_source import compile_frame
-                result = compile_frame(args.source, **options)
+        if args.command == "park":
+            parked = park_source(args.source, args.at, options)
+            write_text(json.dumps(parked, indent=2, ensure_ascii=False) + "\n", args.output)
+            return 0
+        if args.command == "export":
+            result = compute_words(args.source, args.symbol, **options)
+        elif args.command == "compile":
+            from calculus.generative_source import compile_frame
+            result = compile_frame(args.source, **options)
         else:
-            facts = [nat(word) for triple in args.fact for word in triple]
-            saved = read_words(args.source)
-            issue = args.command == "issue"
-            tag = [0] if issue else [1, nat(args.reply)]
-            executable = args.worker or os.environ.get("LIML_GENERATIVE_WORKER") or ROOT / "cake/generativeFrameWorker"
-            result = NativeKernel(executable).packet([*tag, len(args.fact), *facts, *saved])
+            if args.command == "resume":
+                saved = reopen(args.source, args.clock_extension, args.regraft, options)
+            else:
+                saved = read_words(args.source)
+            result = run_native(args.command, saved, args.fact, getattr(args, "reply", None), args.worker)
             if result in ([0], [2]):
                 reason = "malformed image or offer" if result == [0] else "current facts do not pay every obligation"
                 print(reason, file=sys.stderr)
                 write_words(result, None)
                 return 1
-            if (issue and result[0] != 1) or (not issue and (len(result) != 7 or result[0] != 3)):
-                raise ValueError("unexpected response from the generative frame worker")
         write_words(result, args.output)
         return 0
     except (OSError, RuntimeError, ValueError) as exc:
