@@ -2,7 +2,7 @@
 module DependentInterfaceAction where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Foundations.Equiv using (_≃_; invEquiv; _∙ₑ_; equivΠCod)
+open import Cubical.Foundations.Equiv using (_≃_; invEquiv; invEq; _∙ₑ_; equivΠCod)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Data.Sigma.Properties using (Σ-contractFst)
 import PureLambdaNormal as L
@@ -50,6 +50,12 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
       survival = invEquiv (O.normal-path x y) ∙ₑ Σ-contractFst {B = line} (p , F.nfSet _ _ p) ∙ₑ
         isoToEquiv (iso (λ w γ i → w i γ) (λ d i γ → d γ i) (λ _ → refl) (λ _ → refl)) ∙ₑ
         equivΠCod (λ γ → route-fixes (A γ) (seen γ) (code γ) (λ i → snd (q i γ)))
+
+      -- A proposition at the returned value always admits this
+      -- identification, including when that value has nontrivial clocks.
+      survives-proposition : ((γ : I.World Ω) → isProp (A γ (fst (O.observe (O.emit y) γ)))) →
+        x ≡ y
+      survives-proposition mere = invEq survival (λ γ → mere γ _ _)
 
   -- Compare a single successful normalized substitution with reading the
   -- original witness at the world selected by its map.
