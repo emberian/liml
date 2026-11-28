@@ -10,7 +10,7 @@ agentslop:
 This repository is the output of one overnight run (27 to 28 November 2026): a model supervisor and 556 subagents, about 2,080 commits and 310,000 lines. The goal was a verified, distributed live-image machine built from HOL4, CakeML and Candle. That machine does not exist here. What exists is:
 
 - twelve small CakeML programs ("workers"), each a pure function from a list of natural numbers to a list of natural numbers, translated from HOL4 with a certificate;
-- HOL4 theories about those functions and about models nothing runs (978 theories, 612 of them connected to a worker);
+- HOL4 theories about those functions and about models nothing runs (978 theories, 613 of them connected to a worker);
 - a Cubical Agda development (997 modules, 330 of them imported from the root);
 - a Python prototype (about 24,000 lines in `runtime/`) that holds all the state and runs the scenarios in `examples/`.
 
@@ -95,9 +95,9 @@ HOL4 has theorems about epochs, revocation and custody (`replaced_route_never_re
 
 | Path | Contents |
 |---|---|
-| `hol/`, `cake/` | The 612 HOL4 theories that are ancestors of a root in [ROOTS](ROOTS): the theories translated into a worker, three loaded by the HOL interpreter at run time, and the theories that state what a worker's closure returns. `cake/` also holds the exported programs, the bundled assembly and the link scripts. |
+| `hol/`, `cake/` | The 613 HOL4 theories that are ancestors of a root in [ROOTS](ROOTS): the theories translated into a worker, three loaded by the HOL interpreter at run time, and the theories that state what a worker's closure returns. `cake/` also holds the exported programs, the bundled assembly and the link scripts. |
 | `cubical/` | The 330 Agda modules imported, directly or not, by `cubical/Resident.agda`. The root imports what it re-exports and the 14 modules Python loads at run time. |
-| `attic/` | 366 HOL4 theories and 667 Agda modules that nothing above depends on, moved here unedited. They include a second copy of the normalizer generalized over base types (`ConversionLambda*`) and 303 `Generative*` modules. |
+| `attic/` | 365 HOL4 theories and 667 Agda modules that nothing above depends on, moved here unedited. They include a second copy of the normalizer generalized over base types (`ConversionLambda*`) and 303 `Generative*` modules. |
 | `runtime/`, `calculus/`, `cluster/`, `candle/`, `examples/`, `tests/` | Python. |
 | `notes/` | The 39 topic documents the run wrote. They are in the run's vocabulary and have not been audited. Where they disagree with this page or the ledger, they are wrong. |
 | `scripts/`, `records/` | The gates below, and the records of the builds and the mutation run. |

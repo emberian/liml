@@ -63,7 +63,7 @@ def hol_theory_deps(path):
     if block:
         deps |= set(re.findall(r"[A-Za-z_][A-Za-z0-9_']*", block.group(1)))
     for clause in re.findall(r"\bopen\b([^;]*)", text):
-        deps |= {name[:-6] for name in re.findall(r"\b(\w+)Theory\b", clause)}
+        deps |= set(re.findall(r"\b(\w+)Theory\b", clause))
     deps |= set(re.findall(r"\b(\w+)Theory\.", text))
     deps |= {name[:-6] for name in re.findall(r"\bload\s*\"(\w+Theory)\"", text)}
     return deps
