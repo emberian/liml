@@ -14,31 +14,43 @@ private
   TyCode key key = Unit
   TyCode ticket ticket = Unit
   TyCode (A ⇒ B) (C ⇒ D) = TyCode A C × TyCode B D
+  TyCode (A ⊗ B) (C ⊗ D) = TyCode A C × TyCode B D
   TyCode _ _ = ⊥
 
   codeId : (A : Ty) → TyCode A A
   codeId key = tt
   codeId ticket = tt
   codeId (A ⇒ B) = codeId A , codeId B
+  codeId (A ⊗ B) = codeId A , codeId B
 
   codePath : (A B : Ty) → TyCode A B → A ≡ B
   codePath key key _ = refl
   codePath ticket ticket _ = refl
   codePath (A ⇒ B) (C ⇒ D) (p , q) i = codePath A C p i ⇒ codePath B D q i
+  codePath (A ⊗ B) (C ⊗ D) (p , q) i = codePath A C p i ⊗ codePath B D q i
+
+  both : ∀ {P Q : Type} → Dec P → Dec Q → Dec (P × Q)
+  both (yes p) (yes q) = yes (p , q)
+  both (no f) _ = no (λ pair → f (fst pair))
+  both _ (no f) = no (λ pair → f (snd pair))
 
   decideCode : (A B : Ty) → Dec (TyCode A B)
   decideCode key key = yes tt
   decideCode key ticket = no (λ x → x)
   decideCode key (_ ⇒ _) = no (λ x → x)
+  decideCode key (_ ⊗ _) = no (λ x → x)
   decideCode ticket key = no (λ x → x)
   decideCode ticket ticket = yes tt
   decideCode ticket (_ ⇒ _) = no (λ x → x)
+  decideCode ticket (_ ⊗ _) = no (λ x → x)
   decideCode (_ ⇒ _) key = no (λ x → x)
   decideCode (_ ⇒ _) ticket = no (λ x → x)
-  decideCode (A ⇒ B) (C ⇒ D) with decideCode A C | decideCode B D
-  ... | yes p | yes q = yes (p , q)
-  ... | no f | _ = no (λ pair → f (fst pair))
-  ... | _ | no f = no (λ pair → f (snd pair))
+  decideCode (A ⇒ B) (C ⇒ D) = both (decideCode A C) (decideCode B D)
+  decideCode (_ ⇒ _) (_ ⊗ _) = no (λ x → x)
+  decideCode (_ ⊗ _) key = no (λ x → x)
+  decideCode (_ ⊗ _) ticket = no (λ x → x)
+  decideCode (_ ⊗ _) (_ ⇒ _) = no (λ x → x)
+  decideCode (A ⊗ B) (C ⊗ D) = both (decideCode A C) (decideCode B D)
 
 tyDiscrete : Discrete Ty
 tyDiscrete A B with decideCode A B
