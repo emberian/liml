@@ -3,10 +3,10 @@
 A trusted scoped seal records issuance. A recipient rechecks the addressed
 source and ancestry here; Candle replays the selected derivations at composition.
 """
-from candle import common, transport
+from candle import common, rowmap, transport
 from calculus.notation import fields, nat, sequence
 
-from . import json_words, scoped_ground, scoped_lineage
+from . import json_words, scoped_ground, scoped_ground_candle, scoped_lineage
 from .capsule_store import digest, packed
 from .language import decimal_integer, decimal_text
 from .vat import Refused
@@ -109,14 +109,28 @@ def _records(store, branch):
             continue
         if packed(reply["question"]) != packed(q) or reply["witness"] != q["candidate"]:
             raise Refused("ground origin disagrees with its settled question")
-        yield q, result, reply["proof"]
-    for job, result in store.db.execute(
-            "SELECT t.job,o.result FROM scoped_ground_transports t JOIN scoped_ground_offers o "
+        scoped_ground.direct_certificate(reply["proof"])
+        yield q, result, reply["proof"], None
+    for job, result, reply in store.db.execute(
+            "SELECT t.job,o.result,o.reply FROM scoped_ground_transports t JOIN scoped_ground_offers o "
             "ON o.branch=t.branch AND o.slot=t.slot WHERE t.branch=? AND o.result IS NOT NULL ORDER BY t.slot",
             (branch,)):
         job, result = json_words.loads(job), json_words.loads(result)
         if result.get("proof") is not None:
-            yield job["target"], result, result["proof"]
+            proof = result["proof"]
+            derivation = None
+            if proof["profile"] == rowmap.PROFILE:
+                # Roots can change as a receipt travels. Pin the exact input
+                # derivation by its proof bytes and statement instead.
+                derivation = {"sources": [_receipt_id(s) for s in job["sources"]], "residual": None}
+                if job["question"]["claim"]["cases"]:
+                    delta = json_words.loads(reply)
+                    derivation["residual"] = _receipt_id({"claim": delta["question"]["claim"], "proof": delta["proof"]})
+                    if delta["proof"]["profile"] != common.PROFILE:
+                        # Contraction can elide the root of an older exact
+                        # residual graph. Ordinary donor leaves survive inline.
+                        derivation["residual_proof"] = delta["proof"]
+            yield job["target"], result, proof, derivation
 
 
 def _check_source(item, image, lineage):
@@ -168,7 +182,7 @@ def _check_source(item, image, lineage):
 
 
 def _local(store, branch, state, root):
-    for q, result, proof in _records(store, branch):
+    for q, result, proof, derivation in _records(store, branch):
         claim = q["claim"]
         fact = claim["scope"][7:10]
         if (packed(result["claim"]) != packed(claim) or result["fact"] != fact or q["candidate"] != fact[2]
@@ -183,8 +197,11 @@ def _local(store, branch, state, root):
         if rule is None:
             continue
         source = {"world": store.world, "branch": decimal_integer(branch), "root": root}
-        yield {"source": source, "ticket": ticket, "fact": fact, "rule": rule,
-               "donor": {"world": q["world"], "root": q["root"]}, "claim": claim, "proof": proof, "route": []}
+        record = {"source": source, "ticket": ticket, "fact": fact, "rule": rule,
+                  "donor": {"world": q["world"], "root": q["root"]}, "claim": claim, "proof": proof, "route": []}
+        if derivation is not None:
+            record["derivation"] = derivation
+        yield record
 
 
 def _inherited(store, state):
@@ -199,7 +216,7 @@ def _inherited(store, state):
 
 
 def _at_publication(item, archive, store):
-    fields(item, ["source", "ticket", "fact", "donor", "rule", "claim", "proof", "route"])
+    fields(item, ["source", "ticket", "fact", "donor", "rule", "claim", "proof", "route"], ["derivation"])
     _address(item["source"])
     route = sequence(item["route"], "ground source custody route")
     if not route or item["source"] != _pin(route[0]) or packed(route[-1]) != packed(_hop(archive)):
@@ -214,7 +231,7 @@ def _at_publication(item, archive, store):
         if birth is not None and (birth["revision"] > revision or
                                   not _extends(archive["image"], birth, archive.get("lineage", []))):
             raise Refused("ground predates or changes its source branch's imported history")
-    seen = set()
+    seen = {(parent["world"], parent["root"])} if parent is not None else set()
     for index, hop in enumerate(route):
         fields(hop, ["world", "branch", "root", "parent", "image", "revision"])
         pin = _pin(hop)
@@ -234,6 +251,97 @@ def _at_publication(item, archive, store):
         parent, revision = pin, hop["revision"]
 
 
+def _receipt_id(receipt):
+    return digest([receipt["claim"], receipt["proof"]])
+
+
+def _available_at(prior, child, image):
+    # Routes share a terminal segment because both records are being sent
+    # in the same seal. Extra hops must precede the child's custody.
+    route = child["route"]
+    old_route = prior["route"]
+    if len(old_route) < len(route) or old_route[-len(route):] != route:
+        return False
+    old, new = prior["ticket"], child["ticket"]
+    if old["revision"] > new["revision"]:
+        return False
+    if len(old_route) == len(route):
+        if old["epoch"] > new["epoch"] or (old["revision"], old["epoch"]) == (new["revision"], new["epoch"]):
+            return False
+    else:
+        handoff = old_route[-len(route) - 1]
+        if _pin(handoff) != new["origin"] or handoff["revision"] > new["revision"]:
+            return False
+    if prior["fact"] != child["fact"] or prior["donor"] != child["donor"]:
+        return False
+    fact = child["fact"]
+    _, start = _occurrence(_prefix(image, old["revision"]), fact)
+    _, end = _occurrence(_prefix(image, new["revision"]), fact)
+    return (packed(start) == packed(end) and
+            all(turn["status"] == "family-wait" for turn in image["turns"][old["revision"]:new["revision"]]))
+
+
+def _residual_graph(claim, witness, metadata, nodes):
+    identity = metadata["residual"]
+    if "residual_proof" in metadata:
+        proof = metadata["residual_proof"]
+        if proof.get("profile") != transport.PROFILE or digest([claim, proof]) != identity:
+            raise Refused("mapped ground has a different residual proof")
+        return transport._source_nodes(claim, witness, proof)
+    for node in nodes:
+        if "picks" in node and node["claim"] == claim:
+            proof = {"profile": common.PROFILE, "event_sha256": node["event_sha256"], "picks": node["picks"]}
+            if digest([claim, proof]) == identity:
+                return [node]
+    raise Refused("mapped ground lacks its addressed residual proof")
+
+
+def _check_derivation(item, registry, image):
+    if item["proof"]["profile"] != rowmap.PROFILE:
+        if "derivation" in item:
+            raise Refused("unexpected mapped origin metadata on exact receipt")
+        return
+    meta = fields(item.get("derivation"), ["sources", "residual"], ["residual_proof"])
+    sources = []
+    refs = sequence(meta["sources"], "mapped ground source references")
+    if len(refs) >= transport.MAX_NODES:
+        raise Refused("too many source receipts for a mapped ground proof")
+    for key in refs:
+        scoped_lineage._hash(key)
+        prior = registry.get(key)
+        if prior is None or not _available_at(prior, item, image):
+            raise Refused("mapped ground source unavailable at its issuing cut")
+        sources.append(prior)
+    claim, witness = item["claim"], item["fact"][2]
+    target = dict(item["donor"], caller=item["ticket"]["world"], branch=item["ticket"]["branch"],
+                  candidate=witness, claim=claim)
+    maps = item["rule"].get("row_maps")
+    selected, edges = scoped_ground_candle.projection_edges(target, sources, maps)
+    if selected != sources:
+        raise Refused("mapped ground did not use the selected source receipts")
+    graphs = [transport._source_nodes(s["claim"], witness, s["proof"]) for s in sources]
+    actual = item["proof"]["nodes"]
+    declared = {edge["target"] for edge in maps or []}
+    mapped = any(edge is not None and row[0] in declared for row, edge in zip(claim["cases"], edges))
+    pending = [(i, row) for i, row in enumerate(claim["cases"]) if edges[i] is None]
+    if pending:
+        expected = {"scope": scoped_ground_candle.delta_scope(target, sources, maps),
+                    "cases": [row for _, row in pending]}
+        graphs.append(_residual_graph(expected, witness, meta, actual))
+        for row_index, (index, row) in enumerate(pending):
+            edges[index] = [len(sources), row_index, list(range(len(row[1])))]
+    elif meta["residual"] is not None or "residual_proof" in meta:
+        raise Refused("mapped ground cites an unnecessary donor receipt")
+    # Byte-for-byte graph identity is stronger than conclusion equality:
+    # [0,0] and [0,1] can prove the same sequent on repeated alternatives.
+    selected_edges = [(i, row, slots if mapped else None) for i, row, slots in edges]
+    target_graph = actual[:-1] + [dict(actual[-1], event_sha256=None)]
+    for contract in (False, True):
+        if transport.projection_nodes(claim, graphs, selected_edges, contract=contract) == target_graph:
+            return
+    raise Refused("ground proof graph differs from its historically authorized row maps")
+
+
 def validate(archive, store=None):
     origins = sequence(archive.get("ground_origins", []), "sealed ground origins")
     seen = set()
@@ -243,6 +351,15 @@ def validate(archive, store=None):
         if key in seen:
             raise Refused("duplicate ground origin in scoped seal")
         seen.add(key)
+    if any(item["proof"]["profile"] == rowmap.PROFILE or "derivation" in item for item in origins):
+        registry = {_receipt_id(item): item for item in origins}
+        hops = {}
+        for item in origins:
+            for hop in item["route"]:
+                pin = (hop["world"], hop["root"])
+                if hops.setdefault(pin, hop) != hop:
+                    raise Refused("inconsistent publication in mapped origin custody")
+            _check_derivation(item, registry, archive["image"])
 
 
 def _unique(items):
