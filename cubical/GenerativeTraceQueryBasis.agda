@@ -128,3 +128,17 @@ module At {im} (o : Image.Origin im) where
   ... | same eq = inl eq
   ... | count-diff ne = inr (count , ne)
   ... | first-child _ (cell-diff i j ne _ _) = inr (child (i , j) , ne)
+
+  reflects : (a b : H.Authored) → ask count (fst a) ≡ ask count (fst b) →
+    ((ij : ℕ × ℕ) → ask (child ij) (fst a) ≡ ask (child ij) (fst b)) → a ≡ b
+  reflects a b n cells with compare a b
+  ... | same eq = eq
+  ... | count-diff ne = rec (ne n)
+  ... | first-child _ (cell-diff i j ne _ _) = rec (ne (cells (i , j)))
+
+  -- Other public answers, including the exact residual read at any position,
+  -- then agree as a consequence of having recovered the actual authored run.
+  other-answers : (a b : H.Authored) → ask count (fst a) ≡ ask count (fst b) →
+    ((ij : ℕ × ℕ) → ask (child ij) (fst a) ≡ ask (child ij) (fst b)) →
+    (q : Query) → ask q (fst a) ≡ ask q (fst b)
+  other-answers a b n cells q = cong (λ s → ask q (fst s)) (reflects a b n cells)
