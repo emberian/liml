@@ -6,7 +6,7 @@ open import Cubical.Foundations.Equiv using (_≃_)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Univalence using (ua; uaβ)
 open import Cubical.Data.Unit.Base using (Unit*; tt*)
-open import Cubical.Data.Empty.Base using (⊥*)
+open import Cubical.Data.Empty.Base using (⊥; ⊥*)
 open import Cubical.Data.Bool using (Bool; not; notEquiv)
 open import Cubical.Data.Nat.Base using (ℕ)
 open import Cubical.Data.Sum.Base using (_⊎_)
@@ -15,6 +15,7 @@ import PureLambdaNormal as L
 import PureLambdaDenotation as Dn
 import PureLambdaCanonical as Canon
 import PureLambdaStability as Stable
+import PureLambdaSubstitutions as NS
 import ScopedOperation as O
 
 -- A point and a path generator in the code language. Turning the chart
@@ -164,7 +165,7 @@ ext-here here e = e
 module Mapping {s t} {T : Terms s} {U : Terms t} (f : ∀ {Γ a} → T Γ a → U Γ a) where
   private module M (E : L.Ctx → Type) = Traversal {T = T} {U = U} {E = E} Same up-same (map-here {T = T} {U = U} f) (ext-here {E = E})
   family : ∀ {Γ a} → Family T Γ a → Family U Γ a
-  family = M.family (λ _ → Chart) here
+  family = M.family (λ _ → ⊥) here
   law : ∀ {E Γ} → Law T E Γ → Law U E Γ
   law {E} = M.law E here
   code : ∀ {E Γ} → Shape T E Γ → Shape U E Γ
@@ -329,3 +330,64 @@ module Readback {ℓ} (W Ticket : Type ℓ) {E} (B : Basis W Ticket E) where
     substitute : ∀ {Γ Δ} (σ : L.Sub Γ Δ) (c : OpCode E Γ) (δ : D.Env Δ) →
       Raw.operation (S.code σ c) δ ≡ Raw.operation c (D.subEnv σ δ)
     substitute σ c δ = SU.operation {σ = σ} refl c
+
+-- A normalized descriptor can be spliced without re-emitting it. The
+-- external instruction sees precisely the same raw substitution on both
+-- sides of the square; its prospective evidence is not consulted.
+module NormalSubstitution {E : L.Ctx → Type} (ext : ∀ {Γ Δ} → L.Sub Γ Δ → E Γ → E Δ) where
+  module R = Substitution ext
+  module N = Traversal {T = L.Nf} {U = L.Nf} L.Sub L.liftS (λ σ → NS.act (NS.readSub σ)) ext
+  private module NF = Mapping {T = L.Term} {U = L.Nf} L.nf
+
+  family : ∀ {Γ Δ a} (σ : L.Sub Γ Δ) (A : Family L.Term Γ a) →
+    N.family σ (NF.family A) ≡ NF.family (R.family σ A)
+  family σ name = refl
+  family σ scalar = refl
+  family σ (reply x) = cong reply (NS.normalize-substitute σ x)
+  family σ (pi a b) = cong₂ pi (family σ a) (family (L.liftS σ) b)
+  family σ (sigma a b) = cong₂ sigma (family σ a) (family (L.liftS σ) b)
+
+  law : ∀ {Γ Δ} (σ : L.Sub Γ Δ) (q : Law L.Term E Γ) → N.law σ (NF.law q) ≡ NF.law (R.law σ q)
+  law σ allow = refl
+  law σ deny = refl
+  law σ (ground k t) = cong₂ ground (NS.normalize-substitute σ k) (NS.normalize-substitute σ t)
+  law σ (equal u v) = cong₂ equal (NS.normalize-substitute σ u) (NS.normalize-substitute σ v)
+  law σ (follows n) = refl
+  law σ (badge p) = refl
+  law σ (both l r) = cong₂ both (law σ l) (law σ r)
+  law σ (either l r) = cong₂ either (law σ l) (law σ r)
+  law σ (foreign e) = refl
+
+  commutes : ∀ {Γ Δ} (σ : L.Sub Γ Δ) (c : OpCode E Γ) → N.code σ (normalize c) ≡ normalize (R.code σ c)
+  commutes σ (fields a b d l) i = fields (family σ₁ a i) (family σ₂ b i)
+    (NS.normalize-substitute σ₃ d i) (law (L.liftS σ₃) l i)
+    where
+    σ₁ = L.liftS σ
+    σ₂ = L.liftS σ₁
+    σ₃ = L.liftS σ₂
+
+-- Test the attempted same-rank universe on its own small space of closed
+-- codes, as legitimate worlds. Admissibility here means the existence of
+-- a complete, certified reply at that very world. Even allowing arbitrary
+-- extern primitives cannot give a code for the complement of self-admission.
+module Diagonal (E : L.Ctx → Type) (Ticket : Type) (B : Basis (OpCode E L.∅) Ticket E) where
+  Code = OpCode E L.∅
+  module R = Decode Code Ticket B
+  private
+    empty-env : R.D.Env L.∅
+    empty-env ()
+  op : Code → O.Operation Code
+  op c = R.operation c empty-env
+
+  Admits : Code → Code → Type
+  Admits c w = Σ (O.Operation.Arg (op c) w) λ a → O.atEnd (op c) w a w
+
+  RejectsSelf : Code → Type
+  RejectsSelf c = Admits c c → ⊥
+
+  unrepresentable : (c : Code) →
+    ((w : Code) → (Admits c w → RejectsSelf w) × (RejectsSelf w → Admits c w)) → ⊥
+  unrepresentable c claims = rejects (snd (claims c) rejects)
+    where
+    rejects : RejectsSelf c
+    rejects receipt = fst (claims c) receipt receipt
