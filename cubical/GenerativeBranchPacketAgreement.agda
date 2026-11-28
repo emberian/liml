@@ -19,7 +19,7 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
     open Base.Ports using (place)
 
     module Open {Γ} (s : G.Tel Γ) (c : K) where
-      open Physical.Open s c using (Origin; wire; key; address; Payload; packet; packets; text; paid-scope; seal; module Front; read-end)
+      open Physical.Open s c using (Origin; wire; key; address; Payload; packet; packets; text; paid-scope; seal; module Front; read-end; module Capture)
 
       other : (o : Origin) → Archive.Receipt s (wire o) → Origin
       other o h = seal (Archive.reopen s (wire o) h) (paid-scope o)
@@ -41,3 +41,8 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
       matches : (v : G.Valid s) (o : Origin) (h : Archive.Receipt s (wire o)) →
         packets o i1 ≡ reopened o h
       matches v o h = read-end o (reopened o h) (along v o h)
+
+      module Resume (v : G.Valid s) (o : Origin) (h : Archive.Receipt s (wire o))
+        {y} (clock : address o i1 ≡ y) where
+        private module Reopen = Capture.Resume o clock
+        open Reopen.Fresh (reopened o h) (matches v o h) public using (reissued; at-new-cut; module Evidence)

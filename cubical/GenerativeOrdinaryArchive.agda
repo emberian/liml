@@ -86,3 +86,28 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
           module Report {v} (Fact : (a : Saved.Frame.Point) (r : Saved.C.reply a) →
                                       Out.R.Play (Saved.C.callback a r) → Type v) where
             open Home.Report Fact using (restore; in-stages) public
+
+          -- A fresh verification can produce a different presentation of
+          -- the middle packet. Move that packet by the supplied clock and
+          -- compare it with the executed retarget of the archived source.
+          landed : Payload (place y)
+          landed = snd arrived .fst
+
+          module Fresh (checked : Payload (place (address o i1))) (agrees : packets o i1 ≡ checked) where
+            reissued : Payload (place y)
+            reissued = subst (λ k → Payload (place k)) clock checked
+
+            at-new-cut : reissued ≡ landed
+            at-new-cut = cong (subst (λ k → Payload (place k)) clock) (sym agrees) ∙
+              fromPathP Home.Move.packet-line
+
+            module Evidence {v} (Fact : (q : H.Ports.Port) (p : Payload q) (r : Out.F q) →
+                                    Out.R.Play (p .snd .snd r) → Type v) where
+              ReportAt : (q : H.Ports.Port) → Payload q → Type (ℓ-max ℓ v)
+              ReportAt q p = Σ[ r ∈ Out.F q ] Σ[ t ∈ Out.R.Play (p .snd .snd r) ] Fact q p r t
+
+              private
+                module Back = Report (λ a r t → Fact (fst a) (snd a .fst) r t)
+
+              restore : ReportAt (place y) reissued → ReportAt (place (address o i0)) (packet o)
+              restore r = Back.restore (subst (ReportAt (place y)) at-new-cut r)
