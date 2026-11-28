@@ -121,7 +121,16 @@ val _ = map translate [
   requestGrowthTheory.rg_resume_def, requestGrowthTheory.rg_run_def,
   requestGrowthWireTheory.rg_read_row_def, requestGrowthWireTheory.rg_read_rows_def,
   requestGrowthWireTheory.rg_read_context_def, requestGrowthWireTheory.rg_parse_def,
-  requestGrowthWireTheory.rg_wire_with_def
+  requestGrowthWireTheory.rg_wire_with_def,
+  uniformStrategyTheory.us_put_def, uniformStrategyTheory.us_consistent_def,
+  strategySearchTheory.ss_search_def, strategySearchTheory.ss_solve_def, strategySearchTheory.ss_extend_def,
+  natFramesTheory.pack_pairs_def, strategyWireTheory.us_unpack_def,
+  strategyWireTheory.us_parse_def, strategyWireTheory.us_result_def,
+  strategyWireTheory.us_wire_with_def, strategyWireTheory.us_extension_parse_def,
+  strategyWireTheory.us_extend_wire_with_def,
+  strategyAdmissionTheory.sa_covers_def, strategyAdmissionTheory.sa_max_def,
+  strategyAdmissionTheory.sa_default_def, strategyAdmissionTheory.sa_admit_def,
+  vatWireTheory.do_policy_admission_def
 ];
 
 val _ = next_ml_names := ["vat_wire"];

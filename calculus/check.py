@@ -162,11 +162,65 @@ def growth_packet(doc, facts, triples):
             *context, *ty(doc["type"])]
 
 
+def policy_packet(doc):
+    admit = doc["op"] == "admit-policy"
+    if admit:
+        fields(doc, ["op", "scenario", "commitments"])
+    else:
+        fields(doc, ["op", "scenario"], ["commitments"])
+    words = [24]
+    if "commitments" in doc:
+        fixed = case_pairs(doc["commitments"], "commitments")
+        if len({observation for observation, _ in fixed}) != len(fixed):
+            raise ValueError("commitments must have distinct observations")
+        words = [26 if admit else 25, len(fixed), *(n for pair in fixed for n in pair)]
+
+    def emit(node):
+        if type(node) is bool:
+            words.append(int(node))
+            return
+        if not isinstance(node, dict) or len(node) != 1:
+            raise ValueError("expected a Boolean or one policy scenario constructor")
+        name, args = next(iter(node.items()))
+        if name == "guard":
+            observation, action, tail = sequence(args, name, 3)
+            emit(tail)
+            words.extend([2, nat(observation), nat(action)])
+        elif name in ("any", "all"):
+            left, right = sequence(args, name, 2)
+            emit(left)
+            emit(right)
+            words.append(3 if name == "any" else 4)
+        elif name == "choose":
+            fields(args, ["at", "options"])
+            observation = nat(args["at"])
+            seen = set()
+            for item in sequence(args["options"], "options"):
+                action, tail = sequence(item, "option", 2)
+                action = nat(action)
+                if action in seen:
+                    raise ValueError("a menu must have distinct actions")
+                emit(tail)
+                words.extend([2, observation, action])
+                if seen:
+                    words.append(3)
+                seen.add(action)
+            if not seen:
+                words.append(0)
+        else:
+            raise ValueError(f"unknown policy scenario constructor {name!r}")
+
+    emit(doc["scenario"])
+    return words
+
+
 def packet(doc):
     """Compile just the notation. The wire worker performs substitution and all checks."""
     if not isinstance(doc, dict):
         raise ValueError("expected a judgment")
     op = doc.get("op")
+    if op in ("solve-policy", "admit-policy"):
+        return policy_packet(doc)
     facts = doc.get("facts", [])
     triples = profile(facts)
     if op in ("convert-request", "transport-request"):
@@ -263,6 +317,8 @@ def check(doc, *, backend="native", receipt=None, quotation=None, kernel=None):
         doc["quote"] = quotation
     slots = {}
     if receipt is not None:
+        if doc.get("op") in ("solve-policy", "admit-policy"):
+            raise ValueError("policy judgments take a finite scenario without a receipt")
         if "facts" in doc:
             raise ValueError("a receipt-backed judgment supplies its own evidence profile")
         slots = receipt_premise(receipt)
@@ -281,6 +337,21 @@ def check(doc, *, backend="native", receipt=None, quotation=None, kernel=None):
         result["schedule"] = doc.get("schedule", "exact")
     if receipt is not None:
         result["event_sha256"] = f"{slots['$proof']:064x}"
+    if op == "admit-policy":
+        if reply == [1]:
+            return dict(result, accepted=True, status="certified")
+        if len(reply) == 2 and reply[0] == 0:
+            return dict(result, accepted=False, status="counterexample", default_action=reply[1])
+        raise RuntimeError("unexpected policy admission result from the worker")
+    if op == "solve-policy":
+        if reply == [0]:
+            return dict(result, accepted=False, status="impossible")
+        if reply == [2]:
+            raise RuntimeError("kernel rejected the compiled policy scenario")
+        if reply[:1] != [1] or len(reply) % 2 != 1:
+            raise RuntimeError("unexpected policy synthesis result from the worker")
+        policy = [reply[i:i + 2] for i in range(1, len(reply), 2)]
+        return dict(result, accepted=True, status="winning", policy=policy)
     if op == "grow-request":
         result.update(growth_verdict(reply, doc.get("select")))
         result["accepted"] = result["status"] in ("ready", "returned")

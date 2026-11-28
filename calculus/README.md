@@ -94,3 +94,31 @@ Old case 2 returns the clock through `var 2`. Its seam to fresh case 7 admits th
 To supply a candidate from the archive itself, add `"inherit": [[2, 7]]`. This source form copies case 2’s entire callback, including its clock word, to fresh case 7. It compiles to the same packet as explicitly donating that code. Selecting fresh case 7 now returns 3 without contacting a provider, while the family plan still asks for case 9. Each copy must name a declared seam. If a second old case meets case 7, the copied code must also agree with that old case. Execution still requires the source and destination ticket facts at the current cut. HOL4 proves that for a missing case with an old endpoint, some supplied body can keep the family plan valid at a given cut exactly when copying that old row can. This includes plans that still await other cases. [Copy admission and completeness](../hol/requestGrowthCopyScript.sml)
 
 Fresh case 9 has no seam and can supply a different continuation. In the two-vat run its donor sends `var 2 + 10` with the word `["swap", "idle"]`. The exact schedule returns 15, and the exchange schedule returns 16. Both reach port 1 with warrant 101. Between the donor's answer and delivery, the owner removes the fact admitting that warrant. The first delivery records a refusal. Restoring the fact lets a later owner turn execute the retained code. Replaying the first delivery retrieves its original refusal, and the branch journal records one completed return. The evidence in this example is a finite, owner-managed fact table in a trusted mesh. [Two-vat run](../examples/growing_request.py) · [Durable callback protocol](../runtime/growing_requests.py)
+
+## Synthesize a policy from what the resident can observe
+
+```sh
+python3 -m calculus.check calculus/examples/contact-policy.json
+```
+
+Two crews share observation 0 when they must decide. In the first possible world, transmitting immediately on channel 1 succeeds. In the second, immediate success requires channel 2. The crew can also choose action 0 to wait for a signal. After waiting, observation 1 calls for action 10 and observation 2 calls for action 11. The example returns a single policy containing all three assignments, including the common decision to wait. Change the second signal's `"at": 2` to `"at": 1` to make those signals indistinguishable. Now the worker reports `impossible`, even though a controller told which world it occupies could win each world separately.
+
+A `solve-policy` judgment takes one `scenario` field. Its finite tree uses these constructors.
+
+| Scenario | When a uniform policy satisfies it |
+| --- | --- |
+| `true`, `false` | The terminal outcome wins or loses. |
+| `{"choose":{"at":k,"options":[[a,t],…]}}` | At observation `k` the policy chooses a listed action `a` and satisfies that action's continuation `t`. Actions in one menu must be distinct. An empty menu loses. |
+| `{"all":[t,u]}` | The same policy satisfies both scenarios. Use this for an opponent's legal replies, or a choice of hidden initial worlds. |
+| `{"any":[t,u]}` | The policy satisfies at least one of the two conditions. A resident choice that must be consistent across histories belongs in a `choose` menu. |
+| `{"guard":[k,a,t]}` | The policy assigns action `a` to observation `k` and satisfies `t`. A nonempty menu elaborates to a disjunction of these guards. |
+
+Observation and action names are natural numbers. The author assigns the same observation name whenever the acting resident has the same information *at the time of that decision*. A name may represent an entire visible prefix. Giving hidden histories different names gives the controller access to that distinction. To model several actors, assign names according to each actor's own view and give distinct actors separate name ranges unless they must share a decision.
+
+Supply an optional `"commitments": [[observation,action],…]` to synthesize under previously fixed decisions. Each observation may appear once. Channel 1 at observation 0 wins in the first world alone. Add the second possible world from the example while holding `"commitments": [[0,1]]` fixed. The worker reports `impossible`: no winning policy can preserve the decision to transmit on channel 1. Allowing a replacement policy recovers the decision to wait. The returned table preserves every committed observation and action. To see which decisions a repair adds, compare the two tables by observation name. Their entry order carries no meaning.
+
+A winning response contains a partial table `[[observation,action],…]`. Every total policy extending that table wins. An empty winning table means every policy wins. The kernel returns `impossible` exactly when no policy satisfies this finite scenario, including its constraints on repeated observations. The unselected alternatives of a successful menu impose no further decisions. The source command exits with status 0 for a policy, 1 for impossibility and 2 for an input or backend error. The usual `--backend hol` runs the same packet in HOL4. [Uniform policy semantics](../hol/uniformStrategyScript.sml) · [Search with fixed decisions](../hol/strategySearchScript.sml) · [CakeML execution guarantees](../cake/strategyExecutionScript.sml)
+
+Use `admit-policy` to check whether **every** way to complete a particular table wins. Give it the same scenario and a required `commitments` list. A `certified` response means the table suffices as written. A `counterexample` supplies a concrete losing policy. Use all submitted assignments and map each remaining observation to the returned `default_action`. The judgment exits with status 1 in this case.
+
+For the example, `[[0,0]]` leaves both signal responses open. `solve-policy` finds a winning extension. `admit-policy` returns `default_action: 12`. Waiting at 0 and choosing 12 at either subsequent signal loses. Supply `[[0,0],[1,10],[2,11]]` and admission succeeds. The kernel can test universal admission finitely because the scenario uses only positive guards on finitely many named actions. A fresh default action makes all guards on undecided observations fail. Any winning branch there remains winning when those observations acquire other actions. [Admission judgment](../cake/strategyExecutionScript.sml)

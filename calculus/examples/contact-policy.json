@@ -1,0 +1,13 @@
+{
+  "op": "solve-policy",
+  "scenario": {"all": [
+    {"choose": {"at": 0, "options": [
+      [1, true],
+      [0, {"choose": {"at": 1, "options": [[10, true]]}}]
+    ]}},
+    {"choose": {"at": 0, "options": [
+      [2, true],
+      [0, {"choose": {"at": 2, "options": [[11, true]]}}]
+    ]}}
+  ]}
+}

@@ -1,7 +1,7 @@
 Theory vatWire
 Ancestors
   liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair
-  commonWitness clockClass witnessFrames witnessTransport calculusWire requestConversionWire requestTransport requestTicketMove requestGrowthWire requestGrowth residentConvertedTyping natFrames list option
+  commonWitness clockClass witnessFrames witnessTransport calculusWire requestConversionWire requestTransport requestTicketMove requestGrowthWire requestGrowth strategyWire strategySearch strategyAdmission residentConvertedTyping natFrames list option
 
 (* The socket host and the compiled worker share a tiny natural-list alphabet.
    Histories and trails preserve the order of the HOL datatypes. *)
@@ -308,6 +308,13 @@ Definition do_transport_def:
     | _ => [2]
 End
 
+(* A transported partial strategy certifies every possible completion only
+   when the current arena accepts its advertised commitments alone. *)
+Definition do_policy_admission_def:
+  do_policy_admission ws =
+    case us_extension_parse ws of NONE => [2n] | SOME (row,t) => sa_admit row t
+End
+
 Definition vat_wire_def:
   vat_wire (tokens:num list) =
     case tokens of
@@ -330,6 +337,9 @@ Definition vat_wire_def:
         else if cmd = 21 then rq_wire_with rq_run args
         else if cmd = 22 then rq_wire_with rq_move args
         else if cmd = 23 then rg_wire_with rg_run args
+        else if cmd = 24 then us_wire_with ss_solve args
+        else if cmd = 25 then us_extend_wire_with ss_extend args
+        else if cmd = 26 then do_policy_admission args
         else image_wire tokens
 End
 
@@ -433,7 +443,7 @@ Proof
 QED
 
 Theorem wire_image_compatible:
-  (cmd < 7 \/ 23 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
+  (cmd < 7 \/ 26 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
 Proof
   rw[vat_wire_def] >> fs[]
 QED
@@ -510,6 +520,10 @@ Definition class_packet_def:
         LENGTH edges :: LENGTH catalog :: (pack_pairs ranks ++ (pack_pairs edges ++ FLAT catalog))
 End
 
+Triviality class_dispatch:
+  vat_wire (15 :: ws) = do_clock_class ws
+Proof simp[vat_wire_def]
+QED
 Theorem wire_clock_class:
   EVERY (\row. LENGTH row = 7) catalog ==>
   vat_wire (class_packet aid leafOnly level grp ranks edges catalog) =
@@ -518,9 +532,9 @@ Theorem wire_clock_class:
 Proof
   strip_tac >>
   `take_rows 7 (LENGTH catalog) (FLAT catalog) = SOME (catalog,[])`
-    by metis_tac[take_rows_flat,APPEND_NIL] >>
+    by (mp_tac (Q.SPECL [`catalog`,`[]`] (Q.INST [`width` |-> `7`] take_rows_flat)) >> simp[]) >>
   Cases_on `leafOnly` >>
-  simp[vat_wire_def,class_packet_def,do_clock_class_def,do_projection_def,
+  simp[class_dispatch,class_packet_def,do_clock_class_def,do_projection_def,
        GSYM APPEND_ASSOC,Excl "APPEND_ASSOC",take_pairs_pack]
 QED
 
