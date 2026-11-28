@@ -26,11 +26,11 @@ Theorem opm_common:
 Proof Induct >> simp[opm_same_def,ojd_same_def,opm_includes_def,EVERY_MEM]
 QED
 
-Triviality opm_cons_11[simp]:
+Theorem opm_cons_11[simp]:
   ojd_cons x v = ojd_cons y w <=> x = y /\ v = w
 Proof Cases_on `v` >> Cases_on `w` >> simp[ojd_cons_def,CONJ_ASSOC]
 QED
-Triviality opm_cons_stop[simp]:
+Theorem opm_cons_stop[simp]:
   (ojd_cons x v <> ([],z)) /\ (([],z) <> ojd_cons x v)
 Proof Cases_on `v` >> simp[ojd_cons_def]
 QED
