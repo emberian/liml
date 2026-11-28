@@ -105,4 +105,3 @@ Proof
   qexists_tac `row` >> simp[] >>
   drule df_select_replay >> simp[LET_THM,rg_resume_def]
 QED
-
