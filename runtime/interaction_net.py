@@ -193,6 +193,17 @@ class Names:
     def label(self, number):
         return self._labels[number]
 
+    def labels(self):
+        return list(self._labels)
+
+    def adopt(self, labels):
+        """Take a saved table before any name is numbered, so a saved worker's numbers keep their names."""
+        if (len(self._labels) != 1 or not isinstance(labels, list) or labels[:1] != ["local"]
+                or len(set(labels)) != len(labels) or not all(identifier(label) for label in labels)):
+            raise Refused("invalid saved name table")
+        self._labels = list(labels)
+        self._numbers = {label: number for number, label in enumerate(labels)}
+
 
 @dataclass
 class Slot:
@@ -655,14 +666,11 @@ class InteractionNet:
         return patches
 
     def snapshot(self):
-        """Serialize trusted continuation state, including order of fan-out and queued work."""
+        """Serialize continuation state: the worker's own dump, and the dataflow the graph keeps."""
         ports = {name: asdict(port) for name, port in self._ports.items()}
-        for name, port in ports.items():
-            for slot, record in port["slots"].items():
-                record.update(asdict(self._cell(name, slot)))
         archives = {n: {"origin": self._ticket_origins[n], "history": m.history}
                     for n, m in self._residents.items()}
-        return json_words.dumps(dict(version=5,
+        return json_words.dumps(dict(version=6, names=self._names.labels(), worker=self._state.dump(),
                                      frusta={n: v.snapshot() for n, v in self._frusta.items()},
                                      registrations=[asdict(n) for n in self._registrations],
                                      machines=archives, origin=self.origin, turn=self.turn, ports=ports,
@@ -679,7 +687,8 @@ class InteractionNet:
 
     @classmethod
     def resume(cls, image, permit, *, origin=None, machine=None, machine_cut=None):
-        """Rebuild the graph against destination grants, in a fresh worker. The image contains no grant."""
+        """Rebuild the graph in a fresh worker that loads the saved worker's dump: bindings, cursors,
+        payloads and the grant law. The host's permit is the destination's own."""
         def read(kind, value):
             if kind == "route" and isinstance(value, dict):
                 value = Route(**value)
@@ -689,10 +698,14 @@ class InteractionNet:
         try:
             data = json_words.loads(image)
             net = cls(permit, origin=data["origin"] if origin is None else origin, machine=machine)
-            number = net._names.number
-            version = data["version"]
-            if type(version) is not int or version not in (1, 2, 3, 4, 5) or not natural(data["turn"]):
+            if data["version"] != 6 or type(data["version"]) is not int or not natural(data["turn"]):
                 raise Refused("unsupported interaction image")
+            words = data["worker"]
+            if not isinstance(words, list) or not all(natural(word) for word in words):
+                raise Refused("invalid saved worker state")
+            net._names.adopt(data["names"])
+            if net._state.load(words):
+                raise RuntimeError("a fresh worker refused part of a saved image")
             net.turn = data["turn"]
             for name, saved in data["ports"].items():
                 # Serializers may reorder object keys. Declare a demand gate's
@@ -710,8 +723,7 @@ class InteractionNet:
                 for node, spec in reversed(missing.items()):
                     net.node(node, spec["op"], **spec["options"])
                 port = net._ports[name]
-                mode = saved["mode"] if version >= 2 else "signal"
-                if (saved["kind"], mode) != (port.kind, port.mode) or not natural(saved["revision"]):
+                if (saved["kind"], saved["mode"]) != (port.kind, port.mode) or not natural(saved["revision"]):
                     raise Refused("invalid saved port")
                 port.revision, port.value = saved["revision"], read(port.kind, saved["value"])
                 if port.op in ("count", "fold") and (port.value is None or not port.revision):
@@ -720,27 +732,16 @@ class InteractionNet:
                     raise Refused("saved slot signature changed")
                 for slot, record in saved["slots"].items():
                     binding = port.slots[slot]
-                    mode = record["mode"] if version >= 2 else "signal"
-                    if ((record["kind"], mode) != (binding.kind, binding.mode) or not natural(record["epoch"])
-                            or record["cursor"] is not None and not natural(record["cursor"])):
+                    if (record["kind"], record["mode"]) != (binding.kind, binding.mode):
                         raise Refused("invalid saved binding")
-                    provider = record["provider"]
-                    if not identifier(record["origin"]) or provider is not None and not identifier(provider):
-                        raise Refused("invalid binding origin or provider")
-                    value = read(binding.kind, record["value"])
-                    if not net._state.restore(
-                            number(name), number(slot), record["epoch"], number(record["origin"]),
-                            None if provider is None else number(provider), record["cursor"],
-                            None if value is None else payload_words(value)):
-                        raise RuntimeError("a fresh worker refused a saved binding")
-            frusta = data["frusta"] if version >= 5 else {}
+            frusta = data["frusta"]
             if set(frusta) != set(net._frusta):
                 raise Refused("missing or unexpected viewport residual")
             for name, residual in frusta.items():
                 net._frusta[name] = frustum_view.RankedViewport.restore(residual)
                 if net._ports[name].value is not None:
                     frustum_view.decode_patch(net._ports[name].value)
-            archives = data["machines"] if version >= 3 else {}
+            archives = data["machines"]
             if set(archives) != set(net._residents):
                 raise Refused("incomplete machine archive")
             if machine_cut is not None and not isinstance(machine_cut, dict):
@@ -779,7 +780,7 @@ class InteractionNet:
                     raise Refused("invalid pending view patch")
                 net._patches.append({"view": patch["view"], "value": read("text", patch["value"])})
             moved = net.origin != data["origin"]
-            if version >= 4 and not moved:
+            if not moved:
                 for row in data["registrations"]:
                     r = Route(**row["route"])
                     gate = net._demands.get(r.sink)

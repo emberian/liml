@@ -52,11 +52,34 @@ class LiveStateWire(unittest.TestCase):
         self.assertEqual(self.state.bind(1, 2, 9, None), 2)
         self.assertEqual(self.state.read(1, 2), (2, 9, None, None, None))
         self.assertEqual(self.state.mail(5, 1, 2, 1, 9, 8, True, True, [1]), 0)
-        self.assertFalse(self.state.restore(1, 2, 7, 0, 5, 3, [1]))
-        self.assertTrue(self.state.restore(1, 3, 7, 0, 5, 3, [1]))
-        self.assertEqual(self.state.read(1, 3), (7, 0, 5, 3, [1]))
+        image = self.state.dump()
+        with LiveState() as fresh:
+            self.assertEqual(fresh.load(image), 0)
+            self.assertEqual(fresh.read(1, 2), (2, 9, None, None, None))
+            self.assertEqual(fresh.law_read(5), (2, True))
+            self.assertEqual(fresh.dump(), image)
+            # A worker that already has this slot and this law refuses both saved items.
+            self.assertEqual(fresh.load(image), 2)
+            self.assertEqual(fresh.dump(), image)
         with self.assertRaises(RuntimeError):
             self.state._ask([2, 1], lambda reply: True)
+
+    def test_a_revocation_survives_snapshot_resume_and_fork(self):
+        state = self.state
+        self.assertEqual(state.bind(1, 2, 9, 5), 1)
+        self.assertEqual(state.claim(30, 6, [1]), True)
+        self.assertEqual(state.advance(30, 6, 0, [2]), 1)
+        self.assertEqual(state.law_read(5), (0, True))  # a token captured now cites law epoch 0
+        self.assertEqual(state.law(5, False), (1, False))
+        image = state.dump()
+        for _ in ("resume", "fork"):
+            with LiveState() as fresh:
+                self.assertEqual(fresh.load(image), 0)
+                self.assertEqual(fresh.mail(5, 1, 2, 1, 9, 4, True, True, [1]), 0)
+                self.assertIsNone(fresh.advance(30, 6, 0, [3]))  # the spent custody epoch stays spent
+                self.assertEqual(fresh.law(5, True), (2, True))
+                self.assertEqual(fresh.regraft(5, 3, 4, 7, 0, 0, True, [8]), (2, 0))
+                self.assertEqual(fresh.mail(5, 1, 2, 1, 9, 4, True, True, [1]), 2)
 
     def test_a_token_captured_before_a_revocation_is_refused_after_the_regrant(self):
         grant, world, authority, key = 5, 1, 2, 3

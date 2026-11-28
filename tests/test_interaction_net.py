@@ -166,21 +166,27 @@ class InteractionTests(unittest.TestCase):
         with self.assertRaises(Refused):
             InteractionNet.resume(json_words.dumps(image), allow)
 
-    def test_older_signal_only_image_restarts_with_signal_semantics(self):
+    def test_an_image_of_another_version_is_refused(self):
+        net = InteractionNet(allow)
+        net.source("line", "text")
+        data = json_words.loads(net.snapshot())
+        data["version"] = 5
+        with self.assertRaises(Refused):
+            InteractionNet.resume(json_words.dumps(data), allow)
+
+    def test_a_revocation_is_part_of_the_image(self):
         net = InteractionNet(allow)
         net.source("line", "text")
         net.node("v", "view")
         net.connect("line", "v")
+        net.revoke("line")
         net.publish("line", "incoming")
-        data = json_words.loads(net.snapshot())
-        data["version"] = 1
-        for port in data["ports"].values():
-            port.pop("mode")
-            port["options"].pop("mode", None)
-            for slot in port["slots"].values():
-                slot.pop("mode")
-        restored = InteractionNet.resume(json_words.dumps(data), allow)
-        self.assertEqual(restored.advance(), [{"view": "v", "value": "incoming"}])
+        resumed = InteractionNet.resume(net.snapshot(), allow)
+        fork = net.fork("elsewhere", allow)
+        self.assertEqual((resumed.advance(), fork.advance()), ([], []))
+        resumed.grant("line")
+        resumed.publish("line", "again")
+        self.assertEqual(resumed.advance(), [{"view": "v", "value": "again"}])
 
     def test_pending_readings_and_a_retired_route_in_a_fork(self):
         net = InteractionNet(allow)

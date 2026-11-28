@@ -28,7 +28,7 @@ def panel(kind, mode, permit=allow):
 
 
 class DemandTests(unittest.TestCase):
-    def test_canonical_key_order_and_older_screenshot_reopen_nested_gates(self):
+    def test_canonical_key_order_reopens_nested_gates(self):
         net = InteractionNet(allow)
         net.source("z", "text")
         net.demand("b", "z", listeners=("here",))
@@ -40,8 +40,6 @@ class DemandTests(unittest.TestCase):
         net.publish("z", "current")
         drain(net)
         data = json_words.loads(net.snapshot())
-        data["version"] = 3
-        del data["registrations"], data["frusta"]
         reopened = InteractionNet.resume(json_words.dumps(data, sort_keys=True), allow)
         self.assertEqual(reopened.value("a"), "current")
         self.assertEqual(reopened.active_registrations("z"), (net.route("b"),))

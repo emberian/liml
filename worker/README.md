@@ -10,6 +10,8 @@ grant law, guarded targets and custody heads, and answers one request line at a 
 |---|---|---|
 | `hol/liveStateScript.sml` | `ws_threading` | `ws_abs (ws_exec F st calls) = FOLDL hol_step (ws_abs st) calls`: any sequence of calls folds the steps of `interactionNet` (`irewire`, `ideliver`), `regraftGuard` (`set_policy`, `regraft_step`) and `endpointCustody` (`ec_step`). |
 | same | `wire_replaced_route_never_reappears`, `wire_revoked_provider_stays_silent`, `wire_revoked_token_never_resurrects`, `wire_custody_epoch_spent` | The epoch and revocation theorems restated on reply words, after an arbitrary later call sequence. |
+| same | `ws_resume_exact`, `wire_resume_replies` | Request 13 answers with the whole state as saved items and request 14 installs them. For every reachable state `st` (`ws_reachable_wf`): `ws_abs (FST (ws_step F ws_init (14 :: TL (SND (ws_step F st [13]))))) = ws_abs st`, and that fresh worker's replies to any later calls (other than 13 itself) equal `ws_run F st calls`. |
+| same | `wire_revocation_survives_resume`, `wire_revoked_token_dead_after_resume` | A provider revoked before the snapshot stays silent in the resumed worker until granted anew; a token captured before a revocation is refused after any calls, a snapshot, a resume and any calls after it. A fork is a second fresh worker loading the same answer. |
 | `liveStateServeScript.sml` | `ws_parse_show`, `ws_lines_show`, `ws_outs_show` | The request format parses back to the packet, and a standard input made of request lines yields the reply lines of `ws_run`. |
 | same | `serve_spec` | Characteristic-formula specification of the loop against CakeML's basis (`STDIO`, `INSTREAM_LINES`). |
 | `liveStateProgScript.sml` | `main_whole_prog_spec`, `liveState_semantics` | `whole_prog_spec`: for every standard input, standard output is `concat (ws_outs F ws_init lines)`. |
@@ -36,8 +38,11 @@ mentions it beyond its own input/output specification.
    for every such text. It does not state that reply k is written before request k+1 is read, which the
    client relies on.
 6. Out of memory: the machine may stop early. The client treats a dead worker as an error.
-7. The state lives only in the process. Nothing is journalled; a snapshot image is installed with request 4
-   and its contents are trusted. The grant law is not part of an image.
+7. The state lives only in the process. Nothing is journalled. A snapshot is the answer to request 13 and is
+   installed with request 14; the theorems cover an image that is returned unmodified to a worker that has done
+   nothing. An edited image is not detected: whoever can write one chooses the state it installs.
+8. Request 13 lists entries in the order they were first written, so its own reply is not a function of the
+   abstract state; `wire_resume_replies` excludes it.
 
 ## Rebuild
 

@@ -57,12 +57,13 @@ class LiveState(WordWorker):
         return (r[0], r[1], r[3] if r[2] else None, r[4] - 1 if r[4] else None,
                 r[6:] if r[5] else None)
 
-    def restore(self, sink, slot, epoch, birth, provider, cursor, value):
-        """Install a saved cell. Only a slot that was never bound or restored accepts one."""
-        peer = [0, 0] if provider is None else [1, provider]
-        words = [4, sink, slot, epoch, birth, *peer, 0 if cursor is None else cursor + 1,
-                 *self._optional(value)]
-        return self._ask(words, lambda r: len(r) == 1 and r[0] in (0, 1))[0] == 1
+    def dump(self):
+        """The worker's whole state as words: every cell, law, guarded target and custody head."""
+        return self._ask([13], lambda r: True)
+
+    def load(self, image):
+        """Install a dump. Return how many of its items the worker refused (0 for a fresh worker)."""
+        return self._ask([14, *image], lambda r: len(r) == 1)[0]
 
     def law(self, name, granted):
         """Grant or revoke one name. Return (law epoch, granted)."""

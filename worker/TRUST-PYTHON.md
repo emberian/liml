@@ -22,8 +22,8 @@ This lists what `examples/reactive_view.py` and `examples/membrane_interaction.p
 
 ## Images
 
-13. **Snapshots are trusted.** `snapshot` (657) reads every slot with request 3 and writes image version 5 with the port programs, output values, queue, subscribers and patches. `resume` (681) validates the shape in Python and installs each slot with request 4. The worker accepts any epoch, origin, provider, cursor and payload for a pristine slot, so whoever can edit an image can choose that state. The image must be stored and returned unmodified.
-14. **The grant law is not in an image.** A resumed or forked graph starts a fresh worker with every name granted. A revocation therefore does not survive `snapshot`/`resume` or `fork` unless the host repeats it, as `reactive_view.py` does on its fork. `ws_step` has no request that reads the whole law or restores a law epoch.
+13. **Snapshots are returned unmodified.** `snapshot` stores the worker's answer to request 13 (every cell, law, guarded target and custody head) beside the name table and the graph's own dataflow (port programs, output values, queue, subscribers, patches), as image version 6. `resume` gives the name table back to `Names` before any name is numbered, sends the saved words as request 14 to a fresh worker and raises unless it answers that no item was refused. Python no longer reads or installs a slot. `wire_resume_replies` covers the worker's side for an image that comes back as it was written; an edited image installs whatever it says.
+14. **The grant law is in the image.** A revocation made before `snapshot` holds in the resumed graph and in every fork without being repeated (`wire_revocation_survives_resume`, `wire_revoked_token_dead_after_resume`; `reactive_view.py` prints `inherited_revocation`, which the lax build changes). The host's `permit` callback is still the destination's own.
 15. **Queued envelopes in an image** are re-offered to the new worker and decided there.
 
 ## `membrane_interaction.py` only

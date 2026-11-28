@@ -27,18 +27,19 @@ A request is one line of decimal naturals, each followed by one space. The reply
 | 2 | `mail` | Offers an envelope. The worker accepts it when the host bit is set, the provider's grant is active, the route names the slot's current provider, epoch and origin, and the cursor is newer. Reply 0 discards it, 1 advances the cursor, 2 also reports a changed or event payload. |
 | 12 | `plan` | What `mail` would answer now. Changes nothing. |
 | 3 | `read` | The slot's epoch, origin, provider, cursor and payload. |
-| 4 | `restore` | Installs a saved slot. Only a slot that was never bound or restored accepts one. |
+| 4 | saved cell | An item of an image. Only a slot that was never bound or restored accepts one. |
 | 5, 6 | `law`, `law_read` | Grants or revokes a provider name, or reads its grant. Every name is granted until its first edit. |
 | 7, 8 | `regraft`, `object_read` | A guarded write under a captured grant token, and a read of its target. |
 | 9, 10, 11 | `claim`, `delegate`, `advance`, `owner_read` | Custody of an endpoint under an epoch that each accepted turn spends. |
+| 13, 14 | `dump`, `load` | The whole state as saved items, and their installation. Each item is accepted only where nothing has happened yet; `load` replies with the number refused. |
 
-The graph uses requests 1 to 6 and 12. It sends `plan` before a viewport or resident machine consumes an envelope, or a demand gate re-evaluates interest, and sends `mail` after that step succeeds. A step that raises leaves the envelope queued and the worker unchanged.
+The graph uses requests 1 to 3, 5, 6, 12, 13 and 14. It sends `plan` before a viewport or resident machine consumes an envelope, or a demand gate re-evaluates interest, and sends `mail` after that step succeeds. A step that raises leaves the envelope queued and the worker unchanged.
 
 ## What the graph still does
 
 Port, slot and origin names are strings in Python and numbers on the wire. Each graph numbers them in order of first use and never reuses a number. `"local"` is 0, the origin of a slot that was never bound. A payload is sent as the UTF-8 bytes of its compact JSON, one word per byte, and the worker compares payloads as word lists.
 
-The graph keeps the subscriber table and the FIFO queue, which choose the envelopes to attempt and their order. It calls the host's `permit(route)` and sends the answer as the host bit. It runs the node functions on what the worker returns. `snapshot()` reads every slot from the worker and writes image version 5. `resume()` starts a fresh worker and restores each saved slot. The grant law is not part of an image, so a resumed or forked graph starts with every name granted. `worker/TRUST-PYTHON.md` lists what is trusted of this Python.
+The graph keeps the subscriber table and the FIFO queue, which choose the envelopes to attempt and their order. It calls the host's `permit(route)` and sends the answer as the host bit. It runs the node functions on what the worker returns. `snapshot()` stores the worker's answer to request 13 in image version 6. `resume()` starts a fresh worker and sends that answer back as request 14, so bindings, cursors, payloads, the grant law, guarded targets and custody heads are those of the saved worker. `worker/TRUST-PYTHON.md` lists what is trusted of this Python.
 
 ## Checks
 

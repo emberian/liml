@@ -76,6 +76,13 @@ def run():
     search = settle(resumed)
     resumed.publish("rail", "Juniper shuttle at Platform 5")
     found = settle(resumed)
+    # A revocation made before a snapshot is part of the image: the fork is never told about it.
+    sealed = board(allow)
+    settle(sealed)
+    sealed.revoke("rail")
+    sealed.publish("channel", "rail")
+    heir = sealed.fork("coast", allow)
+    inherited = settle(heir)
     widget = board(allow, clicks=True)
     settle(widget)
     widget.publish("channel", "rail")
@@ -83,7 +90,7 @@ def run():
     widget.advance()  # both button presses are now queued on the pick port
     restored = InteractionNet.resume(widget.snapshot(), allow)
     click_patches = settle(restored)
-    return dict(initial=initial, reconnected=arrival, restricted_fork=denied,
+    return dict(initial=initial, reconnected=arrival, restricted_fork=denied, inherited_revocation=inherited,
                 clicks=click_patches, last_clicked=restored.value("last-picked"),
                 filtered=search, fresh_match=found)
 
