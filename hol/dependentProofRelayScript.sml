@@ -48,3 +48,40 @@ Theorem dpr_relay_residual:
              ~MEM row q.contracts
 Proof simp[MEM_FILTER,dpr_row_supported_def] >> metis_tac[]
 QED
+
+(* This is the exact query sent to the provider. Acceptance of covered
+   rows follows from previously admitted source judgments, so checking the
+   residual suffices, including when there is no new row to send. *)
+Definition dpr_outstanding_def:
+  dpr_outstanding proved sources target =
+    FILTER (λrow. ~dpr_row_supported proved sources target.fact row) target.contracts
+End
+
+Theorem dpr_delta_membership:
+  (!q cert. proved q cert ==> dpr_guard digest replay (site q) (rules q) (needs q) q cert) ==>
+  (common_value target.contracts (dpr_value target.fact) <=>
+   common_value (dpr_outstanding proved sources target) (dpr_value target.fact))
+Proof
+  simp[dpr_outstanding_def,common_value_exact,MEM_FILTER,dpr_admission_exact,
+       dpr_row_supported_def] >> metis_tac[]
+QED
+
+Theorem dpr_delta_admission:
+  let delta = dpr_outstanding proved sources target in
+  (!q cert. proved q cert ==> dpr_guard digest replay (site q) (rules q) (needs q) q cert) /\
+  target.contracts <> [] /\
+  (delta = [] \/
+    (replay_delta delta_scope delta (dpr_value target.fact) leaf /\
+     common_decision delta_scope delta_scope delta (dpr_value target.fact) = 0)) ==>
+  (dpr_guard hash verify here authority missing target graph <=>
+     target.issued = here /\ MEM target.fact missing /\
+     dpr_rule authority here target.fact = SOME target.contracts /\
+     verify (dpr_words hash here target.fact) target.contracts (dpr_value target.fact) graph)
+Proof
+  simp_tac bool_ss [LET_THM] >> strip_tac >>
+  `common_value (dpr_outstanding proved sources target) (dpr_value target.fact)`
+    by metis_tac[common_decision_exact,common_value_exact,MEM] >>
+  `common_value target.contracts (dpr_value target.fact)`
+    by metis_tac[dpr_delta_membership] >>
+  simp[dpr_admission_exact,GSYM common_value_exact] >> metis_tac[]
+QED
