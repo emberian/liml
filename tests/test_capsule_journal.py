@@ -48,6 +48,36 @@ class CapsuleJournalTests(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             return list(pool.map(run, range(2)))
 
+    def test_readmitted_method_edit_keeps_its_pending_read_after_layout_shrinks(self):
+        past, future = [10, 7, 1], [20, 8, 0]
+        host = [ask(90, 1), ask(91, 2), write(5)]
+        methods = [{"name": 90, "body": [{"tail": 10}]}, {"name": 91, "body": [{"tail": 20}]}]
+        old = {"host": host, "width": 4, "methods": methods}
+        revised = dict(old, width=1)
+        route = pin(20, 3, 50)
+        with Mesh(self.members) as mesh:
+            mesh.invoke(3, {"op": "publish-capsule-replies", "root": 50, "facts": [future]})
+            cut(mesh, 1, 0, facts=[past])
+            mesh.invoke(1, {"op": "start-capsule", "branch": 10, "program": old})
+            parked = mesh.advance(1, 10)
+            self.assertEqual((parked["status"], parked["pc"], parked["prefix"]), ("parked", 4, [past]))
+            cut(mesh, 2, 0, pins=[route], grants=[5])
+            for child in (11, 12):
+                stale = mesh.carry_capsule(1, 10, 70, 2, child, program=revised)
+                self.assertEqual((stale["status"], stale["offset"]), ("stale", 0))
+            cut(mesh, 2, 1, facts=[past], pins=[route], grants=[5])
+            tickets = [mesh.send_capsule_query(2, child) for child in (11, 12)]
+            image = mesh.invoke(2, {"op": "inspect", "branch": 11})
+            self.assertEqual((image["program"], image["pending"]["pc"]), (revised, 4))
+        with Mesh(self.members) as mesh:
+            # The first delivery finds the read parked. The second finds the
+            # reply already available from its sibling at the same pin.
+            for ticket in tickets:
+                result = mesh.receive_capsule_query(ticket)
+                self.assertEqual((result["status"], result.get("value"), result.get("prefix")),
+                                 ("wrote", 13, [past, future]))
+                self.assertEqual(mesh.receive_capsule_query(ticket), dict(result, duplicate=True))
+
     def test_advancing_a_parked_call_obeys_the_new_smaller_budget(self):
         a, b = [10, 7, 0], [20, 8, 1]
         with Mesh(self.members) as mesh:

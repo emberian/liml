@@ -7,6 +7,7 @@ last admitted cut, so a different custodian can decide how to read them.
 import hashlib
 
 from calculus.capsule import observation_words, program_words, run_capsule
+from calculus.methods import compile_pair
 from calculus.clockview import physical_key, raw_prefix, validate_charts
 from calculus.notation import fields, nat, sequence
 from . import capsule_evidence as evidence, json_words
@@ -42,12 +43,16 @@ def state_of(program, entry, prefix, raw_prefix, offers, origin, proposed):
             "pending": None, "next_slot": 0, "completed": None, "parent": None}
 
 
+def program_pair(state):
+    old = state["program"]
+    return old, state["proposed"] if state["proposed"] is not None else old
+
+
 def current(store, state, budget):
     cut = evidence.cut(store, {"op": "capsule-cut"})
     facts = evidence.facts(store, cut)
-    program = state["program"] if state["proposed"] is None else state["proposed"]
     options = {"charts": cut["charts"]} if cut.get("charts") else {}
-    decision = run_capsule(state["program"], program, state["entry"], state["prefix"], facts,
+    decision = run_capsule(*program_pair(state), state["entry"], state["prefix"], facts,
                            cut["grants"], nat(budget), kernel=store.kernel, **options)
     return cut, facts, dict(decision, cut_version=cut["version"], duplicate=False)
 
@@ -216,9 +221,24 @@ def fork(store, branch, state, req):
     return initialize(store, child, copy, descriptor, keep_failure=False)
 
 
+def archive_digest(state):
+    return digest([state["entry"], state["program"], state["prefix"]])
+
+
+def cursor_key(state, cursor):
+    if cursor["status"] == "parked":
+        return cursor["key"]
+    if cursor["status"] == "yield":
+        # Budget zero exposes the PC of an available read. Decode it in the
+        # layout used for this verdict; a prior layout can use another PC.
+        _, revised, _ = compile_pair(*program_pair(state))
+        return revised[cursor["pc"]]["ask"]["key"]
+    return None
+
+
 def issue(store, branch, state, result, pin, remaining):
     address = dict(pin, caller=store.world, branch=decimal_integer(branch),
-                   archive=digest([state["entry"], state["program"], state["prefix"]]))
+                   archive=archive_digest(state))
     pending = state["pending"]
     if pending is None or any(pending["question"][k] != v for k, v in address.items()):
         slot = state["next_slot"]
@@ -288,15 +308,16 @@ def deliver(store, branch, state, reply):
     same_pin = any(all(p[k] == q[k] for k in ("world", "root", "key")) for p in cut["pins"])
     # A chart change can move this logical read while the retired physical pin
     # remains live for an unrelated read. Its reply cannot drive that future.
-    same_read = (active and same_pin and cursor["status"] in ("parked", "yield")
-                 and cursor["pc"] == pending["pc"] and physical_key(cut.get("charts", []), pending["key"]) == q["key"])
+    same_archive = active and q["archive"] == archive_digest(state)
+    same_read = (same_archive and same_pin and cursor_key(state, cursor) == pending["key"]
+                 and physical_key(cut.get("charts", []), pending["key"]) == q["key"])
     evidence.admit(store, reply)
     if active:
         state["pending"] = None
         store.save(branch, state)
     if same_read:
         result = tick(store, branch, state, pending["budget"])
-    elif active and same_pin and cursor["status"] in REPLAY_FAILURE:
+    elif same_archive and same_pin and cursor["status"] in REPLAY_FAILURE:
         result = dict(cursor, op="capsule-" + cursor["status"], enacted=False)
     else:
         result = {"op": "capsule-displaced", "status": "displaced", "duplicate": False,
