@@ -62,6 +62,10 @@ module Language {ℓ} (W Ticket : Type ℓ) {E : L.Ctx → Type} (basis : C.Basi
     ticket : ∀ {G} (t : Ticket) → Value G (λ _ → Ticket) (λ _ → t)
     unit : ∀ {G} → Value G (λ _ → Unit*) (λ _ → tt*)
     bit : ∀ {G} (b : Bool) → Value G (λ _ → Flag) (λ _ → lift b)
+    to-flag : ∀ {G} {A : G → Type ℓ} {v} → Value G A v →
+      Value G (λ g → Lift {j = ℓ} (A g)) (λ g → lift (v g))
+    from-flag : ∀ {G} {A : G → Type ℓ} {v} → Value G (λ g → Lift {j = ℓ} (A g)) v →
+      Value G A (λ g → lower (v g))
     same : ∀ {G A u} → Value G A u → Value G (λ g → u g ≡ u g) (λ _ → refl)
     apply : ∀ {G} {A : G → Type ℓ} {B : (g : G) → A g → Type ℓ} {f x} →
       Value G (λ g → (a : A g) → B g a) f → Value G A x → Value G (λ g → B g (x g)) (λ g → f g (x g))
