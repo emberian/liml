@@ -38,18 +38,20 @@ PROGRAMS = {
                           "interactionNetHarness.cml", "val inet_wire = saq_service;"),
     "circleTransportWorker": ("circleTransport.sexp", "circleTransport",
                               "interactionNetHarness.cml", "val inet_wire = ct_wire;"),
-    # Whole programs compiled inside the logic. Their assembly comes from the
-    # proof build in worker/, not from compile-native.sh, so there is no exported AST or driver.
-    "liveStateWorker": (None, "liveState", None, None),
-    "liveStateLaxWorker": (None, "liveStateLax", None, None),
+    # The state worker is a vat (deep/hol/wstate): a whole program compiled inside the logic.
+    # Its assembly comes from the proof build in deep/hol/wstatec, not from compile-native.sh,
+    # so there is no exported AST or driver, and it links with its own four-call FFI.
+    "liveStateWorker": (None, "wsvat", None, None),
+    "liveStateLaxWorker": (None, "wsvatLax", None, None),
 }
+VAT_FFI = CAKE.parent / "deep" / "wstate" / "ws_ffi.c"
 
 
 def compile_archives(check, program="vat-worker"):
     kernel, prefix, driver_name, entry = PROGRAMS[program]
     if kernel is None:
         raise SystemExit(f"{prefix}-*.S.gz is the output of CakeML's in-logic compiler. "
-                         "Rebuild it with the Holmakefile in worker/.")
+                         "Rebuild it with the Holmakefile in deep/hol/wstatec.")
     toolchain = os.environ.get("CAKE_DIR")
     if not toolchain:
         raise SystemExit("Set CAKE_DIR to the bootstrapped CakeML v3400 directory")
@@ -90,15 +92,17 @@ def native_worker(program="vat-worker"):
     archive = GENERATED / f"{prefix}-{target}.S.gz"
     if not archive.is_file():
         if PROGRAMS[program][0] is None:
-            raise SystemExit(f"Missing {archive.name}. Restore the shipped archive, or rebuild it in worker/.")
+            raise SystemExit(f"Missing {archive.name}. Restore the shipped archive, "
+                             "or rebuild it in deep/hol/wstatec.")
         raise SystemExit(f"Missing {archive.name}. Restore the shipped archive, or set CAKE_DIR "
                          f"to CakeML v3400 and run cake/{program} --regenerate.")
-    ffi = GENERATED / "basis_ffi.c"
+    vat = PROGRAMS[program][0] is None
+    ffi = VAT_FFI if vat else GENERATED / "basis_ffi.c"
     # Select the cache by input bytes, including the compiler command and linker
     # arguments, so switching checkouts or compilers cannot reuse a stale worker.
     # The upstream FFI needs the timeval declaration explicitly on musl.
-    c_flags = ["-O2", "-include", "sys/time.h"]
-    link_flags = ["-lm"]
+    c_flags = ["-O2"] if vat else ["-O2", "-include", "sys/time.h"]
+    link_flags = [] if vat else ["-lm"]
     if sys.platform == "linux":
         link_flags += ["-Wl,-z,noexecstack"]
     inputs = (sys.platform.encode(), target.encode(), os.fsencode(repr((cc, c_flags, link_flags))),
@@ -115,7 +119,7 @@ def native_worker(program="vat-worker"):
             assembly = temp / "worker.S"
             with gzip.open(archive, "rb") as src, assembly.open("wb") as out:
                 shutil.copyfileobj(src, out)
-            obj = temp / "basis_ffi.o"
+            obj = temp / "ffi.o"
             subprocess.run([*cc, *c_flags, "-c", ffi, "-o", obj], check=True)
             subprocess.run([*cc, assembly, obj, *link_flags, "-o", temp / "worker"], check=True)
             os.replace(temp / "worker", binary)

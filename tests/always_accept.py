@@ -46,8 +46,8 @@ def differing(shipped, lax):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--shipped", help="worker executable (default: link cake/generated/liveState-*.S.gz)")
-    parser.add_argument("--lax", help="lax executable (default: link cake/generated/liveStateLax-*.S.gz)")
+    parser.add_argument("--shipped", help="worker executable (default: link cake/generated/wsvat-*.S.gz)")
+    parser.add_argument("--lax", help="lax executable (default: link cake/generated/wsvatLax-*.S.gz)")
     parser.add_argument("--record", type=Path, help="directory that receives every run's output")
     parser.add_argument("--before", type=Path, help="directory holding main-<demo>.out from before the change")
     args = parser.parse_args()

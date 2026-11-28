@@ -1,5 +1,9 @@
 """The worker's routing decisions on the wire and through a graph. Run python3 -m unittest cake.liveStateChecks."""
 import itertools
+import os
+from pathlib import Path
+import signal
+import tempfile
 import unittest
 
 from cake.liveStateBackend import LiveState
@@ -80,6 +84,41 @@ class LiveStateWire(unittest.TestCase):
                 self.assertEqual(fresh.law(5, True), (2, True))
                 self.assertEqual(fresh.regraft(5, 3, 4, 7, 0, 0, True, [8]), (2, 0))
                 self.assertEqual(fresh.mail(5, 1, 2, 1, 9, 4, True, True, [1]), 2)
+
+    def test_a_killed_worker_is_rebuilt_from_its_journal(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            journal = Path(scratch) / "worker.journal"
+            first = LiveState(journal=journal)
+            self.assertEqual(first.bind(1, 2, 9, 5), 1)
+            self.assertEqual(first.law(5, True), (1, True))
+            self.assertEqual(first.regraft(5, 3, 4, 7, 1, 0, True, list(range(200))), (0, 1))
+            self.assertEqual(first.law(5, False), (2, False))
+            self.assertEqual(first.claim(30, 6, [1]), True)
+            self.assertEqual(first.advance(30, 6, 0, [2]), 1)
+            image = first.dump()
+            os.kill(first.process_id(), signal.SIGKILL)
+            with self.assertRaises((RuntimeError, BrokenPipeError)):
+                first.law_read(5)
+            first.close()
+            with LiveState(journal=journal) as second:
+                self.assertEqual(second.dump(), image)
+                self.assertEqual(second.mail(5, 1, 2, 1, 9, 4, True, True, [1]), 0)
+                self.assertEqual(second.object_read(7), (1, list(range(200))))
+                self.assertIsNone(second.advance(30, 6, 0, [3]))
+                self.assertEqual(second.law(5, True), (3, True))
+                self.assertEqual(second.regraft(5, 3, 4, 7, 1, 1, True, [8]), (2, 1))
+                final = second.dump()
+            with LiveState(journal=journal) as control:
+                self.assertEqual(control.dump(), final)
+            # Tooth: the second record is the bind request. With its first digit changed
+            # the rebuilt worker never bound the slot.
+            data = bytearray(journal.read_bytes())
+            self.assertEqual(bytes(data[64 + 5:64 + 7]), b"1 ")
+            data[64 + 5] ^= 1
+            journal.write_bytes(data)
+            with LiveState(journal=journal) as third:
+                self.assertEqual(third.read(1, 2)[0], 0)
+                self.assertNotEqual(third.dump(), final)
 
     def test_a_token_captured_before_a_revocation_is_refused_after_the_regrant(self):
         grant, world, authority, key = 5, 1, 2, 3

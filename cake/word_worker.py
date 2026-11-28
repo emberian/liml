@@ -10,7 +10,7 @@ from .replay import native_worker
 
 
 class WordWorker:
-    def __init__(self, program, setting, handshake, executable=None, *, megabytes=None):
+    def __init__(self, program, setting, handshake, executable=None, *, megabytes=None, settings=None):
         command = executable or os.environ.get(setting) or native_worker(program)
         self._program = program
         self._lock = threading.Lock()
@@ -18,6 +18,8 @@ class WordWorker:
         if megabytes is not None:
             # The CakeML runtime reserves its heap and stack at start, 1 GB each by default.
             environment = dict(os.environ, CML_HEAP_SIZE=str(megabytes), CML_STACK_SIZE=str(megabytes))
+        if settings:
+            environment = dict(os.environ if environment is None else environment, **settings)
         self._process = subprocess.Popen([command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          text=True, env=environment)
         try:

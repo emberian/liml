@@ -1,6 +1,6 @@
 # The worker that owns a live graph's routing state
 
-Every `InteractionNet` starts one `liveStateWorker` process and stops it when the graph is closed or collected. The worker holds each input slot's binding epoch, provider, origin, cursor and stored payload, and the grant law. The Python graph holds none of these. It reads them from the worker and asks the worker to decide every delivery. The first run links the shipped assembly with the same small C runtime as the other workers. Further runs use a content-addressed executable. Supported targets are Linux and macOS on arm64 and x86-64.
+Every `InteractionNet` starts one `liveStateWorker` process and stops it when the graph is closed or collected. The worker holds each input slot's binding epoch, provider, origin, cursor and stored payload, and the grant law. The Python graph holds none of these. It reads them from the worker and asks the worker to decide every delivery. The worker is a vat (`deep/hol/wstate`): the first run links the shipped assembly with its four-call transport `deep/wstate/ws_ffi.c`. Started with a journal path (`LiveState(journal=...)`), it records each request before answering and a later process on the same file rebuilds its state by replay. Further runs use a content-addressed executable. Supported targets are Linux and macOS on arm64 and x86-64.
 
 ```python
 from runtime.interaction_net import InteractionNet
@@ -50,6 +50,6 @@ python3 -m unittest cake.liveStateChecks
 python3 tests/always_accept.py
 ```
 
-The first runs the worker's decisions on the wire and through a graph. The second runs two demos on the shipped worker and on `liveStateLax`, a test-only build of the same program that accepts every check, and fails if a demo's output is the same on both.
+The first runs the worker's decisions on the wire and through a graph. The second runs two demos on the shipped worker and on `wsvatLax`, a test-only build of the same program that accepts every check, and fails if a demo's output is the same on both.
 
-The assembly archives `cake/generated/liveState-{arm8,x64}.S.gz` are produced by CakeML's in-logic compiler from the proof build in `worker/`. `cake/liveStateWorker --build` links the archive and prints the executable path. `--regenerate` and `--check` do not apply to this program. Set `LIVE_STATE_WORKER` to run a graph on another executable.
+The assembly archives `cake/generated/wsvat-{arm8,x64}.S.gz` are produced by CakeML's in-logic compiler from the proof build in `deep/hol/wstatec`. `cake/liveStateWorker --build` links the archive and prints the executable path. `--regenerate` and `--check` do not apply to this program. Set `LIVE_STATE_WORKER` to run a graph on another executable.

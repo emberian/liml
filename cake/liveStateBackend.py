@@ -3,7 +3,13 @@
 One method per request of `ws_step` in hol/liveStateScript.sml. Every method
 encodes its arguments as naturals, sends one line and decodes the one reply.
 Nothing is remembered here between calls.
+
+The worker is a vat (deep/hol/wstate). Given a journal path it records every
+request before answering it, and a worker started later on the same file
+rebuilds its state by replaying it. Without one the state lives in the process.
 """
+import os
+
 from runtime.language import decimal_text
 from .word_worker import WordWorker
 
@@ -11,8 +17,14 @@ from .word_worker import WordWorker
 class LiveState(WordWorker):
     """Own one native worker; use as a context manager or call close()."""
 
-    def __init__(self, executable=None):
-        super().__init__("liveStateWorker", "LIVE_STATE_WORKER", [41, 1], executable, megabytes=64)
+    def __init__(self, executable=None, *, journal=None):
+        # An inherited WS_JOURNAL would make every worker of this process share one file.
+        settings = {"WS_JOURNAL": "" if journal is None else os.fspath(journal)}
+        super().__init__("liveStateWorker", "LIVE_STATE_WORKER", [41, 1], executable, megabytes=64,
+                         settings=settings)
+
+    def process_id(self):
+        return self._process.pid
 
     @staticmethod
     def _line(words):
