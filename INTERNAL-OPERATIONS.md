@@ -2,6 +2,8 @@
 
 One primitive request returns a key and a Boolean. One branch installs a method that returns a Boolean scalar, the other a method that returns a key–ticket pair. A single typed call site runs whichever driver arrives. Even when both runs reach the same world and receive the same second primitive answer, their certified receipts are distinguishable. The decoded reply types have two and four possible values respectively. `Heterogeneous.reply-types-distinct` proves that no equivalence can identify them. `Language.dispatch-exact` gives the general computation rule for any effectful producer of drivers. [Two branches, one typed client](cubical/InternalOperationResident.agda)
 
+The finite rank-one source also has a first-order word encoding. A checked elaborator installs its captured methods, and independent lexical clients can call them repeatedly. [Publishing a written resident](AUTHORED-RESIDENTS.md)
+
 ## What a resident constructs
 
 A rank-zero descriptor has four written fields. Reading them from left to right introduces the world of the call, the argument, the reply and the world where the method actually returns.
