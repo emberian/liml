@@ -1,7 +1,7 @@
 """Durable custody of a replayable lexical operation session."""
 
 from calculus.notation import fields, nat
-from . import json_words, scoped_checkpoint
+from . import json_words, scoped_checkpoint, scoped_lineage
 from .capsule_store import digest, first_event, packed
 from .language import decimal_integer, decimal_text
 from .vat import Refused
@@ -31,10 +31,13 @@ def pin(archive):
 
 
 def ticket(store, branch, state):
-    return {"format": "scoped-ticket/1", "world": store.world, "branch": decimal_integer(branch),
-            "revision": len(state["image"]["turns"]), "epoch": state["epoch"],
-            "origin": state["origin"], "image": digest(state["image"]),
-            "authority": digest([state["replay_policy"], state["live_policy"]])}
+    result = {"format": "scoped-ticket/1", "world": store.world, "branch": decimal_integer(branch),
+              "revision": len(state["image"]["turns"]), "epoch": state["epoch"],
+              "origin": state["origin"], "image": digest(state["image"]),
+              "authority": digest([state["replay_policy"], state["live_policy"]])}
+    if state.get("lineage"):
+        result["lineage"] = digest(state["lineage"])
+    return result
 
 
 def observation(store, branch, state):
@@ -55,8 +58,10 @@ def prior_registration(store, branch, registration):
     return dict(earlier["result"], duplicate=True)
 
 
-def register(store, branch, registration, image, origin, selected):
+def register(store, branch, registration, image, origin, selected, lineage=()):
     state = {"kind": "scoped", "image": image, "origin": origin, "epoch": 0, **selected}
+    if lineage:
+        state["lineage"] = lineage
     store.new_branch(branch, state)
     result = observation(store, branch, state)
     store.event(branch, op=registration["op"], registration=registration, result=result)
@@ -84,6 +89,8 @@ def seal(store, branch, state, root):
         raise Refused("immutable root has different contents")
     archive = {"format": "scoped-seal/1", "world": store.world, "branch": local_branch, "root": root,
                "revision": len(state["image"]["turns"]), "image": state["image"], "parent": state["origin"]}
+    if state.get("lineage"):
+        archive["lineage"] = state["lineage"]
     store.db.execute("INSERT INTO roots VALUES (?,?)", (key, packed({"kind": "scoped", "archive": archive})))
     store.event(branch, op="seal-scoped", root=root, revision=archive["revision"])
     return archive
@@ -110,14 +117,15 @@ def check_parent(store, archive):
             return
     image = archive["image"]
     prefix = dict(image, turns=image["turns"][:previous["revision"]])
-    if pin(previous) != parent or packed(previous["image"]) != packed(prefix):
+    if (pin(previous) != parent or packed(previous["image"]) != packed(prefix)
+            or packed(previous.get("lineage", [])) != packed(archive.get("lineage", []))):
         raise Refused("scoped image differs from the known parent history")
 
 
 def install(store, branch, req):
     fields(req, ["op", "branch", "archive", "live_policy", "replay_policy"])
     selected = policies(req)
-    archive = fields(req["archive"], ["format", "world", "branch", "root", "revision", "image", "parent"])
+    archive = fields(req["archive"], ["format", "world", "branch", "root", "revision", "image", "parent"], ["lineage"])
     origin = pin(archive)
     if archive["format"] != "scoped-seal/1" or origin["world"] == store.world:
         raise Refused("expected a scoped seal from another custodian")
@@ -136,10 +144,57 @@ def install(store, branch, req):
         raise Refused("scoped source pin has a different publication")
     check_parent(store, archive)
     # Each occupant pays its own replay policy, including on an existing pin.
-    scoped_checkpoint.verify(store.kernel, image, selected["replay_policy"])
+    lineage = archive.get("lineage", [])
+    scoped_lineage.verify(store, image, lineage, selected["replay_policy"])
+    if lineage and archive["parent"] is None and lineage[-1]["child"] != [origin["world"], origin["branch"]]:
+        raise Refused("scoped fork was sealed under a different child address")
     if stored is None:
         store.db.execute("INSERT INTO scoped_imports VALUES (?,?,?)", (*key, encoded))
-    return register(store, branch, registration, image, origin, selected)
+    return register(store, branch, registration, image, origin, selected, lineage)
+
+
+def fork_cut(store, parent, child, supplied, registration):
+    state = store.state(parent)
+    if (state.get("kind") != "scoped" or not isinstance(supplied, dict)
+            or packed([supplied.get("world"), supplied.get("branch")]) != packed([store.world, decimal_integer(parent)])):
+        raise Refused("fork requires a ticket from its scoped parent")
+    existing = prior_registration(store, child, registration)
+    if existing is not None:
+        if state["epoch"] != supplied.get("epoch"):
+            raise Refused("fork ticket predates the current parent authority")
+    elif packed(supplied) != packed(ticket(store, parent, state)):
+        raise Refused("stale or foreign scoped parent ticket")
+    return state, existing
+
+
+def fork_client(store, req):
+    fields(req, ["op", "branch", "ticket", "child", "program", "replay_policy", "live_policy"])
+    parent, child = decimal_text(nat(req["branch"])), decimal_text(nat(req["child"]))
+    if parent == child:
+        raise Refused("a scoped fork needs a new child branch")
+    selected = policies(req)
+    supplied = req["ticket"]
+    registration = {"op": req["op"], "parent": digest(supplied),
+                    "program": digest(req["program"]), "policy": digest(selected)}
+    with store.transaction(read=True):
+        state, previous = fork_cut(store, parent, child, supplied, registration)
+        if previous is not None:
+            return previous
+    # The owner admits the saved parent, and the child admits the edited
+    # program at that same observable prefix. Neither publishes a live turn.
+    if packed(state["replay_policy"]) != packed(selected["replay_policy"]):
+        scoped_checkpoint.verify(store.kernel, state["image"], state["replay_policy"])
+    image = scoped_checkpoint.edit_client(store.kernel, state["image"], req["program"], selected["replay_policy"])
+    edit = scoped_lineage.entry(supplied, req["child"], state["image"]["source"]["client"]["program"],
+                                image["source"]["client"]["program"])
+    with store.transaction():
+        current, previous = fork_cut(store, parent, child, supplied, registration)
+        if previous is not None:
+            return previous
+        lineage = [*current.get("lineage", []), edit]
+        result = register(store, child, registration, image, None, selected, lineage)
+        store.event(parent, op=req["op"], child=req["child"], cut=supplied, created=result["ticket"])
+        return result
 
 
 def consumed(store, branch, state, received, command):
@@ -212,6 +267,6 @@ def handle(store, branch, state, req):
     if op in ("inspect-scoped", "reopen-scoped"):
         fields(req, ["op", "branch"])
         if op == "reopen-scoped":
-            scoped_checkpoint.verify(store.kernel, state["image"], state["replay_policy"])
+            scoped_lineage.verify(store, state["image"], state.get("lineage", []), state["replay_policy"])
         return observation(store, branch, state)
     raise Refused("unknown scoped session operation")

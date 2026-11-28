@@ -526,6 +526,8 @@ class Store:
     def turn(self, req):
         if not isinstance(req, dict) or not isinstance(req.get("op"), str):
             raise ValueError("expected a request object")
+        if req["op"] == "fork-scoped-client":
+            return scoped_store.fork_client(self, req)
         if req["op"] == "step-scoped":
             return scoped_store.step(self, req)
         if req["op"] in ("answer-witness", "answer-fact"):
