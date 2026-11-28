@@ -19,7 +19,7 @@ module Protocol {ℓ} (K : Type ℓ) (F : K → Type ℓ) (gate : K → K → K)
   Audit : (q : K) → Payload q → Type ℓ
   Audit k p = Σ[ o ∈ O ] Path (Σ K Payload) (q o i0 , packets o i0) (k , p)
 
-  module C = ConversionFrameRequest.Requests.At K F gate x A Audit using (module Frame; module Return; module Retarget; reply; callback; stamp; resumed; request-clock)
+  module C = ConversionFrameRequest.Requests.At K F gate x A Audit using (module Frame; module Return; module Retarget; destination; reply; callback; stamp; resumed; request-clock)
   module Frame = C.Frame using (Point; Trip; join; Paused)
 
   module Archive (o : O) where
