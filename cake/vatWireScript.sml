@@ -520,8 +520,12 @@ Definition class_packet_def:
         LENGTH edges :: LENGTH catalog :: (pack_pairs ranks ++ (pack_pairs edges ++ FLAT catalog))
 End
 
-Triviality class_dispatch:
-  vat_wire (15 :: ws) = do_clock_class ws
+(* Reduce these opcodes on an open tail before substituting framed
+   payloads, which the full dispatcher would duplicate in every branch. *)
+Triviality framed_dispatch:
+  vat_wire (14 :: ws) = do_common_witness ws /\
+  vat_wire (15 :: ws) = do_clock_class ws /\
+  vat_wire (16 :: ws) = do_transport ws
 Proof simp[vat_wire_def]
 QED
 Theorem wire_clock_class:
@@ -534,7 +538,7 @@ Proof
   `take_rows 7 (LENGTH catalog) (FLAT catalog) = SOME (catalog,[])`
     by (mp_tac (Q.SPECL [`catalog`,`[]`] (Q.INST [`width` |-> `7`] take_rows_flat)) >> simp[]) >>
   Cases_on `leafOnly` >>
-  simp[class_dispatch,class_packet_def,do_clock_class_def,do_projection_def,
+  simp[framed_dispatch,class_packet_def,do_clock_class_def,do_projection_def,
        GSYM APPEND_ASSOC,Excl "APPEND_ASSOC",take_pairs_pack]
 QED
 
@@ -550,7 +554,7 @@ Theorem wire_common_witness:
 Proof
   `take_cases (LENGTH rows) (pack_cases rows) = SOME (rows,[])`
     by metis_tac[take_cases_pack,APPEND_NIL] >>
-  simp[vat_wire_def,common_packet_def,do_common_witness_def,take_fields_append,
+  simp[framed_dispatch,common_packet_def,do_common_witness_def,take_fields_append,
        GSYM APPEND_ASSOC,Excl "APPEND_ASSOC"]
 QED
 
@@ -572,7 +576,7 @@ Theorem wire_transport:
 Proof
   `take_cases (LENGTH target) (pack_cases target) = SOME (target,[])`
     by metis_tac[take_cases_pack,APPEND_NIL] >>
-  simp[vat_wire_def,transport_packet_def,do_transport_def,take_cases_pack]
+  simp[framed_dispatch,transport_packet_def,do_transport_def,take_cases_pack]
 QED
 
 Theorem read_events_encode[simp]:
