@@ -3,7 +3,7 @@ module ClockDeloopingExamples where
 
 open import Cubical.Foundations.Prelude
 open import Cubical.Foundations.HLevels
-open import Cubical.Foundations.Equiv using (_≃_; fiber; invEquiv; _∙ₑ_)
+open import Cubical.Foundations.Equiv using (_≃_; fiber; invEquiv; invEq; _∙ₑ_)
 open import Cubical.Foundations.Equiv.Properties using (congEquiv)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Pointed.Base using (_→∙_)
@@ -14,6 +14,7 @@ open import Cubical.Algebra.Group.Base using (Group₀; GroupStr)
 open import Cubical.Algebra.Group.Morphisms using (GroupHom)
 import Cubical.HITs.Delooping.Two.Base as C
 import Cubical.HITs.EilenbergMacLane1 as EM
+import Cubical.HITs.S1 as Circle
 import Cubical.Homotopy.EilenbergMacLane.Properties as K
 import ClockRelationSection as R
 import ClockExtensionExamples as E
@@ -99,3 +100,51 @@ product-two-sections = Quotient.classify E.q× ∙ₑ isoToEquiv E.square-torsio
 c₆-unique-section : isContr (Quotient.Sections E.q₆)
 c₆-unique-section = isOfHLevelRespectEquiv 0 (invEquiv (Quotient.classify E.q₆))
   E.c₆-unique-torsion-lift
+
+-- The old free-clock program retains a specific generator. Changing its
+-- clock now tests that very generator, even if its public projection agrees
+-- with the projection of another generator admitting an extension.
+module FreeArchive (G : Group₀) where
+  module M = R.Algebra G
+  module F = R.NewEquation (λ _ → EM.EM₁ G) (λ _ → EM.emsquash)
+
+  archive : (g : fst G) → F.Archive M.pt
+  archive g = F.record-tick (EM.emloop g)
+
+  Extensions : fst G → Type
+  Extensions g = fiber (F.restrict {M.pt}) (archive g)
+
+  classify : (g : fst G) → Extensions g ≃ M.OrderTwo g
+  classify g = F.residual-for-tick (EM.emloop g) ∙ₑ M.M.relation (EM.emloop g)
+    ∙ₑ invEquiv (M.square-coordinates g)
+
+module SixReceipts where
+  open import Cubical.Data.Fin.Literals
+  open import Cubical.Data.Nat.Literals
+  open import Cubical.Data.Fin using (toℕ-injective)
+  module Private = FreeArchive E.C₆
+  module Public = FreeArchive E.C₂
+
+  publish : Private.F.Archive Private.M.pt → Public.F.Archive Public.M.pt
+  publish (s , e) = (λ z → K.inducedFun-EM₁ E.q₆ (s z)) , cong (K.inducedFun-EM₁ E.q₆) e
+
+  same-public-archive : publish (Private.archive 1) ≡ publish (Private.archive 3)
+  same-public-archive i .fst Circle.base = EM.embase
+  same-public-archive i .fst (Circle.loop j) = EM.emloop false j
+  same-public-archive i .snd j = EM.embase
+
+  one-fails : Private.Extensions 1 → ⊥
+  one-fails extension = E.c₆-naive-fails (fst (Private.classify 1) extension)
+
+  three-survives : isContr (Private.Extensions 3)
+  three-survives = center , Private.F.unique-extension (Private.archive 3) center
+    where center = invEq (Private.classify 3) (toℕ-injective refl)
+
+  -- Even a proof-relevant public guard cannot be simultaneously sound for
+  -- receipt 1 and complete for receipt 3. Its evidence transports along the
+  -- path between the entire two published programs, including their pins.
+  no-public-guard : ∀ {ℓ} (Guard : Public.F.Archive Public.M.pt → Type ℓ) →
+    (Guard (publish (Private.archive 1)) → Private.Extensions 1) →
+    (Private.Extensions 3 → Guard (publish (Private.archive 3))) → ⊥
+  no-public-guard Guard sound complete =
+    one-fails (sound (subst Guard (sym same-public-archive) (complete (fst three-survives))))
