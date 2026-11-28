@@ -278,12 +278,14 @@ class NativeKernel:
         default = Path(__file__).resolve().parents[1] / "cake" / "vat-worker"
         self.executable = executable or os.environ.get("VAT_KERNEL", default)
 
-    def packet(self, tokens):
-        """Send one natural-list request to the compiled semantic worker."""
+    def packet(self, tokens, *, allow_empty=False):
+        """Send one natural-list request. A worker can opt into empty-list replies."""
         request = " ".join(map(decimal_text, tokens)) + "\n"
         reply = subprocess.run([self.executable], input=request, text=True, capture_output=True)
         if reply.returncode:
             raise RuntimeError(f"CakeML worker exited {reply.returncode}: {reply.stderr.strip()}")
+        if allow_empty and reply.stdout == "\n":
+            return []
         fields = reply.stdout.split()
         if not fields or any(not word.isascii() or not word.isdigit() for word in fields):
             raise RuntimeError(f"invalid CakeML response {reply.stdout!r}")

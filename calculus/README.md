@@ -181,13 +181,15 @@ python3 -m calculus.script "$sources/historical-conversion.json" --fuel 2 > idle
 python3 -m calculus.conversion_functions form "$sources/clock-chooser.json" --capture swap.json 0 > choose.json
 python3 -m calculus.conversion_functions form "$sources/idle-return-function.json" --capture idle.json 0 > argument.json
 python3 -m calculus.conversion_functions inspect choose.json
-python3 -m calculus.conversion_functions apply choose.json argument.json > application.json
+python3 -m calculus.conversion_functions apply choose.json argument.json --fuel 8 > application.json
 python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["facts"]))' < "$sources/historical-conversion.json" > current.json
 python3 -m calculus.conversion_functions run application.json --live idle.json --facts current.json
 python3 -m calculus.conversion_functions run application.json --live swap.json --facts current.json
 ```
 
 `form` numbers its captured frames in command-line order. Depth zero selects the checkpoint’s most recent frame. `inspect` recovers the body and lexical environment from the saved word list. Both `run` commands use the same application file. Changing only the live history changes the selected reply from 21 to 30.
+
+On supported macOS and Linux hosts, `apply` sends the two package word lists to the standalone CakeML function worker. `--fuel` bounds the depth of application. `--backend native` requires the worker and `--backend reference` runs the Python evaluator. `run --budget` separately limits the receiving vat’s effect attempts.
 
 Use `--publish DIRECTORY` to stop after both applications have received a decision. Run `--restore DIRECTORY` to restore the warrant and settle the paused receiver with its own journal. Use `start-function` to form a value, `carry_function` to transfer it and `apply-function` to create a new value. Then `instantiate-function` links a script value to a pinned live history for `run-script`.
 
