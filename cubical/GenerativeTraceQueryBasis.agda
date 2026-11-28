@@ -6,18 +6,16 @@ open import Cubical.Data.Bool.Base using (Bool; true; false)
 open import Cubical.Data.Bool.Properties using (true≢false; false≢true)
 open import Cubical.Data.Empty.Base using (⊥; rec)
 open import Cubical.Data.List.Base using (List; []; _∷_; map; length)
-open import Cubical.Data.Maybe.Base using (Maybe; nothing; just; map-Maybe)
+open import Cubical.Data.Maybe.Base using (nothing; map-Maybe)
 open import Cubical.Data.Maybe.Properties using (just-inj)
 open import Cubical.Data.Nat.Base using (ℕ; zero; suc)
 open import Cubical.Data.Nat.Properties using (discreteℕ; znots; injSuc)
 open import Cubical.Data.Sigma.Base using (_×_)
 open import Cubical.Data.Sum.Base using (_⊎_; inl; inr)
 open import Cubical.Relation.Nullary.Base using (yes; no)
-import PureLambdaSyntax as L
-import GenerativeAnnotation as N
 import GenerativeWireImage as Image
 import GenerativeKeyCheckpoint as Key
-import GenerativeKeyContraction as K
+import GenerativeCompactHistory as Compact
 import GenerativeKeyTrace as T
 import GenerativeTraceObserver as O
 import GenerativePublishedTrace as Pub
@@ -45,28 +43,13 @@ ask (residual ij) [] = false , 0
 ask (residual (zero , j)) (s ∷ _) = O.field-at j (T.Stop.stored s)
 ask (residual (suc i , j)) (_ ∷ ss) = ask (residual (i , j)) ss
 
--- The smallest address decoder needed for the proof keeps the annotated
--- term through each step. Its stored words are synthesized, never trusted.
 addresses = map T.Stop.occurrence
 
 private
-  bind : ∀ {A B : Type} → Maybe A → (A → Maybe B) → Maybe B
-  bind (just x) f = f x
-  bind nothing _ = nothing
-
-  replay : ∀ {Γ a} → N.ExprCode Γ a → List (List ℕ) → Maybe (List T.Stop)
-  replay u [] = just []
-  replay u (p ∷ ps) = bind (K.step p u) λ { (v , _) →
-    map-Maybe (T.stop p (T.code v) ∷_) (replay v ps) }
-
-  reconstructs : ∀ {Γ a ss} {u v : N.ExprCode Γ a} → T.Steps ss u v →
-    replay u (addresses ss) ≡ just ss
-  reconstructs T.done = refl
-  reconstructs (T.more {p = p} {ss = ss} {v = v} e eq trail) =
-    cong (λ m → bind m λ { (x , _) → map-Maybe (T.stop p (T.code x) ∷_) (replay x (addresses ss)) })
-      (K.computes e)
-    ∙ cong (map-Maybe (T.stop p (T.code v) ∷_)) (reconstructs trail)
-    ∙ cong (λ ws → just (T.stop p ws ∷ ss)) eq
+  address-code : (ss : List T.Stop) →
+    Compact.compact ss ≡ map (λ p → Compact.at p nothing) (addresses ss)
+  address-code [] = refl
+  address-code (s ∷ ss) = cong (Compact.at (T.Stop.occurrence s) nothing ∷_) (address-code ss)
 
 -- Syntactic order on two indices, also serving as an induction principle
 -- for the minimality certificate of the first separating observation.
@@ -122,8 +105,10 @@ module At {im} (o : Image.Origin im) where
 
   address-recover : (a b : H.Authored) → addresses (fst a) ≡ addresses (fst b) → a ≡ b
   address-recover a b eq = H.recover a b (cong Pub.view
-    (just-inj _ _ (sym (reconstructs (snd (snd a)))
-      ∙ cong (replay (Key.original-key o)) eq ∙ reconstructs (snd (snd b)))))
+    (just-inj _ _ (sym (Compact.recover-stops (snd (snd a)))
+      ∙ cong (λ ps → map-Maybe Compact.Expansion.stops (Compact.expand (Key.original-key o) ps))
+          (address-code (fst a) ∙ cong (map (λ p → Compact.at p nothing)) eq ∙ sym (address-code (fst b)))
+      ∙ Compact.recover-stops (snd (snd b)))))
 
   data Result (a b : H.Authored) : Type where
     same : a ≡ b → Result a b

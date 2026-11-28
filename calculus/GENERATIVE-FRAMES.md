@@ -53,6 +53,18 @@ python3 -m calculus.generative_frame deliver offer.json --reply 9 --fact 0 10 4 
 
 The two histories can be distinguished at their first occurrence after the fork. For the pure source conversion, Agda proves that the transported permit agrees in both schedules. If a remote reply comes with the same fresh witness, an arrival proof valid in one schedule can be transported to the other. The reconstructed callbacks then return equal evidence, even when the types of keys, tickets and warrants have higher paths. [Histories, permits and callbacks after a join](../cubical/GenerativeKeyTraceGridMeaning.agda)
 
+### Carry the addresses and reconstruct the intermediates
+
+A long history can store the complete annotated key once per contraction. For transport, the original source and the sequence of root-relative addresses suffice to regenerate those terms. The following commands audit the full `joined.json` from the fork example, archive just the addresses with the original source, and reconstruct an ordinary v2 cursor.
+
+```sh
+python3 -m calculus.generative_compact pack joined.json -o addresses.json
+python3 -m calculus.generative_compact unpack addresses.json -o restored.json
+python3 -m calculus.generative_frame resume restored.json --fact 0 10 4 -o restored-offer.json
+```
+
+Packing checks every claimed intermediate before dropping it. Unpacking opens the original source and capture, then contracts each address at the annotated term reached by its prefix. Each reconstructed stop agrees with the corresponding original stop, including every intermediate word. This representation can travel as a proposed source history. A publisher expands mixed or address-only proposals in one pass and submits the full reconstructed preimage to its usual independent checker before issuing a publication root. Callbacks and grants are still admitted at the receiving cut. [Exact reconstruction and mixed claims](../cubical/GenerativeCompactHistory.agda) · [Word-level round trip](../cubical/GenerativeCompactHistoryWire.agda)
+
 ### Run a projected copy
 
 The example in `generative-source.json` was written in a scope with tickets 4 for key 10 and 6 for key 20. Its four annotated operands need only key 10 and ticket 4. To save that smaller execution environment, present both original grants at compilation. Keep the resulting image for the next two commands.
