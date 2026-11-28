@@ -109,4 +109,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
     second-pack : ∀ {x y} → Res.Realizes x y →
       Res.Realizes x (I.second {Ω = Ω} {A = A} {B = B} (I.pack {Ω = Ω} {A = A} {B = B} x y))
     second-pack {x} {y} = Res.preconvert x (L.eq-beta-second (fst x) (fst y) , refl)
-

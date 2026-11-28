@@ -133,5 +133,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
     (B : (z : Tel) → I.World (cut z) → Type ℓ) →
     B (ancestor k s) (project-to k s x) ≃ B (ancestor k t) (project-to k t y)
   ancestral-evidence k p h B = pathToEquiv (λ i → B (ancestor k (p i)) (ancestor-worlds k p h i))
-
-

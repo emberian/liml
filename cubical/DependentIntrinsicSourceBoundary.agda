@@ -138,4 +138,3 @@ readback-head = refl
 
 no-intrinsic-readback : S.Expr pinned (S.Name pinned) (Out.emit (Out.normalize source)) → ⊥
 no-intrinsic-readback e = false≢true (snd (V.intrinsic-scope e tt true))
-

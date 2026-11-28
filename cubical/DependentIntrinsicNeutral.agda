@@ -93,4 +93,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
       backward {Ω = Ω} (λ i γ v → B (γ , fst (D.sound e (I.env Ω γ) i) , fst (p i γ)) v)
         (L.secondN n) (L.eq-second e) (λ i γ → snd (p i γ))
         (S.second {Ω = Ω} {A = A} {B = B} F H d)
-

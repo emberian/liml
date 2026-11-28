@@ -80,4 +80,3 @@ module Pinned where
 
   incompatible : M.S.Expr pinned (M.S.Name pinned) (Out.emit certified) → ⊥
   incompatible e = false≢true (snd (M.intrinsic-scope e tt true))
-
