@@ -57,7 +57,7 @@ class Mesh(MembraneRoutes, ScopedTransportRoutes):
                 "deliver-scoped-ground", "settle-scoped-transport", "install-circle-warrant", "install-membrane", "seal-membrane",
                 "import-membrane-proposal", "membrane-question",
                 "deliver-membrane", "read-channel", "recall-channel",
-                "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness",
+                "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness", "deliver-environment-query",
                 "deliver-callback", "answer-callback", "recall-callback",
                 "deliver-capsule", "answer-capsule", "recall-capsule",
                 "seal-capsule", "install-capsule", "seal-conversion", "install-conversion",
@@ -119,6 +119,24 @@ class Mesh(MembraneRoutes, ScopedTransportRoutes):
     def receive_scoped_ground(self, ticket):
         """Fetch the durable donor offer and replay its Candle theorem at the owner."""
         return self._receive_offer(ticket, "witness", delivery="deliver-scoped-ground")
+
+    def send_environment_witness(self, owner, branch, ticket):
+        """Issue only the rows still needed for the current primitive observation."""
+        route = self._send(owner, {"op": "question-environment-query", "branch": branch, "ticket": ticket})
+        q = route["question"]
+        if route["local"]:
+            return {"local": ticket}
+        self._obtain(owner, branch, "witness", q)
+        return {key: q[key] for key in ("caller", "branch", "slot", "world")}
+
+    def receive_environment_witness(self, ticket):
+        """Reopen the donor mailbox or discharge a fully covered fiber at the owner."""
+        if isinstance(ticket, dict) and set(ticket) == {"local"}:
+            cut = ticket["local"]
+            if not isinstance(cut, dict) or "world" not in cut or "branch" not in cut:
+                raise ValueError("expected the receiving environment query ticket")
+            return self._send(cut["world"], {"op": "reuse-environment-query", "branch": cut["branch"], "ticket": cut})
+        return self._receive_offer(ticket, "witness", delivery="deliver-environment-query")
 
     def send_witness(self, world, branch):
         """Start the call and retain its reply at the producer for later delivery."""

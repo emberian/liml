@@ -16,22 +16,28 @@ def _state(store, branch):
     return state
 
 
-def _cut_reader(store, graph, rows):
-    pins, witnesses = {}, {}
+def _cut_reader(store, graph, rows, prepared):
+    from . import environment_questions
+    pins, witnesses, offers = {}, {}, {}
     for row in sequence(rows, "receiving query cut"):
         if isinstance(row, dict):
-            fields(row, ["query", "argument", "root", "claim"])
+            fields(row, ["query", "argument", "root", "claim"], ["ask", "carry"])
             address = graph.address(row["query"], row["argument"])
             if address[0] not in graph.leaves or graph.signatures[address[0]][1] != "Nat":
                 raise Refused("a Candle primitive query must return the chosen natural witness")
             destination = nat(row["root"]), environment_witness.claim(row["claim"])
             selected = witnesses
+            if "ask" in row:
+                environment_questions.check_route(store.world, row)
+                selected = offers
+            elif "carry" in row:
+                raise Refused("a carried proof needs a receiving witness route")
         else:
             name, arg, root, method = sequence(row, "receiving query observation", 4)
             address = graph.address(name, arg)
             destination = store.world, nat(root), nat(method)
             selected = pins
-        if address in pins or address in witnesses:
+        if address in pins or address in witnesses or address in offers:
             raise Refused("duplicate receiving query observation")
         selected[address] = destination
 
@@ -44,6 +50,8 @@ def _cut_reader(store, graph, rows):
         if address in witnesses:
             cut.reads.append(address)
             root, expected = witnesses[address]
+            if prepared is not None and root == prepared[0] and packed(expected) == packed(prepared[1]):
+                return prepared[2]
             return environment_witness.read(store, root, expected)
         return cut(name, argument)
 
@@ -58,7 +66,7 @@ def _reopen(kernel, state):
     return graph, graph.open(state["archive"])
 
 
-def _candidate(store, req, old):
+def _candidate(store, req, old, *, prepared=None):
     if old is None:
         graph = (RecursiveEnvironment(store.kernel, req["source"]) if "stage" in req else
                  QueryNetwork.from_source(store.kernel, req["source"]))
@@ -81,7 +89,7 @@ def _candidate(store, req, old):
         graph, base = _reopen(store.kernel, old)
         key = base.root
 
-    read, reads = _cut_reader(store, graph, req["cut"])
+    read, reads = _cut_reader(store, graph, req["cut"], prepared)
     extra, installation = {}, {}
     if isinstance(graph, RecursiveEnvironment):
         stage = nat(req["stage"] if "stage" in req else base.stage)
@@ -123,6 +131,9 @@ def handle(store, req):
     op = req["op"]
     if op == "publish-environment-witness":
         return environment_witness.publish(store, req)
+    if op in ("question-environment-query", "deliver-environment-query", "reuse-environment-query"):
+        from . import environment_questions
+        return environment_questions.handle(store, req)
     branch = decimal_text(nat(req.get("branch")))
     if op in ("start-environment-query", "renew-environment-query"):
         if op == "start-environment-query":
