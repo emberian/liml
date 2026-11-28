@@ -293,6 +293,16 @@ val _ = map translate [
 ];
 
 (* Portable certificates of observations over completions and donated facts. *)
+val _ = translate_no_ind gcdTheory.GCD_EFFICIENTLY;
+Theorem affine_gcd_induction[local]:
+  gcd_ind
+Proof
+  rw[fetch "-" "gcd_ind_def"] >> qid_spec_tac `v2` >> completeInduct_on `v1` >>
+  rpt strip_tac >> qpat_x_assum `!x y. _ ==> P x y` irule >>
+  rpt strip_tac >> gvs[] >> first_x_assum irule >> simp[]
+QED
+val _ = update_precondition affine_gcd_induction;
+
 val _ = List.app (ignore o translate o REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO]) [
   residentCalculusTheory.rc_sem_type_def,
   replyProtocolObservationTheory.rpo_address_def,replyProtocolObservationTheory.rpo_event_def,
@@ -306,6 +316,12 @@ val _ = List.app (ignore o translate o REWRITE_RULE [ml_translatorTheory.MEMBER_
   holeFutureCertificateTheory.hfc_view_def,
   holeFutureUniformTheory.hfu_number_def, holeFutureUniformTheory.hfu_learn_def,
   holeFutureUniformTheory.hfu_same_def, holeFutureUniformTheory.hfu_guard_def,
+  holeAffineGuardRowsTheory.hag_gap_def, holeAffineGuardRowsTheory.hag_modulus_def,
+  holeAffineGuardRowsTheory.hag_reject_def,
+  holeAffineGuardTheory.hag_coeff_def, holeAffineGuardTheory.hag_rows_def,
+  holeAffineGuardTheory.hag_impossible_def,
+  holeFutureUniformTheory.hfu_pin_var_def, holeFutureUniformTheory.hfu_specialize_def,
+  holeFutureUniformTheory.hfu_false_def,
   holeFutureUniformTheory.hfu_terms_def, holeFutureUniformTheory.hfu_head_terms_def,
   holeFutureUniformTheory.hfu_components_def, holeFutureUniformTheory.hfu_val_def,
   holeFutureUniformTheory.hfu_addr_def, holeFutureUniformTheory.hfu_fact_def,
