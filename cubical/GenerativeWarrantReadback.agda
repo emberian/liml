@@ -14,10 +14,10 @@ import GenerativeWarrantCongruence
 import DependentInterfaceNormalization
 
 module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
-  open GenerativeWarrantInterpretation.Model K T Answers
-  module C = GenerativeWarrantCongruence.Model K T Answers
-  module H = PureLambdaFullCoherence.Model K T
-  module O = DependentInterfaceNormalization.Model K T
+  open GenerativeWarrantInterpretation.Model K T Answers using (Carries; carry-chain; carry-conv; carry-lam; carry-first; module W; module B; module D)
+  open GenerativeWarrantCongruence.Model K T Answers using (carry-app; carry-pair; carry-second)
+  open PureLambdaFullCoherence.Model K T using (all-derivations)
+  open DependentInterfaceNormalization.Model K T using () renaming (module At to Interface)
 
   record Generators : Type ℓ where
     field
@@ -44,7 +44,6 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
   module Verified (laws : Generators) where
     private
       module Laws = Generators laws
-      open C using (carry-app; carry-pair; carry-second)
 
     forward : ∀ {Γ a} {s : G.Tel Γ} {A : G.Ty Γ a} {t u} (V : G.Valid s)
       (e : P.Step t u) (h : G.Has s A t) → Carries (P.equation e) h (R.preserves V e h)
@@ -93,7 +92,7 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
     normalized-warrant : ∀ {Γ a} {s : G.Tel Γ} {A : G.Ty Γ a} {t} (V : G.Valid s)
       (h : G.Has s A t) →
       fst (B.authored V (R.readback V h)) ≡
-      snd (O.At.normalize (B.worlds s) (B.family (B.worlds s) A) (t , fst (B.authored V h)))
+      snd (Interface.normalize (B.worlds s) (B.family (B.worlds s) A) (t , fst (B.authored V h)))
     normalized-warrant {s = s} {A} {t} V h = funExt λ γ →
       W.read-term normal ν γ ∙ sym (fromPathP (canonical γ))
         ∙ cong (subst (B.El A (ρ γ)) (D.normalization t (ρ γ))) (sym (W.read-term h ν γ))
@@ -107,14 +106,14 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
       canonical γ = subst
         (λ p → PathP (λ i → B.El A (ρ γ) (p i))
           (W.evalW h (ρ γ) (W.read-vars ν γ)) (W.evalW normal (ρ γ) (W.read-vars ν γ)))
-        (H.all-derivations (P.equation (P.normalize t)) (N.normalizes t) (ρ γ))
+        (all-derivations (P.equation (P.normalize t)) (N.normalizes t) (ρ γ))
         (forward V (P.normalize t) h (ρ γ) (W.read-vars ν γ))
 
     -- The returning resident is accepted at the exact transported evidence
     -- installed by the old interface, including its warrant and continuation.
     authored-normal : ∀ {Γ a} {s : G.Tel Γ} {A : G.Ty Γ a} {t} (V : G.Valid s)
       (h : G.Has s A t) → let Ω = B.worlds s ; F = B.family Ω A in
-      B.Old.Expr Ω F (O.At.emit Ω F (O.At.normalize Ω F (t , fst (B.authored V h))))
+      B.Old.Expr Ω F (Interface.emit Ω F (Interface.normalize Ω F (t , fst (B.authored V h))))
     authored-normal {s = s} {A} {t} V h = subst
       (λ w → B.Old.Expr (B.worlds s) (B.family (B.worlds s) A) (L.embed (L.nf t) , w))
       (normalized-warrant V h) (snd (B.authored V (R.readback V h)))
