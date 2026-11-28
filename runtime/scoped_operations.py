@@ -77,8 +77,7 @@ class Binding:
         return (2, self.provider.vat, self.provider.branch, self.epoch, *self.operation.words())
 
 
-def decode_export(words):
-    """Decode a complete first-class typed name. Possession is checked by the receiving fabric."""
+def _decode_export(words, attached):
     data = iter(words)
 
     def word():
@@ -97,6 +96,10 @@ def decode_export(words):
             return read_family(word, typ)
         raise Refused("invalid type in scoped export")
 
+    payload = None
+    if attached:
+        carrier = typ()
+        payload = carrier, decode_value(carrier, word())
     tag = word()
     site = None
     if tag == 2:
@@ -108,7 +111,18 @@ def decode_export(words):
     end = object()
     if next(data, end) is not end:
         raise Refused("trailing words in scoped export")
-    return Binding(op, site, epoch) if site is not None else op
+    received = Binding(op, site, epoch) if site is not None else op
+    return received, payload
+
+
+def decode_export(words):
+    """Decode a complete first-class typed name. Possession is checked by the receiving fabric."""
+    return _decode_export(words, False)[0]
+
+
+def decode_export_with_value(words):
+    """Decode a whole export-value delivery as (handle, (carrier, value))."""
+    return _decode_export(words, True)
 
 
 @dataclass(frozen=True)
@@ -222,8 +236,7 @@ class OperationFabric:
         event = deliveries[0]
         return Transit(sender, receiver, event.route, event.cursor, event.value)
 
-    def transfer(self, sender, receiver, handle):
-        """Transmit a first-class typed declaration or handler address to another vat."""
+    def _send_export(self, sender, receiver, handle, kind, prefix):
         if sender.fabric is not self or receiver.fabric is not self or handle not in sender.known:
             raise Refused("the sender does not hold this scoped export")
         op = handle.operation if isinstance(handle, Binding) else handle
@@ -231,13 +244,31 @@ class OperationFabric:
         if isinstance(handle, Binding):
             self._resolve(handle)
         self._grant("export", sender.address, receiver.address, op, handle if isinstance(handle, Binding) else None)
-        sent = self._deliver(sender.address, receiver.address, "export", handle.words())
-        received = decode_export(sent.words)
+        return self._deliver(sender.address, receiver.address, kind, (*prefix, *handle.words()))
+
+    def _admit_export(self, receiver, handle, sent, received):
         if received != handle:
             raise Refused("the delivered export disagrees with the issuing name")
         receiver.known.add(received)
         receiver.imports.append(sent)
         return received
+
+    def transfer(self, sender, receiver, handle):
+        """Transmit a first-class typed declaration or handler address to another vat."""
+        sent = self._send_export(sender, receiver, handle, "export", ())
+        return self._admit_export(receiver, handle, sent, decode_export(sent.words))
+
+    def transfer_with_value(self, sender, receiver, handle, carrier, value):
+        """Transmit one typed value and its scoped export in the same authorized delivery."""
+        carrier = value_type(carrier)
+        schema = plain_type_words(carrier)
+        encoded = encode_value(carrier, value)
+        prefix = (*schema, encoded)
+        sent = self._send_export(sender, receiver, handle, "export-value", prefix)
+        received, (actual_carrier, actual) = decode_export_with_value(sent.words)
+        if actual_carrier != carrier or encode_value(actual_carrier, actual) != encoded:
+            raise Refused("delivered export value differs from its typed payload")
+        return self._admit_export(receiver, handle, sent, received), actual
 
     def transfer_evidence(self, sender, receiver, rows):
         rows = tuple(tuple(row) for row in rows)

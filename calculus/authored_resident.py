@@ -5,11 +5,11 @@ Logical destination is carried in the payload. The vat's physical address is
 recorded independently by its existing routing machinery.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import count
 
 from runtime.operation_program import OperationAnswer, OperationCursor, OperationProgram, decode_value
-from runtime.scoped_operations import CallReceipt
+from runtime.scoped_operations import Binding, CallReceipt
 from runtime.vat import Refused
 
 
@@ -17,6 +17,11 @@ BOOL = "Bool"
 BITS = ("Pair", BOOL, BOOL)
 WIRE = ("Pair", BOOL, BITS)
 PRIMITIVE = {"wire": (WIRE, BITS)}
+# The context-bearing interface of a reusable operation. Each invocation
+# supplies (current logical cut, chosen argument). Its result carries the
+# reached cut and the source-level ticket and field for this particular call.
+REUSABLE = (BITS, WIRE)
+_OFFER = ("Pair", BOOL, ("Pair", BOOL, BITS))  # shape, capture, publication cut, suggestion
 
 
 class _Reader:
@@ -117,8 +122,9 @@ _READBACK = _record(["Nat", BOOL, BOOL, BOOL, BOOL, BOOL, BOOL], lambda a, b: ("
 
 
 class _Lower:
-    def __init__(self, *, audit):
+    def __init__(self, *, audit=False, publication=False):
         self.audit = audit
+        self.publication = publication
         self.fresh = count()
 
     def name(self, stem):
@@ -162,6 +168,19 @@ class _Lower:
                     def finish(ticket, badge):
                         return _record([depth, packet, key, world, argument, ticket, target if packet else badge], _pair)
                     return self.method(method, (argument, world, *env), target, finish)
+                if self.publication:
+                    call = _var("call")
+                    actual, call_world = {"snd": call}, {"fst": call}
+                    target = actual if packet else key
+                    body = self.method(method, (actual, call_world, *env), target,
+                                       contextual_return(packet, target))
+                    # Keep the attachment inside this exact frozen installation.
+                    # Forwarders can transmit it but cannot choose another pair.
+                    handler = OperationProgram.compile({**inputs, "call": BITS, "offered": _OFFER},
+                                                       PRIMITIVE, WIRE, body)
+                    install = _install_reusable("driver", handler, {"export": "driver"})
+                    metadata = {"return": _record([packet, key, world, argument], _pair)}
+                    return _run(inputs, {}, _OFFER, metadata, "offered", install)
                 parameter = _var("actual")
                 result_type = BITS if packet else BOOL
                 target = parameter if packet else key
@@ -173,6 +192,61 @@ class _Lower:
                 install = {"install": {"op": "decl", "handler": handler.source(), "argument": "actual",
                                        "as": "driver", "then": invoke}}
                 return {"declare": {"argument": BOOL, "reply": result_type, "bind": "decl", "then": install}}
+
+
+def contextual_return(packet, target):
+    def finish(ticket, badge):
+        return _pair(target, _pair(ticket, target if packet else badge))
+    return finish
+
+
+def _install_reusable(name, handler, then):
+    decl = f"{name}Declaration"
+    install = {"install": {"op": decl, "handler": handler.source(), "argument": "call", "as": name, "then": then}}
+    return {"declare": {"argument": BITS, "reply": WIRE, "bind": decl, "then": install}}
+
+
+@dataclass(frozen=True)
+class Offer:
+    """The public lexical binding, its suggested argument, and the cut at publication."""
+    binding: Binding
+    suggested: bool
+    world: bool
+
+    def check_at(self, vat):
+        if not isinstance(self.binding, Binding) or self.binding not in vat.known:
+            raise Refused("holder needs the installed authored binding")
+        handler = vat.fabric._resolve(self.binding)
+        if handler.code.input_types.get("offered") != _OFFER or "offered" not in handler.values:
+            raise Refused("this installation did not capture an authored offer")
+        _, (_, (world, suggested)) = handler.values["offered"]
+        if (type(self.suggested) is not bool or type(self.world) is not bool
+                or self.suggested != suggested or self.world != world):
+            raise Refused("public offer differs from the frozen installation")
+
+    def transfer(self, sender, recipient):
+        self.check_at(sender)
+        handle, (suggested, world) = sender.fabric.transfer_with_value(
+            sender, recipient, self.binding, BITS, (self.suggested, self.world))
+        return Offer(handle, suggested, world)
+
+
+@dataclass(frozen=True)
+class Publication:
+    """The issuer's account of creation. Only the Offer needs to cross vats."""
+    offer: Offer
+    packet: bool
+    captured_key: bool
+    producer_calls: tuple
+    _provider: object = field(repr=False, compare=False)
+
+    def implementation(self, provider):
+        """Inspect the installed source, frozen inputs, and links at its owning vat."""
+        if provider is not self._provider:
+            raise Refused("the requested authored method belongs to a different provider")
+        handler = provider.fabric._resolve(self.offer.binding)
+        return {"source": handler.code.source(), "inputs": dict(handler.values),
+                "operations": dict(handler.operations), "argument": handler.argument}
 
 
 @dataclass(frozen=True)
@@ -196,6 +270,17 @@ class Compiled:
     arity: int
     source: dict
     readback: OperationProgram
+    publication: dict
+
+    def publish(self, vat, primitive, world, slots=()):
+        """Run the private producer prefix, install its method, and export the live offer."""
+        inputs = self._inputs(world, slots)
+        start = len(vat.evaluations)
+        handle = vat.evaluate(self.publication, operations={"wire": primitive}, values=inputs)
+        runs = vat.evaluations[start:]
+        packet, (key, (cut, suggested)) = runs[-1].value
+        return Publication(Offer(handle, suggested, cut), packet, key,
+                           tuple(c for run in runs for c in run.calls), vat)
 
     def _inputs(self, world, slots):
         if len(slots) != self.arity or any(type(b) is not bool for b in (world, *slots)):
@@ -265,6 +350,7 @@ def compile_words(words, arity=0):
     try:
         source = _Lower(audit=False).producer(tree, env, _var("world"), inputs)
         body = _Lower(audit=True).producer(tree, env, _var("world"), inputs)
-        return Compiled(arity, source, OperationProgram.compile(inputs, PRIMITIVE, _READBACK, body))
+        publication = _Lower(publication=True).producer(tree, env, _var("world"), inputs)
+        return Compiled(arity, source, OperationProgram.compile(inputs, PRIMITIVE, _READBACK, body), publication)
     except RecursionError as error:
         raise Refused("authored source exceeds the host compiler stack") from error
