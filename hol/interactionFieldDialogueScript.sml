@@ -205,3 +205,62 @@ Proof
   strip_tac >> drule (GEN_ALL ifd_recut_fiber) >> strip_tac >>
   simp[ifd_all_def,ifd_section_def]
 QED
+
+(* A filler or a transport itself can be an arbitrary resident field
+   program, with its own saved prefix of subsidiary replies. Compare the
+   computed address in that program's lexical context to the required one.
+   This also works when two different index terms name the same address. *)
+Definition ifd_witness_def:
+  ifd_witness G env p answers fs addr =
+    case ifd_ask G env p answers fs of
+      RPOOpen (RPOResult actual z) =>
+        if addr = actual /\ rpa_admits fs addr z then SOME z else NONE
+    | _ => NONE
+End
+
+Theorem ifd_witness_exact:
+  ifd_witness G env p answers fs addr = SOME z <=>
+  ifd_ask G env p answers fs = RPOOpen (RPOResult addr z) /\ rpa_admits fs addr z
+Proof
+  Cases_on `ifd_ask G env p answers fs` >> simp[ifd_witness_def] >>
+  Cases_on `r` >> simp[] >> rw[] >> metis_tac[]
+QED
+
+(* A well-typed initial environment buys the final membership check from
+   source soundness. Empty or unfinished reply images do not mint a value. *)
+Theorem ifd_witness_typed:
+  rc_sem_env (rc_admits fs) G (rq_env env) ==>
+  (ifd_witness G env p answers fs addr = SOME z <=>
+    ?A. rp_inspect G env p answers fs = RPYield A z /\
+        addr = rpo_address (REVERSE answers ++ env) A)
+Proof
+  strip_tac >> simp[ifd_witness_exact,ifd_ask_def] >>
+  Cases_on `rp_inspect G env p answers fs` >> simp[] >>
+  eq_tac >> strip_tac >> gvs[] >> metis_tac[rp_yield_typed,rpa_field_typed]
+QED
+
+(* Programs choose a saved answer prefix using the offered value x and,
+   for old members, their held witness y. Their code is interpreted under
+   those lexical parameters at the receiving cut. *)
+Definition ifd_program_graft_def:
+  ifd_program_graft addr old fresh held G env B mover moved filler filled =
+    ifd_graft addr old fresh held
+      (λx y. ifd_witness (RNat::RNat::G) (y::x::env) mover (moved x y) fresh
+                          (rpo_address (x::env) B))
+      (λx. ifd_witness (RNat::G) (x::env) filler (filled x) fresh
+                        (rpo_address (x::env) B))
+End
+
+Theorem ifd_program_section:
+  ifd_section addr fresh (λx z. rc_sem_type (rc_admits fresh) (rq_env (x::env)) B z)
+    (ifd_program_graft addr old fresh held G env B mover moved filler filled) <=>
+  (!x. rpa_admits old addr x /\ rpa_admits fresh addr x ==>
+      ?y z. held x = SOME y /\
+            ifd_witness (RNat::RNat::G) (y::x::env) mover (moved x y) fresh
+                        (rpo_address (x::env) B) = SOME z) /\
+  (!x. ~rpa_admits old addr x /\ rpa_admits fresh addr x ==>
+      ?z. ifd_witness (RNat::G) (x::env) filler (filled x) fresh
+                      (rpo_address (x::env) B) = SOME z)
+Proof
+  simp[ifd_program_graft_def,ifd_graft_exact,ifd_witness_exact,rpa_field_typed,GSYM CONJ_ASSOC]
+QED
