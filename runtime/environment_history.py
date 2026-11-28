@@ -12,7 +12,7 @@ from .vat import Refused
 HISTORICAL = int.from_bytes(b"LIML.history/1", "big")
 
 
-def _reconstruct(store, world, root):
+def open_seal(store, world, root):
     seal = store.one("SELECT content FROM roots WHERE id=?", decimal_text(root))
     if (not isinstance(seal, dict) or seal.get("kind") != "environment-query"
             or seal.get("world") != world or seal.get("root") != root):
@@ -29,7 +29,12 @@ def _reconstruct(store, world, root):
         raise Refused("unknown historical query image format")
     # Reconstruct the original lexical controls, typed value and proof at the
     # immutable cut. Current primitive authority belongs to the receiving run.
-    image = producer.open(archive)
+    return seal, producer, producer.open(archive)
+
+
+def _reconstruct(store, world, root):
+    seal, producer, image = open_seal(store, world, root)
+    ticket = seal["ticket"]
     statement, proof = image.root_citations
     if proof is None:
         raise Refused("a pending historical query has no completed root proof")

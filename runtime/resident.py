@@ -543,6 +543,12 @@ class Store:
         if req["op"] == "publish-scoped-map-audit":
             from . import scoped_map_audit
             return scoped_map_audit.publish(self, req)
+        if req["op"] in ("export-clock-section", "install-clock-section", "align-clock-section"):
+            from . import clock_section_transfer
+            return clock_section_transfer.handle(self, req)
+        if req["op"] == "publish-clock-section":
+            from . import clock_section
+            return clock_section.publish(self, req)
         if req["op"] == "publish-clock-port":
             from . import clock_port
             return clock_port.publish(self, req)

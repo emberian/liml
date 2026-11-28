@@ -18,11 +18,12 @@ def _state(store, branch):
 
 def _cut_reader(store, graph, rows, prepared):
     from functools import partial
-    from . import clock_port, environment_fiber_store, environment_history, environment_knowledge
+    from . import clock_port, clock_section, environment_fiber_store, environment_history, environment_knowledge
     from . import environment_observation, environment_questions, observation_arena
     # Each method family shares its replay cache across aliases in this evaluation.
     bindings = {
         "clock_port": partial(clock_port.bind, store, graph, cache={}),
+        "clock_section": partial(clock_section.bind, store, graph, cache={}),
         "family": partial(environment_fiber_store.bind, store, graph, cut_reader=_cut_reader, cache={}),
         "historical": partial(environment_history.bind, store, graph, cache={}),
         "knowledge": partial(environment_knowledge.bind, store, graph),
@@ -170,9 +171,10 @@ def _candidate(store, req, old, *, prepared=None):
 def confirm_cut(store, state):
     # Most evidence names immutable roots. Survey game methods also cite a
     # mutable owner ticket, which must survive until this result is committed.
-    from . import clock_port, observation_arena
+    from . import clock_port, clock_section, observation_arena
     observation_arena.check_consumed(store, state, {"survey_game": observation_arena.KIND,
-                                                   "clock_port": clock_port.KIND, "clock_choice": clock_port.KIND})
+                                                   "clock_port": clock_port.KIND, "clock_choice": clock_port.KIND,
+                                                   "clock_section": clock_section.KIND})
 
 
 def seal(store, state, root):

@@ -336,6 +336,12 @@ class RecursiveImage:
         return {"format": "finite-query-derivation/1", "source": self.environment.source_id,
                 "root": positions[_logical(self._image.root)], "nodes": nodes}
 
+    def concluded_primitives(self):
+        for name, arg, value, proof, origin in self._image.concluded_primitives():
+            kind, alias = name.split(":", 1)
+            if kind == "p":
+                yield alias, arg, value, proof, origin
+
     def primitive_evidence(self):
         """Ordered primitive uses, including repeats, with their actual public origins."""
         if self.value is None:

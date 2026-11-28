@@ -115,6 +115,12 @@ class QueryImage:
                            **({"origin": list(node.origin)} if node.origin else {})}
                           for (name, argument), node in self.nodes.items()]}
 
+    def concluded_primitives(self):
+        """Each reached and paid leaf once, including leaves of a suspended call."""
+        for (name, argument), node in self.nodes.items():
+            if name in self.network.leaves and node.proof is not None:
+                yield name, argument, node.value, node.proof, node.origin
+
     def repair(self, read):
         """Reacquire at a single receiving snapshot, which may withhold reads."""
         return self.network._evaluate(self.root, read, self.nodes, self._judgments)
