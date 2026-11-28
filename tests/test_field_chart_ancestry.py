@@ -38,14 +38,19 @@ class FieldChartAncestry(unittest.TestCase):
                 mesh.invoke(donor, {"op": "publish-field-forecast", "root": provider["root"], "arity": 1,
                                     "slots": donor_slots, "event": event,
                                     "certificate": {"uniform": {"seed": [0], "branches": []}}})
-                mesh.invoke(first, {"op": "start-fields", "branch": source, "conversion": 23, "schema": schema})
-                mesh.invoke(first, {"op": "guard-field-forecast", "branch": source, "revision": 0,
-                                    "provider": provider, "arity": 1, "slots": donor_slots, "event": event})
-                ticket = mesh.send_field_forecast(first, source)
-                self.assertEqual(mesh.receive_field_forecast(ticket)["status"], "forecast-admitted")
+                sibling = 65
+                offers = {}
+                for branch in (source, sibling):
+                    mesh.invoke(first, {"op": "start-fields", "branch": branch, "conversion": 23, "schema": schema})
+                    mesh.invoke(first, {"op": "guard-field-forecast", "branch": branch, "revision": 0,
+                                        "provider": provider, "arity": 1, "slots": donor_slots, "event": event})
+                    ticket = mesh.send_field_forecast(first, branch)
+                    self.assertEqual(mesh.receive_field_forecast(ticket)["status"], "forecast-admitted")
+                    offers[branch] = mesh.invoke(first, {"op": "inspect", "branch": branch})["forecast_guard"]["reply"]
+                original, alternate = offers[source], offers[sibling]
+                self.assertEqual(alternate, dict(original, question=dict(original["question"], branch=sibling)))
                 edit = {"op": "chart-field-forecast", "branch": source, "revision": 0, "charts": [], "chart": constant}
                 self.assertEqual(mesh.invoke(first, edit)["status"], "charted")
-                original = mesh.invoke(first, {"op": "inspect", "branch": source})["forecast_guard"]["reply"]
 
             # Neither receiver can reach the donor. Their local guards address
             # different branches and use exactly the offer issued to the first.
@@ -81,6 +86,11 @@ class FieldChartAncestry(unittest.TestCase):
             with closing(Store(path / f"{first}.sqlite", first, NativeKernel())) as ancestor:
                 with self.assertRaises(ValueError):
                     ancestor.turn({"op": "install-fields", "branch": 64, "archive": rewritten})
+                # Both offers are authentic deliveries in this vat's journal.
+                # They differ only in the branch that originally asked.
+                with self.assertRaisesRegex(ValueError, "original addressed"):
+                    ancestor.turn({"op": "install-fields", "branch": 64,
+                                   "archive": dict(middle_image, forecast_offer=alternate)})
                 self.assertEqual(ancestor.turn({"op": "install-fields", "branch": 64,
                                                 "archive": middle_image})["status"], "installed")
 
