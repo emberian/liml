@@ -7,7 +7,8 @@ from .capsule_store import digest, packed
 from .environment_queries import LeafAnswer
 from .observation_strategy import synthesize
 from .operation_program import OperationCursor, OperationProgram
-from .vat import Refused
+from .language import decimal_text
+from .vat import ExpiredCut, Refused
 
 
 KIND = "section-repair-strategy/1"
@@ -52,12 +53,12 @@ def _scope(stamp, kind, event):
     return [56, 3, *[int(token[i:i+16], 16) for i in range(0, 64, 16)]]
 
 
-def _quote(kernel, saved, observations, pull, preserved):
+def _quote(kernel, saved, observations, pull, preserved, births, assumed=False):
     # Historical constraints are predicates on the physical receiving environment,
     # and each becomes a separately visible premise of an accepted choice.
     keys, guards = set(), []
     for case, old, guard in saved:
-        predicates = [pull(_predicate(kernel, guard, old, new), 0) for new in observations]
+        predicates = [pull(_predicate(kernel, guard, old, new), births.get(str(case), 0)) for new in observations]
         for tree in predicates:
             _atoms(tree, keys)
         guards.append((case, predicates))
@@ -90,10 +91,23 @@ def _quote(kernel, saved, observations, pull, preserved):
     for _, bits in cases:
         accepted = [current & verdict for current, verdict in zip(accepted, bits)]
     ranked = [[rank for rank, bits in enumerate(accepted) if (bits >> v) & 1] for v in range(valuations)]
-    plan = synthesize(atoms, ranked)
+    compatible = all_worlds
+    for t in requirements:
+        compatible &= truth(t)
+    domain = {"observables": atoms, "total_worlds": valuations, "compatible_worlds": compatible.bit_count()}
+    if assumed:
+        from .observation_strategy import synthesize_partial
+        if not compatible:
+            raise Refused("the paid history has no compatible receiving world")
+        domain["fixed"] = [[atom, bool(compatible & column(atom))] for atom in atoms
+                           if not (compatible & column(atom)) or not (compatible & ~column(atom))]
+        ranked = [row if (compatible >> i) & 1 else None for i, row in enumerate(ranked)]
+        plan = synthesize_partial(atoms, ranked)
+    else:
+        plan = synthesize(atoms, ranked)
     # DAG terminals may be shared by several paths. Its Candle statement must
     # hold on every valuation reaching it, regardless of which path was taken.
-    paths = {plan["root"]: all_worlds}
+    paths = {plan["root"]: compatible if assumed else all_worlds}
     leaves = {}
     for index in reversed(range(len(plan["nodes"]))):
         region = paths.get(index, 0)
@@ -108,10 +122,7 @@ def _quote(kernel, saved, observations, pull, preserved):
             for branch, subset in (("yes", region & yes), ("no", region & ~yes)):
                 child = node[branch]
                 paths[child] = paths.get(child, 0) | subset
-    compatible = all_worlds
-    for t in requirements:
-        compatible &= truth(t)
-    return plan, leaves, {"observables": atoms, "total_worlds": valuations, "compatible_worlds": compatible.bit_count()}
+    return plan, leaves, domain
 
 
 def publish(store, req):
@@ -119,16 +130,21 @@ def publish(store, req):
     return _publish(store, req, [], [], [])
 
 
-def _publish(store, req, itinerary, changes, preserved):
+def _publish(store, req, itinerary, changes, preserved, sponsorship=None, births=None):
     root, pos = nat(req["root"]), nat(req["position"])
     target, basis, saved, offers = section_repair.open_cohort(store, req, OPS)
     observations = [section_repair._observation(target, index, row) for index, row in offers]
+    births = {} if births is None else births
     pull = _interpret(store, itinerary)
-    plan, leaves, domain = _quote(store.kernel, saved, observations, pull, preserved)
+    plan, leaves, domain = _quote(store.kernel, saved, observations, pull, preserved, births, sponsorship is not None)
     tokens = [[i, row[2]] for i, row in offers]
     identity = [KIND, store.world, root, digest(target), req["obligations"], pos, tokens, plan, leaves]
     if changes:
         identity.extend([itinerary, changes, preserved])
+    if births:
+        identity.append(births)
+    if sponsorship is not None:
+        identity.append(sponsorship)
     stamp = int(digest(identity), 16)
     item = {"kind": KIND, "world": store.world, "root": root, "owner": target["owner"], "stamp": stamp,
             "current": target["root"], "position": pos, "obligations": req["obligations"], "basis": basis,
@@ -139,8 +155,12 @@ def _publish(store, req, itinerary, changes, preserved):
     for index in leaves:
         if plan["nodes"][int(index)]["ranks"]:
             _claim(item, "choose", int(index))
+    if births:
+        item["births"] = births
+    if sponsorship is not None:
+        item["sponsorship"] = sponsorship
     with store.transaction():
-        observation_arena._current(store, target["owner"])
+        _current(store, item)
         environment_witness.insert(store, item)
     return item
 
@@ -192,15 +212,19 @@ def _interpret(store, itinerary):
 
 
 def refoliate(store, req):
-    fields(req, ["op", "root", "previous", "via"], ["current", "position", "preserve"])
+    fields(req, ["op", "root", "previous", "via"], ["current", "position", "preserve", "extend"])
     previous = observation_arena.at_root(store, store.world, nat(req["previous"]), KIND)
     via = [nat(root) for root in sequence(req["via"], "observation interpretations")]
-    if not via:
-        raise Refused("a refoliation must name an observation program")
+    gained = sequence(req.get("extend", []), "additional receiving continuations")
+    if not via and not gained and "current" not in req:
+        raise Refused("a new cut must name an observation program, additional continuation or receiving section")
     past = previous.get("itinerary", [])
     preserved = list(previous.get("preserved", []))
     old_labels = [nat(row["case"]) for row in [*previous["obligations"], *preserved]]
-    next_label = max(old_labels) + 1
+    new_labels = [nat(fields(row, ["case", "section", "position", "ordinal", "accept"])["case"]) for row in gained]
+    if len(set(new_labels)) != len(new_labels) or set(old_labels).intersection(new_labels):
+        raise Refused("a new continuation must have a fresh label at this cut")
+    next_label = max(old_labels + new_labels) + 1
     for row in sequence(req.get("preserve", []), "historical Candle observations"):
         fields(row, ["atom", "receipt"])
         atom, receipt = nat(row["atom"]), nat(row["receipt"])
@@ -210,16 +234,72 @@ def refoliate(store, req):
                       "reading": bool(answer.value), "origin": list(answer.origin), "case": next_label}
         preserved.append(constraint)
         next_label += 1
-    changes = [*previous.get("changes", []), {"previous": previous["root"], "stamp": previous["stamp"], "via": via}]
+    change = {"previous": previous["root"], "stamp": previous["stamp"], "via": via}
+    births = dict(previous.get("births", {}))
+    if gained:
+        change["added"] = new_labels
+        births.update({str(case): len(past) + len(via) for case in new_labels})
+    changes = [*previous.get("changes", []), change]
     target = {"root": req["root"], "position": req.get("position", previous["position"]),
-              "current": req.get("current", previous["current"]), "obligations": previous["obligations"]}
-    return _publish(store, target, past + via, changes, preserved)
+              "current": req.get("current", previous["current"]), "obligations": previous["obligations"] + gained}
+    return _publish(store, target, past + via, changes, preserved, births=births)
+
+
+# The standing grant identifies exactly one admitted branch of the prior quote.
+HISTORY_GRANT = int.from_bytes(b"liml/section-history/1", "big")
+
+
+def _sponsor(store, ticket, fact):
+    if not isinstance(ticket, dict) or ticket.get("world") != store.world:
+        raise Refused("a conditional history needs a scoped sponsor in the receiving vat")
+    observation_arena._current(store, {"branch": nat(ticket.get("branch")), "ticket": ticket})
+    state = store.state(decimal_text(ticket["branch"]))
+    if fact not in state["live_policy"].get("grounds", []):
+        raise ExpiredCut("the sponsor has no grant for this historical interpretation")
+
+
+def _current(store, item):
+    observation_arena._current(store, item["owner"])
+    if "sponsorship" in item:
+        admission = item["sponsorship"]
+        _sponsor(store, admission["ticket"], admission["fact"])
+
+
+def admit(store, req):
+    fields(req, ["op", "root", "previous", "sponsor"])
+    root = nat(req["root"])
+    before = observation_arena.at_root(store, store.world, nat(req["previous"]), KIND)
+    if "sponsorship" in before or not before.get("preserved"):
+        raise Refused("a conditional branch must interpret an ambient quotation with paid history")
+    _current(store, before)
+    fact = [HISTORY_GRANT, before["stamp"], root]
+    _sponsor(store, req["sponsor"], fact)
+    sponsor = {"previous": before["root"], "ticket": req["sponsor"], "fact": fact}
+    inputs = {"root": root, "current": before["current"], "position": before["position"],
+              "obligations": before["obligations"]}
+    return _publish(store, inputs, before["itinerary"], before["changes"], before["preserved"], sponsor, before.get("births"))
 
 
 def _at(store, spec):
     item = observation_arena.at_root(store, nat(spec["world"]), nat(spec["root"]), KIND)
-    observation_arena._current(store, item["owner"])
+    _current(store, item)
     return item
+
+
+def check_consumed(store, state):
+    reads = {(name, packed(arg)) for name, arg in state["result"]["reads"]}
+    names = {q for q, _ in reads}
+    seen = set()
+    for row in state["cut"]:
+        if not isinstance(row, dict) or row["query"] not in names:
+            continue
+        spec = row.get("section_strategy") or row.get("strategy_question")
+        if spec is None or ("argument" in row and (row["query"], packed(row["argument"])) not in reads):
+            continue
+        pin = spec["world"], spec["root"]
+        if pin not in seen:
+            _at(store, spec)
+            seen.add(pin)
 
 
 def _claim(item, method, event):
@@ -246,7 +326,8 @@ def bind(store, graph, row, cache):
     fields(row, ["query", "section_strategy"])
     spec = fields(row["section_strategy"], ["world", "root"], ["method"])
     name, kind = row["query"], spec.get("method", "resolve")
-    signatures = {"resolve": RESOLVE, "change": ("Nat", section_repair.HOP), "cut": ("Nat", section_repair.HOP)}
+    signatures = {"resolve": RESOLVE, "change": ("Nat", section_repair.HOP), "cut": ("Nat", section_repair.HOP),
+                  "deduced": ("Nat", ("Pair", "Bool", "Bool"))}
     if (not isinstance(name, str) or not isinstance(kind, str) or name not in graph.leaves
             or graph.signatures[name] != signatures.get(kind)):
         raise Refused("the strategy method has the wrong type")
@@ -255,6 +336,11 @@ def bind(store, graph, row, cache):
         if pin not in cache:
             cache[pin] = _at(store, spec)
         item = cache[pin]
+        if kind == "deduced":
+            if "sponsorship" not in item:
+                raise Refused("a derived environmental fact needs a sponsored historical branch")
+            fixed = dict(item["domain"]["fixed"])
+            return LeafAnswer((argument in fixed, fixed.get(argument, False)), (*pin, item["stamp"], 2, argument))
         if kind in ("change", "cut"):
             path = item.get("itinerary", []) if kind == "change" else [c["previous"] for c in item.get("changes", [])]
             hop = (True, (pin[0], path[argument])) if argument < len(path) else (False, (0, 0))
@@ -273,7 +359,7 @@ def bind(store, graph, row, cache):
 
 
 def start(store, req):
-    fields(req, ["op", "root", "branch", "donor", "query"], ["archive"])
+    fields(req, ["op", "root", "branch", "donor", "query"], ["archive", "observations"])
     root, branch = nat(req["root"]), nat(req["branch"])
     donor = fields(req["donor"], ["world", "root"])
     nat(donor["world"])
@@ -285,7 +371,15 @@ def start(store, req):
            {"query": "step", "clock_section": {"world": store.world, "root": item["current"], "component": "step"}}]
     atoms = sorted({node["ask"] for node in plan["nodes"] if "ask" in node})
     choices = [i for i, node in enumerate(plan["nodes"]) if node.get("ranks")]
-    for method, ids in (("inspect", atoms), ("choose", choices)):
+    owned = set()
+    for row in sequence(req.get("observations", []), "live observation signals"):
+        fields(row, ["atom", "signal"])
+        atom = nat(row["atom"])
+        if atom not in atoms or atom in owned:
+            raise Refused("a live supplier must bind a distinct requested observable")
+        owned.add(atom)
+        cut.append({"query": "inspect", "argument": [stamp, atom], "signal": row["signal"]})
+    for method, ids in (("inspect", [a for a in atoms if a not in owned]), ("choose", choices)):
         for event in ids:
             receipt = int(digest(["section-strategy-payment/1", store.world, branch, stamp, donor, method, event]), 16)
             cut.append({"query": method, "argument": [stamp, event], "root": receipt, "ask": donor,
