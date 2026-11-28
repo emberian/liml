@@ -2,12 +2,12 @@
 module GenerativeWorldSquare where
 
 open import Cubical.Foundations.Prelude hiding (Square)
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEq; invEquiv; secEq)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEq; invEquiv; secEq; fiber)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Univalence using (pathToEquiv)
 open import Cubical.Data.Sigma.Base using (_×_)
-open import Cubical.Data.Sigma.Properties using (≃-×; Σ-cong-equiv-fst; Σ-cong-equiv-snd)
-open import GenerativeMaskDescent using (Pullback)
+open import Cubical.Data.Sigma.Properties using (≃-×; Σ-cong-equiv-fst; Σ-cong-equiv-snd; fiberProjEquiv)
+open import GenerativeMaskDescent using (Pullback; module Reconcile)
 import GenerativeDependentPullback
 
 -- A square specifies how two real branch worlds see a shared world.
@@ -126,5 +126,33 @@ module Extend {ℓ} {U W E C : Type ℓ} (s : Square U W E C) (V : Type ℓ) whe
     track-prefix _ _ = refl
     track-value : (u : Σ U (Grant PU)) (i : I) → fst (snd (track result u i)) ≡ fst (snd u)
     track-value _ _ = refl
+
+    module Arrivals (w : W) (x : V) (h : PW w x) (e : E) (y : V) (k : PE e y) where
+      private module Whole = Reconcile to-left to-right (glue result) using (views; residual)
+
+      Merges = fiber Whole.views ((w , x , h) , (e , y , k))
+      Routes = (left s w ≡ right s e) × (x ≡ y)
+
+      Warrant : Routes → Type ℓ
+      Warrant (q , t) = PathP (λ i → PC (q i) (t i)) (fst (wc w x) h) (fst (ec e y) k)
+
+      classify : Merges ≃ Σ Routes Warrant
+      classify = Whole.residual (w , x , h) (e , y , k)
+        ∙ₑ parse (to-left (w , x , h)) (to-right (e , y , k))
+        ∙ₑ isoToEquiv (iso (λ { (q , t , p) → (q , t) , p })
+          (λ { ((q , t) , p) → q , t , p }) (λ _ → refl) (λ _ → refl))
+
+      route : Merges → Routes
+      route z = fst (fst classify z)
+
+      -- Once the old cut motion and the newest raw-value motion are
+      -- both chosen, their displayed warrant line is the entire unpaid
+      -- requirement. Higher comparisons between payments remain visible.
+      unpaid : (r : Routes) → fiber route r ≃ Warrant r
+      unpaid r = Σ-cong-equiv-fst {B = λ z → fst z ≡ r} classify
+        ∙ₑ invEquiv (fiberProjEquiv Routes Warrant r)
+
+      regraft : (r : Routes) → Warrant r → fiber route r
+      regraft r = invEq (unpaid r)
 
   both = Shared.result
