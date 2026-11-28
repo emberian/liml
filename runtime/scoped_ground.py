@@ -111,10 +111,18 @@ def reserve(store, branch, body):
     return q, True
 
 
+def _direct_rule(state, address):
+    rule = rule_for(state["live_policy"], address)
+    if rule is not None and "strategy" in rule:
+        raise Refused("the receiving rule requires its mounted support strategy")
+
+
 def question(store, req):
     fields(req, ["op", "branch", "ticket", "fact"])
     branch = decimal_text(nat(req["branch"]))
-    body = issued_subject(store, branch, store.state(branch), req["ticket"], req["fact"])
+    state = store.state(branch)
+    body = issued_subject(store, branch, state, req["ticket"], req["fact"])
+    _direct_rule(state, req["fact"][:2])
     q, fresh = reserve(store, branch, body)
     if fresh:
         store.event(branch, op=req["op"], ground=req["fact"], question=q)
@@ -133,6 +141,7 @@ def _current(store, branch, reply):
     scope = q["claim"]["scope"]
     if state["epoch"] != scope[4]:
         raise Refused("the receiving authority changed after the proof was requested")
+    _direct_rule(state, scope[7:9])
     if saved[1] is not None:
         if saved[1] != packed(reply):
             raise Refused("another certificate already settled this request")
