@@ -51,6 +51,17 @@ Issue requires the retained ticket 4, the newly declared ticket 8 and the transp
 
 The target supplies its `spine`, `declarations`, `arguments` and `values`. The capture and replacement substitutions must type-check. The example retains the old values as a prefix, so the prior local grant remains due. A different well-typed substitution can realize an open callback differently. In a copy of the target JSON, set `arguments[0][2]` (the callback body) to `["slot",2]`. This selects the older ticket captured under the lambda. Resume the same cursor with those target arguments and the same facts. Delivering the same remote reply now yields `[3,10,10,9,8,4,3]`. The remote ticket and its transport agree in both runs; the observable callback result changes.
 
+### Quote several possible replies
+
+At the grown cut, compare possible remote tickets 9 and 10 in one call. A repeated candidate keeps a single copy of every missing fact.
+
+```sh
+python3 -m calculus.generative_frame quote-roster grown-offer.json --replies 9 9 10 \
+  --fact 0 10 4 --fact 0 10 8 --fact 1 10 5
+```
+
+A successful report starts with `[5,count]`, followed by five words per missing fact. Each row gives the port, key, ticket, a candidate reply that needs the fact, and the reason. Reason 0 identifies a lexical ticket, 1 the transported issue warrant, 2 a remote arriving reply and 3 its transport home. Here ticket 9 needs its remote grant. Ticket 10 needs its remote grant and the grant for ticket 11 back at home. Supplying all three allows either candidate to resume from the same saved offer. An empty candidate list yields `[5,0]` after the worker checks the offer. [Proofs and scope of the executable model](GENERATIVE-SEMANTICS.md)
+
 ## Source format
 
 | Field | Meaning |

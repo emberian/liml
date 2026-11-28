@@ -112,16 +112,23 @@ def write_words(words, path):
     write_text("[" + ",".join(map(decimal_text, words)) + "]\n", path)
 
 
-def run_native(operation, saved, facts, reply, worker):
+def run_native(operation, saved, facts, replies, worker):
     visiting = [nat(word) for triple in facts for word in triple]
-    tag = [0] if reply is None else [2 if operation == "debts" else 1, nat(reply)]
+    if operation == "quote-roster":
+        tag = [3, len(replies), *(nat(reply) for reply in replies)]
+    elif operation in ("debts", "deliver"):
+        tag = [2 if operation == "debts" else 1, nat(replies[0])]
+    else:
+        tag = [0]
     executable = worker or os.environ.get("LIML_GENERATIVE_WORKER") or ROOT / "cake/generativeFrameWorker"
     result = NativeKernel(executable).packet([*tag, len(facts), *visiting, *saved])
     if result in ([0], [2]):
         return result
-    if operation == "debts":
+    if operation == "quote-roster":
+        valid = len(result) >= 2 and result[0] == 5 and len(result) == 2 + 5 * result[1]
+    elif operation == "debts":
         valid = len(result) >= 2 and result[0] == 4 and len(result) == 2 + 3 * result[1]
-    elif reply is None:
+    elif operation in ("issue", "resume"):
         valid = result[0] == 1
     else:
         valid = len(result) == 7 and result[0] == 3
@@ -149,7 +156,10 @@ def reopen(path, extension, regraft, options):
         raise ValueError("unknown key cursor format")
     site = [nat(n) for n in sequence(frame["occurrence"], "key occurrence")]
     residual = [nat(n) for n in sequence(frame["intermediate"], "intermediate term words")]
-    target = json.loads(regraft.read_text(encoding="utf-8")) if regraft else None
+    target = None
+    if regraft is not None:
+        target = fields(json.loads(regraft.read_text(encoding="utf-8")),
+                        ("spine", "declarations", "arguments", "values"))
     return resume_frame(frame["source"], site, residual, extension=[bool(b) for b in extension],
                         regraft=target, **options)
 
@@ -165,6 +175,7 @@ def main(argv=None):
         ("issue", "IMAGE", "check the current facts and save the complete outstanding offer"),
         ("deliver", "OFFER", "reopen an offer with an independently supplied reply and current facts"),
         ("debts", "OFFER", "list outstanding facts for an arriving reply at the current cut"),
+        ("quote-roster", "OFFER", "quote shared missing facts across candidate replies and explain each debt"),
     )
     for command, metavar, help_text in descriptors:
         phase = phases.add_parser(command, help=help_text)
@@ -174,7 +185,7 @@ def main(argv=None):
             phase.add_argument("--agda", help="Agda executable (default AGDA or agda)")
             phase.add_argument("--cubical-dir", type=Path, help="cubical-0.9 sources (default CUBICAL_DIR or registry)")
             phase.add_argument("-I", "--include-dir", type=Path, action="append", default=[], help="Agda module root")
-        if command in ("resume", "issue", "deliver", "debts"):
+        if command in ("resume", "issue", "deliver", "debts", "quote-roster"):
             phase.add_argument("--fact", type=decimal_integer, nargs=3, metavar=("PORT", "KEY", "TICKET"),
                                action="append", default=[], help="present this fact at the current cut (repeatable)")
             phase.add_argument("--worker", help="native generativeFrameWorker (default LIML_GENERATIVE_WORKER or bundled)")
@@ -189,7 +200,11 @@ def main(argv=None):
             phase.add_argument("--regraft", type=Path, metavar="TARGET",
                                help="interpret the saved source through a checked substitution into this target cut")
         elif command in ("deliver", "debts"):
-            phase.add_argument("--reply", required=True, type=decimal_integer, help="new ticket supplied by the remote vat")
+            phase.add_argument("--reply", dest="replies", required=True, nargs=1, metavar="TICKET", type=decimal_integer,
+                               help="new ticket supplied by the remote vat")
+        elif command == "quote-roster":
+            phase.add_argument("--replies", nargs="*", type=decimal_integer, default=[], metavar="TICKET",
+                               help="candidate arriving tickets (default empty roster)")
     args = parser.parse_args(argv)
     try:
         if hasattr(args, "agda"):
@@ -208,7 +223,7 @@ def main(argv=None):
                 saved = reopen(args.source, args.clock_extension, args.regraft, options)
             else:
                 saved = read_words(args.source)
-            result = run_native(args.command, saved, args.fact, getattr(args, "reply", None), args.worker)
+            result = run_native(args.command, saved, args.fact, getattr(args, "replies", ()), args.worker)
             if result in ([0], [2]):
                 reason = "malformed image or offer" if result == [0] else "current facts do not pay every obligation"
                 print(reason, file=sys.stderr)
