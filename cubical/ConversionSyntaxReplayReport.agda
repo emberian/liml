@@ -2,12 +2,11 @@
 module ConversionSyntaxReplayReport where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; idEquiv; invEq; isContr→Equiv)
-open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
-open import Cubical.Data.Empty as Empty using (⊥*)
-open import Cubical.Data.Nat.Base using (ℕ; zero; suc)
-open import Cubical.Data.Sum.Base using (inl; inr)
-open import Cubical.Data.Unit using (Unit*; tt*; isContrUnit*)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEq; invEquiv)
+open import Cubical.Foundations.HLevels using (isOfHLevelRespectEquiv)
+open import Cubical.Data.Empty using (⊥; isProp⊥*)
+open import Cubical.Data.Nat.Base using (ℕ; zero)
+open import Cubical.Data.Unit using (isPropUnit*)
 import ConversionSyntaxReflected
 import ConversionSyntaxRelation
 import ReflectedParametricGrowth
@@ -23,11 +22,15 @@ module Source {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
       module Left = Src.Run Old
       module Right = Src.Run Base.R
       module Rel = ConversionSyntaxRelation.Over.For Atom Edge Old Base.R Base.rel
-    open Base.G using (World)
     module Read = ConversionSyntaxReplayScan.Source.Growth Atom Edge Old Fresh
     open Read public using (Event; event; Report; clear; found; Clear; scan)
 
     open ConversionSyntaxReplayReportLocal.Source.Growth Atom Edge Old Fresh public using (Eligible; local; accurate)
+
+    private
+      clear-prop : (r : Report) → isProp (Clear r)
+      clear-prop clear = isPropUnit*
+      clear-prop (found _ _) = isProp⊥*
 
     module Runs {Γ x a} (c : Src.Code Γ x a) {γ δ} (e : Rel.K.envR Γ γ δ) where
       private
@@ -47,3 +50,12 @@ module Source {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
       recover-prefix : (n : ℕ) (β : Read.RC.Trace n grown) →
         Clear (report n β) → Audit.Origins n comparison β
       recover-prefix n β = invEq (exact n β)
+
+      uniquely-recover : (n : ℕ) (β : Read.RC.Trace n grown) →
+        Clear (report n β) → isContr (Audit.Origins n comparison β)
+      uniquely-recover n β ok = isOfHLevelRespectEquiv 0 (invEquiv (exact n β))
+        (ok , clear-prop (report n β) ok)
+
+      reported-no-origin : (n : ℕ) (β : Read.RC.Trace n grown) {j : ℕ} {event : Event} →
+        report n β ≡ found j event → Audit.Origins n comparison β → ⊥
+      reported-no-origin n β h old = lower (subst Clear h (exact n β .fst old))
