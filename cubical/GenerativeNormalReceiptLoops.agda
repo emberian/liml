@@ -14,15 +14,15 @@ import GenerativeAnnotationWarrants
 import DependentInterfaceNormalization
 
 module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
-  module Ann = GenerativeAnnotationWarrants.Model K T Answers
-  module N = GenerativeNormalWarrants.Model K T Answers
-  module B = Ann.B
-  module Core = DependentInterfaceNormalization.Model K T
+  private module Ann = GenerativeAnnotationWarrants.Model K T Answers using (at-world; module B)
+  private module N = GenerativeNormalWarrants.Model K T Answers using (normal-agrees)
+  module B = Ann.B using (worlds; family; authored; module I)
+  private module Core = DependentInterfaceNormalization.Model K T using (module At)
 
   module At {Γ a} (s : G.Tel Γ) (A : G.Ty Γ a) where
     private
       Ω = B.worlds s
-      module O = Core.At Ω (B.family Ω A)
+      module O = Core.At Ω (B.family Ω A) using (Normal; Proof; normal-path)
     Normal = O.Normal
     E : L.Nf Γ a → Type ℓ
     E n = O.Proof (L.embed n)
