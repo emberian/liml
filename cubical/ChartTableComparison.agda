@@ -3,7 +3,7 @@ module ChartTableComparison where
 
 open import Cubical.Foundations.Prelude
 open import Cubical.Data.Int.Base using (ℤ; pos; _+_)
-open import Cubical.Data.Int.Properties using (discreteℤ; inj-z+; ·sucℤ)
+open import Cubical.Data.Int.Properties using (discreteℤ; inj-z+; inj-+z; ·sucℤ)
 open import Cubical.Data.Nat.Base as N using (ℕ; zero; suc)
 open import Cubical.Data.Nat.Properties using (max)
 open import Cubical.Data.Nat.Order as O using (_≤_; _<_)
@@ -49,20 +49,28 @@ private
   advances (slope c) k = ·sucℤ c (pos (suc k))
 
 -- Equality at two consecutive positive windings identifies the signed
--- increment by additive cancellation. Induction extends from the chosen
--- cut, including the case where differently presented tails are constant.
-two-samples : (s t : Tail) (n : ℕ) → apply s n ≡ apply t n →
-  apply s (suc n) ≡ apply t (suc n) → (k : ℕ) → n ≤ k → apply s k ≡ apply t k
-two-samples s t n sample next k (d , offset) =
-  subst (λ j → apply s j ≡ apply t j) offset (later d)
+-- increment by additive cancellation. Cancelling that same increment
+-- steps back to zero: the result also determines both tails below n.
+two-samples-global : (s t : Tail) (n : ℕ) → apply s n ≡ apply t n →
+  apply s (suc n) ≡ apply t (suc n) → (k : ℕ) → apply s k ≡ apply t k
+two-samples-global s t n sample next = later
   where
   increment : change s ≡ change t
   increment = inj-z+ {z = apply s n}
     (sym (advances s n) ∙ next ∙ advances t n ∙ cong (_+ change t) (sym sample))
 
-  later : (d : ℕ) → apply s (d N.+ n) ≡ apply t (d N.+ n)
-  later zero = sample
-  later (suc d) = advances s (d N.+ n) ∙ cong₂ _+_ (later d) increment ∙ sym (advances t (d N.+ n))
+  back : (k : ℕ) → apply s k ≡ apply t k → apply s zero ≡ apply t zero
+  back zero eq = eq
+  back (suc k) eq = back k (inj-+z {z = change s}
+    (sym (advances s k) ∙ eq ∙ advances t k ∙ cong (apply t k +_) (sym increment)))
+
+  later : (k : ℕ) → apply s k ≡ apply t k
+  later zero = back n sample
+  later (suc k) = advances s k ∙ cong₂ _+_ (later k) increment ∙ sym (advances t k)
+
+two-samples : (s t : Tail) (n : ℕ) → apply s n ≡ apply t n →
+  apply s (suc n) ≡ apply t (suc n) → (k : ℕ) → n ≤ k → apply s k ≡ apply t k
+two-samples s t n sample next k _ = two-samples-global s t n sample next k
 
 limit : ∀ {t u} → Bound t → Bound u → ℕ
 limit a b = suc (suc (max (cut a) (cut b)))
@@ -82,6 +90,6 @@ compare {t} {u} a b = map-agreement (λ samples → funExt (extend samples))
   extend samples k with O.splitℕ-< k n
   ... | inl before = samples k (O.≤-suc (O.≤-suc before))
   ... | inr after = agrees a k (O.≤-trans O.left-≤-max after) ∙
-    two-samples (tail a) (tail b) n (point samples n O.≤-refl O.≤-sucℕ)
-      (point samples (suc n) O.≤-sucℕ O.≤-refl) k after ∙
+    two-samples-global (tail a) (tail b) n (point samples n O.≤-refl O.≤-sucℕ)
+      (point samples (suc n) O.≤-sucℕ O.≤-refl) k ∙
     sym (agrees b k (O.≤-trans O.right-≤-max after))
