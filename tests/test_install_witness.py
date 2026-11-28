@@ -3,7 +3,7 @@ from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-import test_install_contract as dispatch
+from tests import test_install_contract as dispatch
 from examples.installed_dispatch import NIGHT_SERVICE, SOCKET, WITNESSED
 from examples.mounted_dispatch import DISPATCH, allow
 from runtime import json_words

@@ -52,6 +52,16 @@ class NativeResidentTests(unittest.TestCase):
         one_state = [1, label, 1, 0]
         self.assertEqual(self.ask([2, 0, *one_state]), [1, label, 1, 0])
 
+    def test_certificate_covers_both_reached_worlds(self):
+        code = self.install()
+        # The public contract follows departure to world 1 and arrival back to 0.
+        contract = [1, 2, 1, *FIRST, 1, 1, *NEXT, 0]
+        relation = [2, 0, 0, 3, 1]
+        self.assertEqual(self.ask([7, 0, 0, *code, *contract, *relation]), [1])
+        self.assertEqual(self.ask([7, 3, 1, *code, *contract, *relation]), [1])
+        self.assertEqual(self.ask([7, 0, 0, *code, *contract, 1, 0, 0]), [0])
+        self.assertEqual(self.ask([7, 0, 0, *code, *contract, *relation, 0]), [])
+
     def test_rejects_invalid_images_and_extra_bytes(self):
         self.assertEqual(self.ask([5, 9, *SOURCE, 0]), [0, 0, 9, 0])
         for row in ([], [44], [0, 0], [3, 0], [1, 2, *SOURCE, *STACK],

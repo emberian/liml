@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, field
 from uuid import uuid4
 
 from . import json_words
-from .interaction_contract import InteractionContract
+from .interaction_contract import ContractFailure, ContractWitness, InteractionContract
 from .interaction_machine import ReplayRefused, _nat, _offer
 from .interaction_net import Delivery, InteractionNet, Route, identifier
 from .interaction_package import (
@@ -42,20 +42,36 @@ class Target:
     ticket: tuple
     world: int | None = None
 
-    def address(self, package):
-        scoped = () if self.world is None else (self.world,)
-        return (1 + len(scoped), *_string(self.origin), self.incarnation, *_string(self.socket),
-                self.generation, len(self.ticket), *self.ticket, *scoped, *package.words())
+    def address(self, package, *, witness=None):
+        header = (*_string(self.origin), self.incarnation, *_string(self.socket),
+                  self.generation, len(self.ticket), *self.ticket)
+        body = package.words()
+        if witness is not None:
+            if self.world is None or not isinstance(witness, ContractWitness):
+                raise Refused("a carried relation needs an indexed socket and a contract witness")
+            rel = witness.relation
+            return (3, *header, self.world, len(body), *body, len(rel), *(n for p in rel for n in p))
+        return (1, *header, *body) if self.world is None else (2, *header, self.world, *body)
+
+    @classmethod
+    def unpack(cls, packet):
+        """Recover the target, resident package and optional proposed relation."""
+        reader = _Reader(packet)
+        version = reader.word()
+        if version not in (1, 2, 3):
+            raise Refused("unknown installation protocol")
+        target = cls(_name(reader), reader.word(), _name(reader), reader.word(),
+                     reader.take(reader.word()), reader.word() if version >= 2 else None)
+        if version == 3:
+            package = decode_package(reader.take(reader.word()))
+            relation = reader.many(lambda: reader.take(2))
+            reader.finish()
+            return target, package, relation
+        return target, decode_package(reader.take(len(reader.words) - reader.pos)), None
 
     @classmethod
     def decode(cls, packet):
-        reader = _Reader(packet)
-        version = reader.word()
-        if version not in (1, 2):
-            raise Refused("unknown installation protocol")
-        target = cls(_name(reader), reader.word(), _name(reader), reader.word(),
-                     reader.take(reader.word()), reader.word() if version == 2 else None)
-        return target, decode_package(reader.take(len(reader.words) - reader.pos))
+        return cls.unpack(packet)[:2]
 
 
 @dataclass(frozen=True)
@@ -64,19 +80,20 @@ class Request:
     route: Route
     cursor: int
     package: ResidentPackage | EnvelopedPackage
+    relation: tuple | None = None
 
 
 @dataclass(frozen=True)
 class Lease:
     request: Request
     allowed: tuple | ReplayStages
+    extra_pairs: tuple = ()
 
     @classmethod
-    def issue(cls, request, allowed):
-        """Supply independently authorized issuing controls and full replay messages."""
-        if isinstance(allowed, ReplayStages):
-            return cls(request, allowed)
-        return cls(request, replay_rows(allowed))
+    def issue(cls, request, allowed, *, extra_pairs=()):
+        """Supply receiving replay grants and any new control/world witness pairs."""
+        rows = allowed if isinstance(allowed, ReplayStages) else replay_rows(allowed)
+        return cls(request, rows, tuple((_nat(pc), _nat(world)) for pc, world in extra_pairs))
 
 
 @dataclass(frozen=True)
@@ -85,6 +102,8 @@ class Outcome:
     socket: str
     delivery: Delivery
     detail: str = ""
+    missing: tuple = ()
+    conflicts: tuple = ()
 
 
 @dataclass
@@ -100,6 +119,7 @@ class _Socket:
     start_after: int = 0
     seen: int = 0
     at_world: int | None = None
+    witness: ContractWitness | None = None
 
     def checkpoint(self, world, offset):
         self.start_world = self.at_world = world
@@ -148,7 +168,8 @@ class Registry:
             (_offer(tuple(map(_nat, offer))) for offer in signature))
         if menu is not None and not menu.issuperset(original.signature):
             raise Refused("the initial resident exceeds its socket contract")
-        if contract is not None and not contract.accepts(self.net._residents[original_port], world):
+        witness = None if contract is None else contract.refinement(self.net._residents[original_port], world)
+        if isinstance(witness, ContractFailure):
             raise Refused("the resident has a future outside the opening public world")
         if not identifier(name):
             raise Refused("the public socket needs a name")
@@ -169,7 +190,7 @@ class Registry:
             if provider is not None:
                 self.net.connect(provider, original_port, mode)
         self.net.connect(original_port, name)
-        s = self._slots[name] = _Socket(original_port, menu, inbox, contract=contract)
+        s = self._slots[name] = _Socket(original_port, menu, inbox, contract=contract, witness=witness)
         s.checkpoint(world if contract is not None else None, len(original.history))
         self._addresses[inbox] = name
         return name
@@ -196,8 +217,20 @@ class Registry:
         return Target(self.net.origin, self._incarnation, name, s.generation,
                       self.net.value(s.active), s.at_world)
 
-    def request(self, name, package):
-        return self.cut(name).address(package)
+    def request(self, name, package, *, witness=None):
+        return self.cut(name).address(package, witness=witness)
+
+    def certificate(self, name):
+        """Recheck the installed finite relation at the current root, without searching again."""
+        socket = self._slot(name)
+        if socket.witness is None:
+            raise Refused("this socket has no indexed contract")
+        machine = self.net._residents[socket.active]
+        world = self.cut(name).world
+        witness = ContractWitness(socket.contract, (machine.pc, world), socket.witness.relation)
+        if not witness.check(machine, world):
+            raise Refused("the current public cut is outside its installed relation")
+        return witness
 
     def _bound(self, name, request):
         return (request.target == self.cut(name)
@@ -213,10 +246,10 @@ class Registry:
             return Outcome(status, name, envelope, detail)
 
         try:
-            target, package = Target.decode(envelope.value)
+            target, package, relation = Target.unpack(envelope.value)
         except Refused as error:
             return result("invalid", str(error))
-        request = Request(target, envelope.route, envelope.cursor, package)
+        request = Request(target, envelope.route, envelope.cursor, package, relation)
         if not self._bound(name, request):
             return result("stale")
         if self.net._permit(request.route) is not True:
@@ -228,6 +261,8 @@ class Registry:
             return result("denied")
         if isinstance(package, EnvelopedPackage) != isinstance(lease.allowed, ReplayStages):
             return result("denied", "the replay grant must match the package's wire stages")
+        if socket.contract is None and (relation is not None or lease.extra_pairs):
+            return result("incompatible", "a carried relation needs an indexed socket")
         if socket.signature is not None and not socket.signature.issuperset(package.signature):
             return result("incompatible")
         next_name = self._private(name, f"{socket.generation + 1}/{self._incarnation}")
@@ -235,11 +270,20 @@ class Registry:
             return result("invalid", "the private generation name is already occupied")
         try:
             candidate, install = self.net.prepare_resident(next_name, package, allowed=lease.allowed)
-            if socket.contract is not None:
-                failure = socket.contract.counterexample(candidate, target.world)
-                if failure is not None:
-                    return result("incompatible", f"world {failure.world}, control {failure.pc},"
-                                  f" after reply tags {tuple(tag for _, tag in failure.trace)}")
+            witness = None
+            if relation is not None or lease.extra_pairs:
+                proposed = tuple(dict.fromkeys((*(() if relation is None else relation), *lease.extra_pairs)))
+                witness = ContractWitness(socket.contract, (candidate.pc, target.world), proposed)
+                if not witness.check(candidate, target.world):
+                    missing, conflicts = witness.gaps(candidate, target.world)
+                    status = "invalid-witness" if conflicts else "needs-evidence"
+                    return Outcome(status, name, envelope, "the proposed relation is open or inconsistent",
+                                   missing, conflicts)
+            elif socket.contract is not None:
+                witness = socket.contract.refinement(candidate, target.world)
+            if isinstance(witness, ContractFailure):
+                return result("incompatible", f"world {witness.world}, control {witness.pc},"
+                              f" after reply tags {tuple(tag for _, tag in witness.trace)}")
         except ReplayRefused as error:
             return result("replay-refused", str(error))
         except Refused as error:
@@ -260,6 +304,7 @@ class Registry:
         socket.active = next_name
         socket.generation += 1
         socket.checkpoint(target.world, len(candidate.history))
+        socket.witness = witness
         socket.receipts.append(envelope)
         return result("installed")
 
@@ -268,7 +313,7 @@ class Registry:
         while self._ready:
             envelope = self._ready[0]
             outcome = self._apply(envelope)
-            if outcome.status == "deferred":
+            if outcome.status in ("deferred", "needs-evidence"):
                 self._slot(outcome.socket).deferred.append(envelope)
             self._ready.popleft()
             done.append(outcome)
@@ -295,6 +340,7 @@ class Registry:
     def snapshot(self):
         rows = {name: dict(active=s.active, signature=None if s.signature is None else sorted(s.signature),
                            inbox=s.inbox, contract=None if s.contract is None else s.contract.words(),
+                           relation=None if s.witness is None else s.witness.relation,
                            start_world=s.start_world, start_after=s.start_after,
                            generation=s.generation, deferred=list(map(asdict, s.deferred)),
                            receipts=list(map(asdict, s.receipts)))
@@ -355,8 +401,19 @@ class Registry:
             s = registry._slots[name] = _Socket(active, menu, inbox, len(receipts), deferred, receipts,
                                                 contract)
             s.checkpoint(row.get("start_world"), _nat(row.get("start_after", 0)))
-            if contract is not None and not contract.accepts(net._residents[active], registry.cut(name).world):
-                raise Refused("the reopened resident exceeds its receiving public world")
+            if contract is not None:
+                machine = net._residents[active]
+                world = registry.cut(name).world
+                relation = row.get("relation")
+                if relation is None:
+                    witness = contract.refinement(machine, world)
+                    if isinstance(witness, ContractFailure):
+                        raise Refused("the reopened resident exceeds its receiving public world")
+                else:
+                    witness = ContractWitness(contract, (machine.pc, world), tuple(map(tuple, relation)))
+                    if not witness.check(machine, world):
+                        raise Refused("the saved relation fails at the reopened public cut")
+                s.witness = witness
             registry._addresses[inbox] = name
         registry._ready = deque(map(_delivery, data["ready"]))
         if any(isinstance(cut, ReplayStages) and n not in registry._boundaries
