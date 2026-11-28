@@ -1,5 +1,6 @@
 Theory chartSafetyConsentExample
-Ancestors chartSafetySurvey chartSafetyFixpoint observerFactorRepair observerFactor
+Ancestors chartSafetySurveyReduction chartSafetyGame chartSafetyArena
+          chartSafetySurvey chartSafetyFixpoint observerFactorRepair observerFactor
           arithmetic list pair pred_set
 
 (* The two occurrences of the middle warrant have distinct positions but the
@@ -193,4 +194,47 @@ Theorem sce_granted_strategy:
   cs_solve (sce_game F T T) = [0;1;3] /\
   cs_pick (sce_game F T T) (cs_solve (sce_game F T T)) 0 = SOME (0,[1])
 Proof rewrite_tac[sce_game_table] >> EVAL_TAC
+QED
+
+(* The chart fixes the selection site, exchanges the two resident actions
+   there and exchanges the waiting states. Each waiting site has four slots
+   (close, old, old, fresh), all of which retain their public names. *)
+Definition sce_generator_def:
+  sce_generator = [CGEdge 0 0 [1;0];
+    CGEdge 1 2 [0;1;2;3]; CGEdge 2 1 [0;1;2;3]; CGEdge 3 3 []; CGEdge 4 4 []]
+End
+
+Definition sce_charts_def:
+  sce_charts named pinned = if sce_chart named pinned then [sce_generator] else []
+End
+
+Definition sce_raw_def:
+  sce_raw fresh pinned = csur_table 2 3 sce_first (sce_end fresh) (sce_route fresh pinned)
+End
+
+Theorem sce_checked_chart:
+  cg_wellformed (sce_raw fresh pinned) (sce_charts named pinned) /\
+  ~cg_wellformed (sce_raw T T) [sce_generator]
+Proof
+  Cases_on `named` >> Cases_on `fresh` >> Cases_on `pinned` >>
+  simp[sce_raw_def,sce_port_tables,sce_charts_def,sce_chart_exact] >> EVAL_TAC
+QED
+
+Theorem sce_checked_reduction:
+  cg_reduce (sce_raw fresh pinned) (sce_charts named pinned) = sce_game named fresh pinned
+Proof
+  Cases_on `named` >> Cases_on `fresh` >> Cases_on `pinned` >>
+  rewrite_tac[sce_game_table,sce_raw_def,sce_port_tables,sce_charts_def,sce_chart_exact] >>
+  EVAL_TAC
+QED
+
+(* The certificates state the entire winning region, resident choices, and
+   least loss round at every losing site. The swap alone defeats selection
+   at round one. The uncovered challenge propagates across three rounds. *)
+Theorem sce_checked_certificates:
+  cg_check (sce_raw F F) (sce_charts F F) [1;2;3] [] [(0,1);(4,1)] /\
+  cg_check (sce_raw T F) (sce_charts T F) [3] [] [(0,3);(1,2);(2,2);(4,1)] /\
+  cg_check (sce_raw T T) (sce_charts F T) [0;1;3] [(0,0)] [(2,2);(4,1)]
+Proof
+  rewrite_tac[sce_raw_def,sce_port_tables,sce_charts_def,sce_chart_exact] >> EVAL_TAC
 QED
