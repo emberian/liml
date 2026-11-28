@@ -109,6 +109,17 @@ def native_worker(program="vat-worker"):
             subprocess.run([*cc, *c_flags, "-c", ffi, "-o", obj], check=True)
             subprocess.run([*cc, assembly, obj, *link_flags, "-o", temp / "worker"], check=True)
             os.replace(temp / "worker", binary)
+    if os.environ.get("LIML_WORKER_SHIM"):
+        # scripts/accept_mutation.py interposes on every native call this way.
+        shim = cache / f"{program}-{tag}.shim"
+        if not shim.is_file():
+            staged = cache / f"{program}-{tag}.shim.{os.getpid()}"
+            staged.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} "
+                              f"{shlex.quote(str(CAKE.parent / 'scripts' / 'worker_shim.py'))} "
+                              f"{shlex.quote(program)} {shlex.quote(str(binary))}\n")
+            staged.chmod(0o755)
+            os.replace(staged, shim)
+        return shim
     return binary
 
 
