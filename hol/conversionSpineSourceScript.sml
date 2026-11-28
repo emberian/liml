@@ -1,7 +1,7 @@
 Theory conversionSpineSource
 Ancestors
   conversionSpine conversionSource conversionSourceFrame conversionSourceCode conversionSourceScope
-  conversionScriptMachine dependentFrameRunLaws requestTransport residentCalculus
+  conversionScriptMachine conversionSourceReplay dependentFrameWarrant dependentFrameRunLaws requestTransport residentCalculus
   list arithmetic option pair sum
 
 (* Frame views supplied to the existing single-request interpreter and the
@@ -198,4 +198,68 @@ Proof
   eq_tac >> rpt strip_tac
   >- (first_x_assum drule >> simp[]) >>
   Cases_on `old.dss_stamp` >> simp[] >> metis_tac[]
+QED
+
+Triviality dss_clock_field:
+  oi_fetch (a::b::c::d::clock::rest) 4 = SOME clock
+Proof EVAL_TAC
+QED
+
+(* A branch after a historical issue sees the precise path through the
+   selected row. Its two continuations may themselves use any historical
+   cuts. Only the reached arm is installed, with the actual offer saved. *)
+Theorem dss_compiled_clock_cut:
+  let live = HD st.cs_history;
+      offer = df_offer vs start p.ds_clock e.ds_post p.ds_key p.ds_warrant row in
+  cs_at ph st.cs_history = SOME chosen /\ 0 < st.cs_fuel /\
+  live.dss_cursor = DSPAt current /\ chosen.dss_cursor = DSPAt p /\
+  live.dss_stamp = NONE /\ chosen.dss_stamp = NONE /\
+  dsp_row e = SOME row /\
+  sdf_raw 2 e.ds_count e.ds_witness (cuts live.dss_epoch) (dss_request vs start p e) 0 =
+     7::offer ==>
+  ?made after.
+    made.dss_cursor = DSPSent p e offer /\ made.dss_stamp = SOME live.dss_epoch /\
+    made.dss_last = SOME (dsp_wire e (7::offer)) /\
+    after = st with <| cs_fuel := PRE st.cs_fuel; cs_history := made::st.cs_history;
+                cs_path := (ph,DSPIssue e,chosen,made)::st.cs_path |> /\
+    csc_run dss_read (dss_act vs start cuts)
+      (csc_compile (CSSeq (CSDo ph (DSPIssue e)) (CSIf CSNow 4 clock yes no))) st =
+    cs_eval dss_read (dss_act vs start cuts)
+      (if rq_clock_code (p.ds_clock ++ (e.ds_post ++ FST row)) = clock
+       then yes else no) after
+Proof
+  simp_tac (srw_ss()) [LET_THM] >> strip_tac >>
+  qabbrev_tac `offer = df_offer vs start p.ds_clock e.ds_post p.ds_key p.ds_warrant row` >>
+  `?made. dss_act vs start cuts (HD st.cs_history) chosen (DSPIssue e) = INR made /\
+      made.dss_cursor = DSPSent p e offer /\ made.dss_stamp = SOME (HD st.cs_history).dss_epoch /\
+      made.dss_last = SOME (dsp_wire e (7::offer))` by
+    (qspecl_then [`HD st.cs_history`,`chosen`,`current`,`p`,`vs`,`start`,`cuts`,`offer`,`e`]
+       mp_tac (Q.GENL [`live`,`chosen`,`current`,`p`,`vs`,`start`,`cuts`,`offer`,`e`]
+         dss_issued_exact) >> simp[]) >>
+  qexists_tac `made` >> simp[] >>
+  simp[csc_compile_exact,cs_eval_def,cs_step_def,cs_branch_def,cs_condition_def,
+       cs_at_def,dss_read_def,dsp_wire_def,Abbr`offer`,df_offer_def,LET_THM,
+       openImageTheory.oi_fetch_def,dss_clock_field] >> rw[]
+QED
+
+(* The remaining rows point to the next physical attempt, including an
+   unanchored reply. Replay each committed source operation using its
+   chosen origin, the then-current dispatch stamp, and that cut's facts. *)
+Theorem dss_compiled_checkpoint:
+  csw_drive dss_read (dss_act vs start cuts) (csc_compile p) st =
+      (status,finish,left) ==>
+  cs_eval dss_read (dss_act vs start cuts) p st = (status,finish) /\
+  cs_exec dss_read (dss_act vs start cuts) (cs_compile p) st = (status,finish) /\
+  (?tape. finish.cs_path = REVERSE tape ++ st.cs_path /\
+    csa_validate dss_read (dss_admits vs start cuts) (csc_compile p) st.cs_history tape =
+      SOME (left,finish.cs_history))
+Proof
+  strip_tac >>
+  qspecl_then [`dss_read`,`dss_act vs start cuts`,`p`,`st`] mp_tac
+    (Q.GENL [`rd`,`act`,`p`,`st`] csw_compile_exact) >>
+  simp[csw_view_def] >> strip_tac >>
+  qspecl_then [`dss_read`,`dss_act vs start cuts`,`LENGTH (csc_compile p)`,
+    `csc_compile p`,`st`,`status`,`finish`,`left`] mp_tac
+    (Q.GENL [`rd`,`act`] csa_authentic_checkpoint) >>
+  simp[dss_admits_exact] >> CONV_TAC (DEPTH_CONV ETA_CONV) >> metis_tac[]
 QED
