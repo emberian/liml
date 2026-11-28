@@ -17,17 +17,25 @@ def _state(store, branch):
 
 
 def _cut_reader(store, graph, rows, prepared):
-    from . import environment_fiber_store, environment_knowledge, environment_observation, environment_questions
+    from functools import partial
+    from . import environment_fiber_store, environment_history, environment_knowledge
+    from . import environment_observation, environment_questions, observation_arena
+    # Each method family shares its replay cache across aliases in this evaluation.
+    bindings = {
+        "family": partial(environment_fiber_store.bind, store, graph, cut_reader=_cut_reader, cache={}),
+        "historical": partial(environment_history.bind, store, graph, cache={}),
+        "knowledge": partial(environment_knowledge.bind, store, graph),
+        "observation": partial(environment_observation.bind, store, graph, cache={}),
+        "survey_game": partial(observation_arena.bind, store, graph, cache={}),
+    }
     pins, witnesses, offers = {}, {}, {}
-    methods, observation_cache, family_cache, exact_names = {}, {}, {}, set()
+    methods, exact_names = {}, set()
     for row in sequence(rows, "receiving query cut"):
-        if isinstance(row, dict) and any(kind in row for kind in ("observation", "family", "knowledge")):
-            if "family" in row:
-                name, method = environment_fiber_store.bind(store, graph, row, _cut_reader, family_cache)
-            elif "knowledge" in row:
-                name, method = environment_knowledge.bind(store, graph, row)
-            else:
-                name, method = environment_observation.bind(store, graph, row, observation_cache)
+        kinds = bindings.keys() & row.keys() if isinstance(row, dict) else set()
+        if kinds:
+            if len(kinds) != 1:
+                raise Refused("a receiving method has more than one interpretation")
+            name, method = bindings[kinds.pop()](row)
             if name in methods or name in exact_names:
                 raise Refused("duplicate receiving query method")
             methods[name] = method
@@ -132,6 +140,13 @@ def _candidate(store, req, old, *, prepared=None):
             "result": result, "archive": archive, **installation}
 
 
+def confirm_cut(store, state):
+    # Most evidence names immutable roots. Survey game methods also cite a
+    # mutable owner ticket, which must survive until this result is committed.
+    from . import observation_arena
+    observation_arena.check_consumed(store, state, {"survey_game": observation_arena.KIND})
+
+
 def _previous(req, state):
     if state is not None and state["attempt"] == digest(req):
         return dict(state["result"], duplicate=True)
@@ -172,6 +187,7 @@ def handle(store, req):
             cached = _previous(req, current)
             if cached is not None:
                 return cached
+            confirm_cut(store, state)
             if before is None:
                 store.new_branch(branch, state)
             else:

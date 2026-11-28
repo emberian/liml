@@ -145,6 +145,7 @@ def handle(store, req):
             return dict(active["result"], duplicate=True)
         if packed(active["ticket"]) != packed(before["ticket"]):
             raise Refused("environment query cut changed during witness admission")
+        environment_store.confirm_cut(store, new)
         witness.insert(store, content)
         store.save(branch, new)
         store.event(branch, op=op, previous=before["ticket"], ticket=new["ticket"],

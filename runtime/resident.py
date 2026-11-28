@@ -543,6 +543,9 @@ class Store:
         if req["op"] == "publish-scoped-map-audit":
             from . import scoped_map_audit
             return scoped_map_audit.publish(self, req)
+        if req["op"] == "publish-observation-game":
+            from . import observation_arena
+            return observation_arena.publish(self, req)
         if req["op"] == "factor-scoped-observations":
             from . import observation_factor
             request_fields(req, ("op", "first", "second", "owner", "origin"), ("consumer",))
