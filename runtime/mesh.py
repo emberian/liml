@@ -11,6 +11,8 @@ from cluster.host import Worker
 from runtime import json_words
 from runtime.language import decimal_integer, decimal_text
 
+_INHERIT_SELECTION = object()
+
 
 def local_member(world, database):
     vat = Path(__file__).with_name("vat.py")
@@ -50,7 +52,8 @@ class Mesh:
                 "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness",
                 "deliver-callback", "answer-callback", "recall-callback",
                 "deliver-capsule", "answer-capsule", "recall-capsule",
-                "seal-capsule", "install-capsule"):
+                "seal-capsule", "install-capsule", "seal-conversion", "install-conversion",
+                "deliver-flight", "answer-flight", "recall-flight"):
             raise ValueError("use the mesh to route private member operations")
         return self._send(world, request)
 
@@ -110,22 +113,47 @@ class Mesh:
         """Deliver the issued reply against the capsule owner's current cut."""
         return self._receive_offer(ticket, "capsule")
 
-    def carry_capsule(self, world, branch, root, target, child, program=None):
-        """Seal one publication and install its captured prefix at another member."""
+    def send_conversion_reply(self, world, branch):
+        """Obtain the concrete reply to a request issued by a conversion resident."""
+        return self._send_offer(world, branch, "flight")
+
+    def receive_conversion_reply(self, ticket):
+        """Deliver the pinned answer to the custodian of the issued request."""
+        return self._receive_offer(ticket, "flight")
+
+    def _carry(self, kind, world, branch, root, target, child, fields, options):
         if any(type(n) is not int or n < 0 for n in (world, branch, root, target, child)):
-            raise ValueError("capsule addresses must be natural numbers")
+            raise ValueError(f"{kind} addresses must be natural numbers")
         if world == target or world not in self.members or target not in self.members:
-            raise ValueError("capsule transport requires two distinct configured members")
-        archive = self._send(world, {"op": "seal-capsule", "branch": branch, "root": root})
-        fields = {"world", "branch", "root", "program", "entry", "prefix", "evidence"}
-        if (not isinstance(archive, dict) or not fields <= archive.keys()
+            raise ValueError(f"{kind} transport requires two distinct configured members")
+        archive = self._send(world, {"op": f"seal-{kind}", "branch": branch, "root": root})
+        if (not isinstance(archive, dict) or not {"world", "branch", "root", *fields} <= archive.keys()
                 or any(type(archive[k]) is not int for k in ("world", "branch", "root"))
                 or (archive["world"], archive["branch"], archive["root"]) != (world, branch, root)):
-            raise ValueError("source returned a capsule for another publication")
-        request = {"op": "install-capsule", "branch": child, "archive": archive}
-        if program is not None:
-            request["program"] = program
+            raise ValueError(f"source returned a {kind} for another publication")
+        request = {"op": f"install-{kind}", "branch": child, "archive": archive, **options}
         return self._send(target, request)
+
+    def carry_capsule(self, world, branch, root, target, child, program=None):
+        """Seal one publication and install its captured prefix at another member."""
+        options = {} if program is None else {"program": program}
+        return self._carry("capsule", world, branch, root, target, child,
+                           ("program", "entry", "prefix", "evidence"), options)
+
+    def carry_conversion(self, world, branch, root, target, child, *, select=_INHERIT_SELECTION,
+                         extension=None, providers=None, reply_provider=None):
+        """Carry a partially checked conversion with an optional receiving fiber extension."""
+        options = {}
+        if select is not _INHERIT_SELECTION:
+            options["select"] = select
+        if extension is not None:
+            options["extension"] = extension
+        if providers is not None:
+            options["providers"] = providers
+        if reply_provider is not None:
+            options["reply_provider"] = reply_provider
+        return self._carry("conversion", world, branch, root, target, child,
+                           ("frame", "request", "count", "checked", "source_cut"), options)
 
     def advance(self, world, branch, budget=None):
         request = {"op": "tick", "branch": branch}
@@ -134,7 +162,7 @@ class Mesh:
                 raise ValueError("capsule query budget must be a natural number")
             request["budget"] = budget
         step = self._send(world, request)
-        if step["op"] in ("ask-witness", "ask-callback", "ask-capsule"):
+        if step["op"] in ("ask-witness", "ask-callback", "ask-capsule", "ask-flight"):
             kind = step["op"].removeprefix("ask-")
             offer = self._obtain(world, branch, kind, step["question"])
             return self._send(world, {"op": f"deliver-{kind}", "branch": branch, "reply": offer})
@@ -180,6 +208,15 @@ def main():
                     value = mesh.send_capsule_query(request["world"], request["branch"])
                 elif op == "receive-capsule-query":
                     value = mesh.receive_capsule_query(request["ticket"])
+                elif op == "send-conversion-reply":
+                    value = mesh.send_conversion_reply(request["world"], request["branch"])
+                elif op == "receive-conversion-reply":
+                    value = mesh.receive_conversion_reply(request["ticket"])
+                elif op == "carry-conversion":
+                    options = {key: request[key] for key in ("select", "extension", "providers", "reply_provider")
+                               if key in request}
+                    value = mesh.carry_conversion(request["world"], request["branch"], request["root"],
+                                                  request["target"], request["child"], **options)
                 elif op == "carry-capsule":
                     value = mesh.carry_capsule(request["world"], request["branch"], request["root"],
                                                request["target"], request["child"], request.get("program"))
