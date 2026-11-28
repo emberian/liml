@@ -6,7 +6,7 @@ A session exposes one demand or return per step, including outstanding remote ca
 """
 from dataclasses import dataclass, field
 
-from .interaction_net import InteractionNet, host_admission
+from .interaction_net import InteractionNet
 from . import scoped_family_session
 from .scoped_family_session import FamilyWait
 from .operation_program import (
@@ -181,13 +181,13 @@ class _Handler:
 class OperationFabric:
     """Separate vats share an ordered word-event fabric and a trusted name allocator."""
 
-    def __init__(self, kernel, *, authorize, admission=host_admission, permit=lambda route: True,
+    def __init__(self, kernel, *, authorize, permit=lambda route: True,
                  family_facts=lambda invocation: (), family_checked=lambda required, present: None):
         self.kernel = kernel
         self.authorize = authorize
         self.family_facts = family_facts
         self.family_checked = family_checked
-        self.net = InteractionNet(permit, origin="operation-fabric", admission=admission)
+        self.net = InteractionNet(permit, origin="operation-fabric")
         self.vats = {}
         self.declarations = set()
         self._channels = {}

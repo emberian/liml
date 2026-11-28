@@ -11,8 +11,6 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.replay import native_worker
 from runtime import json_words
 from runtime.language import NativeKernel
@@ -96,10 +94,10 @@ def station_policy(action, sender, receiver, operation, binding):
     return operation.issuer.vat == CHARTER
 
 
-def run(kernel, admission, *, bulletin_world=INTERCHANGE, party=PARTY, walkup_minutes=20):
+def run(kernel, *, bulletin_world=INTERCHANGE, party=PARTY, walkup_minutes=20):
     trip = OperationProgram.compile({"party": PAIR}, {"choose": (PAIR, NAT), "departures": (NAT, NAT)},
                                     PAIR, trip_source())
-    fabric = OperationFabric(kernel, authorize=station_policy, admission=admission)
+    fabric = OperationFabric(kernel, authorize=station_policy)
     charter = fabric.vat(CHARTER, 1)
     booking = fabric.vat(BOOKING, 2)
     bulletin_office = fabric.vat(bulletin_world, 3)
@@ -151,8 +149,7 @@ if __name__ == "__main__":
     parser.add_argument("--receipts", action="store_true", help="show every addressed request and return")
     parser.add_argument("--boarding-now", action="store_true", help="run with the walk-up shuttle already boarding")
     args = parser.parse_args()
-    with CheckedRouting() as routing:
-        journeys = run(NativeKernel(native_worker()), routing, walkup_minutes=0 if args.boarding_now else 20)
+    journeys = run(NativeKernel(native_worker()), walkup_minutes=0 if args.boarding_now else 20)
     if args.receipts:
         print(json_words.dumps({name: asdict(journey) for name, journey in journeys.items()}, indent=2))
     else:

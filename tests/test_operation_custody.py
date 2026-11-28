@@ -1,8 +1,6 @@
 """Check scoped handle and proof custody while a remote handler is suspended."""
 from dataclasses import replace
 import unittest
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.replay import native_worker
 from examples.scoped_operation import call, declaration, install, var
 from runtime.language import NativeKernel
@@ -25,8 +23,6 @@ class OperationCustody(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.kernel = NativeKernel(native_worker())
-        cls.routing = CheckedRouting()
-        cls.addClassCleanup(cls.routing.close)
 
     def setUp(self):
         self.denied = set()
@@ -37,7 +33,7 @@ class OperationCustody(unittest.TestCase):
             self.checks.append(grant)
             return grant not in self.denied
 
-        self.fabric = OperationFabric(self.kernel, authorize=authorize, admission=self.routing)
+        self.fabric = OperationFabric(self.kernel, authorize=authorize)
         self.issuer = self.fabric.vat(1)
         self.relay = self.fabric.vat(2)
         self.leaf = self.fabric.vat(3)

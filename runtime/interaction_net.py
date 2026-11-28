@@ -1,17 +1,22 @@
 """A portable, turn-based graph of typed signals, event occurrences and incremental view patches.
 
-Each input slot has one subscription. Delivery uses its incarnation and source
-cursor, and asks the receiver's current grant function. Each advance consumes
-one finite FIFO batch. Local outputs invalidate only their direct subscribers;
-even feedback crosses the next-turn barrier. Snapshots are trusted local state
-captures, not authority tokens or independently certified computation proofs.
+Each input slot has one subscription. Its binding epoch, provider, origin,
+cursor and stored payload live in this graph's liveStateWorker process, which
+also holds the grant law and decides every delivery. This module names the
+envelopes to attempt, in FIFO order, and runs the node functions on the
+worker's answers. Each advance consumes one finite batch. Local outputs
+invalidate only their direct subscribers; even feedback crosses the next-turn
+barrier. Snapshots are trusted local state captures, not authority tokens or
+independently certified computation proofs.
 """
 from __future__ import annotations
 
 from collections import defaultdict
 from copy import deepcopy
 from dataclasses import asdict, dataclass
+import weakref
 
+from cake.liveStateBackend import LiveState
 from . import frustum_view, interaction_machine, json_words
 from .vat import Refused
 
@@ -159,21 +164,50 @@ def fold_table(options):
     return initial, transitions
 
 
-def host_admission(bound, incoming, permitted, prior, cursor, react):
-    if bound != incoming or not permitted or prior is not None and cursor <= prior:
-        return 0
-    return 2 if react else 1
+def payload_words(value):
+    """One word per UTF-8 byte of the payload's compact JSON. The worker compares these."""
+    if isinstance(value, Route):
+        value = [value.provider, value.sink, value.slot, value.epoch, value.origin]
+    return tuple(json_words.dumps(value).encode("utf-8"))
+
+
+def words_payload(kind, words):
+    value = json_words.loads(bytes(words).decode("utf-8"))
+    return payload(kind, Route(*value) if kind == "route" else value)
+
+
+class Names:
+    """The worker addresses ports, slots and origins by number. A number is never reused."""
+
+    def __init__(self):
+        # A slot that was never bound has birth 0 in the worker and origin "local" here.
+        self._numbers = {"local": 0}
+        self._labels = ["local"]
+
+    def number(self, label):
+        if label not in self._numbers:
+            self._numbers[label] = len(self._labels)
+            self._labels.append(label)
+        return self._numbers[label]
+
+    def label(self, number):
+        return self._labels[number]
 
 
 @dataclass
 class Slot:
     kind: str
     mode: str
-    epoch: int = 0
-    provider: str | None = None
-    origin: str = "local"
-    cursor: int | None = None
-    value: object = None
+
+
+@dataclass(frozen=True)
+class Cell:
+    """One reading of a slot's state in the worker."""
+    epoch: int
+    provider: str | None
+    origin: str
+    cursor: int | None
+    value: object
 
 
 @dataclass
@@ -203,16 +237,16 @@ class Registration:
 
 
 class InteractionNet:
-    def __init__(self, permit, *, origin="local", admission=host_admission, machine=None):
+    def __init__(self, permit, *, origin="local", machine=None):
         if not identifier(origin):
             raise Refused("a receiving world needs a binding origin")
         self.origin = origin
         if not callable(permit):
             raise Refused("supply the receiving world's current route grant")
-        if not callable(admission):
-            raise Refused("admission must be a callable routing decision")
-        self._admission = admission
         self._permit = permit
+        self._names = Names()
+        self._state = LiveState()
+        self._release = weakref.finalize(self, self._state.close)
         self._machine = machine
         self._residents = {}
         self._demands = {}
@@ -226,6 +260,33 @@ class InteractionNet:
         self._queue = []
         self._patches = []
         self.turn = 0
+
+    def close(self):
+        """Stop this graph's worker. The graph cannot be used afterwards."""
+        self._release()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        self.close()
+
+    def revoke(self, provider):
+        """Withdraw the worker's grant for one provider name. Return the law's new epoch."""
+        return self._edit_law(provider, False)
+
+    def grant(self, provider):
+        """Grant a provider name again. Routes still need the host's permit."""
+        return self._edit_law(provider, True)
+
+    def _edit_law(self, provider, granted):
+        if not identifier(provider):
+            raise Refused("a grant names a provider")
+        return self._state.law(self._names.number(provider), granted)[0]
+
+    def _granted(self, route):
+        return (self._permit(route) is True
+                and self._state.law_read(self._names.number(route.provider))[1])
 
     def node(self, name, op, **options):
         if not identifier(name) or name in self._ports:
@@ -273,13 +334,15 @@ class InteractionNet:
             if update is not None and listener == update[0]:
                 interested = update[1] is True  # control delivery already passed admission
             else:
-                binding = self._slot(name, listener)
-                route = self.route(name, listener)
-                interested = binding.value is True and route is not None and self._permit(route) is True
+                cell = self._cell(name, listener)
+                route = self._route(name, listener, cell)
+                interested = cell.value is True and route is not None and self._granted(route)
             if interested:
-                data = self.route(name) or Route(gate.options["provider"], name, "value",
-                                                 gate.slots["value"].epoch + 1, self.origin)
-                return self._permit(data) is True
+                cell = self._cell(name, "value")
+                # A closed gate asks about the address its next binding would have.
+                data = self._route(name, "value", cell) or Route(
+                    gate.options["provider"], name, "value", cell.epoch + 1, self.origin)
+                return self._granted(data)
         return False
 
     def _set_interest(self, name, wanted):
@@ -369,11 +432,22 @@ class InteractionNet:
             raise Refused("no such input slot")
         return slots[slot]
 
-    def route(self, sink, slot="value"):
-        binding = self._slot(sink, slot)
-        if binding.provider is None:
+    def _cell(self, sink, slot):
+        kind = self._slot(sink, slot).kind
+        epoch, birth, provider, cursor, words = self._state.read(
+            self._names.number(sink), self._names.number(slot))
+        return Cell(epoch, None if provider is None else self._names.label(provider),
+                    self._names.label(birth), cursor,
+                    None if words is None else words_payload(kind, words))
+
+    @staticmethod
+    def _route(sink, slot, cell):
+        if cell.provider is None:
             return None
-        return Route(binding.provider, sink, slot, binding.epoch, binding.origin)
+        return Route(cell.provider, sink, slot, cell.epoch, cell.origin)
+
+    def route(self, sink, slot="value"):
+        return self._route(sink, slot, self._cell(sink, slot))
 
     def kind(self, name):
         return self._port(name).kind
@@ -386,11 +460,11 @@ class InteractionNet:
         return self._port(name).value
 
     def cursor(self, sink, slot="value"):
-        return self._slot(sink, slot).cursor
+        return self._cell(sink, slot).cursor
 
     def reading(self, sink, slot="value"):
-        binding = self._slot(sink, slot)
-        return binding.cursor, binding.value
+        cell = self._cell(sink, slot)
+        return cell.cursor, cell.value
 
     def pending(self):
         return len(self._queue)
@@ -427,15 +501,12 @@ class InteractionNet:
             self._queue.append(Delivery(route, port.revision, value))
 
     def _rebind(self, provider, sink, slot):
-        binding = self._slot(sink, slot)
         previous = self.route(sink, slot)
         if previous is not None:
             del self._subscribers[previous.provider][previous]
-        binding.epoch += 1
-        binding.origin = self.origin
-        binding.provider = provider
-        binding.cursor = None
-        binding.value = None
+        number = self._names.number
+        self._state.bind(number(sink), number(slot), number(self.origin),
+                         None if provider is None else number(provider))
         route = self.route(sink, slot)
         if route:
             self._subscribers[provider][route] = None
@@ -473,10 +544,13 @@ class InteractionNet:
 
     def _compute(self, name, changed, *, occurrence=False):
         port = self._ports[name]
-        data = port.slots
+
+        def held(slot):
+            return self._cell(name, slot)
+
         if port.op == "demand":
             if changed == "value":
-                self._emit(name, data["value"].value)
+                self._emit(name, held("value").value)
             else:
                 self.recheck_interest(name)
             return
@@ -484,28 +558,28 @@ class InteractionNet:
             # Connecting, withdrawing or changing the input alone never executes
             # the machine. Only an admitted addressed message can advance it.
             return
-        if data[changed].mode == "event" and not occurrence:
+        if port.slots[changed].mode == "event" and not occurrence:
             # Binding a stream never fabricates an occurrence or resets its fold.
             return
         if port.op == "switch" and changed == "select":
-            selected = data["select"].value
+            selected = held("select").value
             if selected not in self._ports or self.protocol(selected) != (port.kind, port.mode):
                 selected = None
-            if occurrence or data["value"].provider != selected:
+            if occurrence or held("value").provider != selected:
                 self._rebind(selected, name, "value")
             if port.mode == "event":
                 return
         if port.op == "count":
             value = port.value + 1
         elif port.op == "lookup":
-            value = self._lookups[name].get(data["value"].value)
+            value = self._lookups[name].get(held("value").value)
         elif port.op == "fold":
-            value = self._folds[name].get((port.value, data["value"].value), port.value)
+            value = self._folds[name].get((port.value, held("value").value), port.value)
         elif port.op == "match":
-            text, query = data["text"].value, data["query"].value
+            text, query = held("text").value, held("query").value
             value = text if None not in (text, query) and query.casefold() in text.casefold() else None
         else:
-            value = data["value"].value
+            value = held("value").value
             if value is not None:
                 if port.op == "word":
                     i = port.options["index"]
@@ -520,50 +594,50 @@ class InteractionNet:
         """Apply one FIFO batch. Optionally collect its admitted reactions in order."""
         batch, self._queue = self._queue, []
         self.turn += 1
+        number = self._names.number
         for i, event in enumerate(batch):
             r = event.route
             slot = self._slot(r.sink, r.slot)
-            bound = self.route(r.sink, r.slot)
             occurrence = slot.mode == "event"
-            react = occurrence or slot.value != event.value
             try:
                 gate = self._demands.get(r.sink)
-                demand_change = None
-                if gate is not None and r.slot == "value" and bound == r:
-                    allowed = self._wanted(r.sink)
-                    if not allowed:
-                        self._set_interest(r.sink, False)
-                        bound = None
-                else:
-                    allowed = bound == r and self._permit(r) is True
-                decision = self._admission(bound, r, allowed, slot.cursor, event.cursor, react)
-                if (type(decision) is not int or decision not in (0, 1, 2)
-                        or not allowed and decision != 0):
-                    raise Refused("invalid routing decision")
-                if gate is not None and r.slot != "value" and decision:
-                    demand_change = self._wanted(r.sink, (r.slot, event.value))
                 viewport = self._frusta.get(r.sink)
-                patch = None
-                if viewport is not None and decision == 2:
-                    try:
-                        patch = viewport.apply(event.value)
-                    except Refused:
-                        # The typed envelope arrived. The malformed domain packet
-                        # is consumed once and cannot block the next valid frame.
-                        patch = frustum_view.RejectedInput().words()
-                advanced = False
                 machine = self._residents.get(r.sink)
-                if machine is not None and decision == 2:
-                    advanced = machine.consume(event.value, self.value(r.sink), slot.mode)
-
+                control = gate is not None and r.slot != "value"
+                if gate is not None and not control:
+                    permitted = self._wanted(r.sink)
+                    if not permitted:
+                        self._set_interest(r.sink, False)
+                else:
+                    permitted = self._permit(r) is True
+                envelope = (number(r.provider), number(r.sink), number(r.slot), r.epoch,
+                            number(r.origin), event.cursor, permitted, occurrence,
+                            None if event.value is None else payload_words(event.value))
+                demand_change = patch = None
+                advanced = False
+                if control or viewport is not None or machine is not None:
+                    # These reactions can fail. Ask first, react, then commit the same envelope.
+                    decision = self._state.plan(*envelope)
+                    if control and decision:
+                        demand_change = self._wanted(r.sink, (r.slot, event.value))
+                    if viewport is not None and decision == 2:
+                        try:
+                            patch = viewport.apply(event.value)
+                        except Refused:
+                            # The typed envelope arrived. The malformed domain packet
+                            # is consumed once and cannot block the next valid frame.
+                            patch = frustum_view.RejectedInput().words()
+                    if machine is not None and decision == 2:
+                        advanced = machine.consume(event.value, self.value(r.sink), slot.mode)
+                    if self._state.mail(*envelope) != decision:
+                        raise RuntimeError("the worker's commit differs from its own plan")
+                else:
+                    decision = self._state.mail(*envelope)
             except Exception:
                 # Keep the failed event before new work. Prior deliveries stand.
                 self._queue[:0] = batch[i:]
                 raise
             if decision:
-                slot.cursor = event.cursor
-                if decision == 2:
-                    slot.value = event.value
                 if demand_change is not None:
                     self._set_interest(r.sink, demand_change)
                 elif decision == 2:
@@ -583,6 +657,9 @@ class InteractionNet:
     def snapshot(self):
         """Serialize trusted continuation state, including order of fan-out and queued work."""
         ports = {name: asdict(port) for name, port in self._ports.items()}
+        for name, port in ports.items():
+            for slot, record in port["slots"].items():
+                record.update(asdict(self._cell(name, slot)))
         archives = {n: {"origin": self._ticket_origins[n], "history": m.history}
                     for n, m in self._residents.items()}
         return json_words.dumps(dict(version=5,
@@ -593,26 +670,26 @@ class InteractionNet:
                                                   for r in self._subscribers[provider]],
                                      queue=[asdict(e) for e in self._queue], patches=self._patches))
 
-    def fork(self, origin, permit, *, admission=None, machine=None, machine_cut=None):
+    def fork(self, origin, permit, *, machine=None, machine_cut=None):
         """Choose a fresh receiver name for all future subscriptions in this fork."""
         if origin == self.origin:
             raise Refused("a fork needs its own receiving origin")
         return self.resume(self.snapshot(), permit, origin=origin,
-                           admission=self._admission if admission is None else admission,
                            machine=self._machine if machine is None else machine, machine_cut=machine_cut)
 
     @classmethod
-    def resume(cls, image, permit, *, origin=None, admission=host_admission,
-               machine=None, machine_cut=None):
-        """Rebuild the graph against destination grants. The image contains no grant."""
+    def resume(cls, image, permit, *, origin=None, machine=None, machine_cut=None):
+        """Rebuild the graph against destination grants, in a fresh worker. The image contains no grant."""
         def read(kind, value):
             if kind == "route" and isinstance(value, dict):
                 value = Route(**value)
             return payload(kind, value)
 
+        net = None
         try:
             data = json_words.loads(image)
-            net = cls(permit, origin=data["origin"] if origin is None else origin, admission=admission, machine=machine)
+            net = cls(permit, origin=data["origin"] if origin is None else origin, machine=machine)
+            number = net._names.number
             version = data["version"]
             if type(version) is not int or version not in (1, 2, 3, 4, 5) or not natural(data["turn"]):
                 raise Refused("unsupported interaction image")
@@ -647,11 +724,15 @@ class InteractionNet:
                     if ((record["kind"], mode) != (binding.kind, binding.mode) or not natural(record["epoch"])
                             or record["cursor"] is not None and not natural(record["cursor"])):
                         raise Refused("invalid saved binding")
-                    binding.epoch, binding.provider = record["epoch"], record["provider"]
-                    if not identifier(record["origin"]):
-                        raise Refused("invalid binding origin")
-                    binding.origin = record["origin"]
-                    binding.cursor, binding.value = record["cursor"], read(binding.kind, record["value"])
+                    provider = record["provider"]
+                    if not identifier(record["origin"]) or provider is not None and not identifier(provider):
+                        raise Refused("invalid binding origin or provider")
+                    value = read(binding.kind, record["value"])
+                    if not net._state.restore(
+                            number(name), number(slot), record["epoch"], number(record["origin"]),
+                            None if provider is None else number(provider), record["cursor"],
+                            None if value is None else payload_words(value)):
+                        raise RuntimeError("a fresh worker refused a saved binding")
             frusta = data["frusta"] if version >= 5 else {}
             if set(frusta) != set(net._frusta):
                 raise Refused("missing or unexpected viewport residual")
@@ -717,6 +798,10 @@ class InteractionNet:
                             net._emit(name, None)
             for name in net._demands:
                 net.recheck_interest(name)
-        except (KeyError, AttributeError, TypeError) as error:
-            raise Refused("malformed interaction image") from error
+        except BaseException as error:
+            if net is not None:
+                net.close()
+            if isinstance(error, (KeyError, AttributeError, TypeError)):
+                raise Refused("malformed interaction image") from error
+            raise
         return net

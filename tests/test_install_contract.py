@@ -6,8 +6,6 @@ reply served after installation advances the station from that public world.
 """
 from dataclasses import replace
 import unittest
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.interactionResidentBackend import CheckedResidentMachine
 from examples.installed_dispatch import INGRESS, SOCKET, WITNESSED, StationOffice, prepare, settle
 from examples.mounted_dispatch import DESKS, DISPATCH, allow
@@ -39,13 +37,11 @@ DIVERSION = [
 
 class InstalledContract(unittest.TestCase):
     def setUp(self):
-        self.routing = CheckedRouting()
-        self.addCleanup(self.routing.close)
         self.machine = CheckedResidentMachine()
         self.addCleanup(self.machine.close)
 
     def graph(self, origin, wire=DISPATCH, *, exchange=None):
-        net = InteractionNet(allow, origin=origin, admission=self.routing,
+        net = InteractionNet(allow, origin=origin,
                              machine=self.machine.exchange if exchange is None else exchange)
         net.mount("desk", DESKS, wires=[wire])
         net.source(INGRESS, "words", mode="event")
@@ -71,7 +67,7 @@ class InstalledContract(unittest.TestCase):
         return result
 
     def test_advanced_donor_installs_at_receiver_world_and_only_new_replies_advance_it(self):
-        night, _, _ = prepare(self.routing, self.machine.exchange)
+        night, _, _ = prepare(self.machine.exchange)
         office = StationOffice(night, WITNESSED)
         station = Registry(self.graph("central"), office)
         self.publish_desk(station)
@@ -98,8 +94,7 @@ class InstalledContract(unittest.TestCase):
         # saved checkpoint must skip exactly the archived departure, then fold
         # the arrival the station's installed desk actually served.
         replay = {"desk": WITNESSED, active: (*WITNESSED, ARRIVAL)}
-        reopened = Registry.resume(station.snapshot(), allow, office, machine_cut=replay,
-                                   admission=self.routing, machine=self.machine.exchange)
+        reopened = Registry.resume(station.snapshot(), allow, office, machine_cut=replay, machine=self.machine.exchange)
         branch = station.fork("branch", allow, office, machine_cut=replay)
         self.assertEqual(station.cut(SOCKET), reopened.cut(SOCKET))
         self.assertNotEqual(station.cut(SOCKET).incarnation, branch.cut(SOCKET).incarnation)
