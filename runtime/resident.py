@@ -543,6 +543,11 @@ class Store:
         if req["op"] == "publish-scoped-map-audit":
             from . import scoped_map_audit
             return scoped_map_audit.publish(self, req)
+        if req["op"] in ("publish-scoped-observation", "verify-scoped-observation"):
+            from . import scoped_observation
+            if req["op"] == "publish-scoped-observation":
+                return scoped_observation.publish(self, req)
+            return scoped_observation.verify_publication(self, req)
         if req["op"] == "step-scoped":
             return scoped_store.step(self, req)
         if req["op"] == "deliver-scoped-ground":

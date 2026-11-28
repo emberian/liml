@@ -1,6 +1,6 @@
 """Durable custody of a replayable lexical operation session."""
 
-from calculus.notation import fields, nat
+from calculus.notation import fields, nat, sequence
 from . import json_words, scoped_checkpoint, scoped_ground_origins, scoped_lineage
 from .capsule_store import digest, first_event, packed
 from .language import decimal_integer, decimal_text
@@ -14,6 +14,10 @@ CREATE TABLE IF NOT EXISTS scoped_transitions (
 );
 CREATE TABLE IF NOT EXISTS scoped_imports (
     world TEXT NOT NULL, root TEXT NOT NULL, archive TEXT NOT NULL, PRIMARY KEY(world, root)
+);
+CREATE TABLE IF NOT EXISTS scoped_observation_roots (
+    branch TEXT NOT NULL, ticket_digest TEXT NOT NULL, root TEXT NOT NULL, publication_digest TEXT NOT NULL,
+    PRIMARY KEY(branch, ticket_digest, root)
 );
 """
 
@@ -119,6 +123,11 @@ def seal(store, branch, state, root):
         ancestors = scoped_warrant_book.fork_ancestors(store, branch, state)
         if ancestors:
             archive["warrant_ancestors"] = ancestors
+    observations = [[decimal_integer(r), h] for r, h in store.db.execute(
+        "SELECT root,publication_digest FROM scoped_observation_roots WHERE branch=? AND ticket_digest=? ORDER BY root",
+        (branch, digest(ticket(store, branch, state))))]
+    if observations:
+        archive["observations"] = observations
     store.db.execute("INSERT INTO roots VALUES (?,?)", (key, packed({"kind": "scoped", "archive": archive})))
     store.event(branch, op="seal-scoped", root=root, revision=archive["revision"])
     return archive
@@ -154,10 +163,17 @@ def install(store, branch, req):
     fields(req, ["op", "branch", "archive", "live_policy", "replay_policy"])
     selected = policies(req)
     archive = fields(req["archive"], ["format", "world", "branch", "root", "revision", "image", "parent"],
-                     ["lineage", "ground_origins", "warrant_ancestors"])
+                     ["lineage", "ground_origins", "warrant_ancestors", "observations"])
     origin = pin(archive)
     if archive["format"] != "scoped-seal/1" or origin["world"] == store.world:
         raise Refused("expected a scoped seal from another custodian")
+    seen_observations = set()
+    for reference in sequence(archive.get("observations", []), "observation references"):
+        publication, checksum = sequence(reference, "sealed observation", 2)
+        scoped_lineage._hash(checksum)
+        if nat(publication) == origin["root"] or publication in seen_observations:
+            raise Refused("conflicting immutable observation root in scoped seal")
+        seen_observations.add(publication)
     image = archive["image"]
     if (not isinstance(image, dict) or not isinstance(image.get("turns"), list)
             or nat(archive["revision"]) != len(image["turns"])):
