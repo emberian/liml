@@ -5,16 +5,16 @@ open import Cubical.Foundations.Prelude hiding (Sub)
 import PureLambdaSyntax as L
 import GenerativeTelescope as G
 import GenerativeTelescopeSubstitution as S
-import GenerativeExecutionAgreement
+import GenerativeExecutionSlots
 import GenerativeEnvironmentExecution
 import DependentInterface
 
 module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
-  private module P = GenerativeExecutionAgreement.Model K T Answers using (along)
+  private module P = GenerativeExecutionSlots.Model K T Answers using (module At)
   private module Run = GenerativeEnvironmentExecution.Model K T Answers using (executable; unit; module Chain)
   private module I = DependentInterface.Model K T using (identity; compose)
 
-  module Chain {Γ Δ Θ} (s : G.Tel Γ) (u : G.Tel Δ) (z : G.Tel Θ) (V : G.Valid z)
+  module Chain {Γ Δ Θ} (s : G.Tel Γ) (u : G.Tel Δ) (z : G.Tel Θ)
     (σ : L.Sub Γ Δ) (τ : L.Sub Δ Θ) (κ : L.Sub Γ Θ)
     (f : S.SubFit s u σ) (g : S.SubFit u z τ) (h : S.SubFit s z κ) where
     private
@@ -30,14 +30,14 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
 
     abstract
       -- The receiver can derive the fused program's map on its own.
-      chain : Path (L.Sub Γ Θ) κ στ → direct ≡ I.compose first second
-      chain p = edge ∙ Machine.runs-together
+      chain : P.At.Slots s z κ h → Path (L.Sub Γ Θ) κ στ → direct ≡ I.compose first second
+      chain agree p = edge ∙ Machine.runs-together
         where
         edge : direct ≡ compiled
-        edge = P.along s z V κ στ p h fitted
+        edge = P.At.along s z κ h agree στ p fitted
 
-  module Identity {Γ} (s : G.Tel Γ) (V : G.Valid s)
+  module Identity {Γ} (s : G.Tel Γ)
     (σ : L.Sub Γ Γ) (f : S.SubFit s s σ) where
     abstract
-      unit : Path (L.Sub Γ Γ) σ L.idS → Run.executable {s = s} {s} σ f ≡ I.identity
-      unit p = P.along s s V σ L.idS p f (S.identity {T = s}) ∙ Run.unit s
+      unit : P.At.Slots s s σ f → Path (L.Sub Γ Γ) σ L.idS → Run.executable {s = s} {s} σ f ≡ I.identity
+      unit agree p = P.At.along s s σ f agree L.idS p (S.identity {T = s}) ∙ Run.unit s
