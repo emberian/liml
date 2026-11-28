@@ -7,9 +7,9 @@ For emit, the operand names select outer binding expressions. Its nested
 program is a separate parameter scope.
 """
 if __package__:
-    from .language import OPERATORS, expression_fields, instantiate
+    from .language import OPERATORS, expression_fields, instantiate, validate_form_membrane
 else:
-    from language import OPERATORS, expression_fields, instantiate
+    from language import OPERATORS, expression_fields, instantiate, validate_form_membrane
 
 
 def _parameters(expr):
@@ -33,6 +33,10 @@ def quote_form(program, edits):
         fields, names = expression_fields(kind, args)
         for name in names:
             existing.update(_parameters(fields[name]))
+        if kind == "emit":
+            for pin in args.get("membrane", []):
+                for expr in pin.get("live", {}).values():
+                    existing.update(_parameters(expr))
 
     selected = {}
     for edit in edits:
@@ -70,8 +74,12 @@ def quote_form(program, edits):
 
 
 def read_form(form):
-    """Read source only. Execution starts with the recipient's own journal."""
-    if (not isinstance(form, dict) or form.keys() != {"version", "program"}
+    """Ordinary planting starts a fresh journal. Only the publisher resolves frozen pins."""
+    if (not isinstance(form, dict) or not {"version", "program"} <= form.keys() <=
+            {"version", "program", "membrane"}
             or type(form["version"]) is not int or form["version"] != 1):
         raise ValueError("invalid resident source form")
-    return instantiate(form["program"], {})
+    source = instantiate(form["program"], {})
+    if "membrane" in form:
+        validate_form_membrane(form["membrane"], source)
+    return source

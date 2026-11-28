@@ -3,6 +3,8 @@
 An ask binds an addressed statement. An await-common binds a separately scoped
 witness after its proof is checked. A custodian revalidates the witness reads
 of a live turn before resolving them to natural literals for the CakeML worker.
+An emitted membrane assigns one pin to each quoted ask. Its freeze indices
+and live destination expressions use the emitter's statement and witness scopes.
 """
 from __future__ import annotations
 
@@ -147,6 +149,50 @@ def _operand(source, scope, witness_scope, bindings, *, event_scope=False, case_
 
 
 @dataclass
+class _MembranePin:
+    kind: str
+    target: int | str | dict[str, _Operand]
+
+    def operands(self):
+        return self.target.values() if self.kind == "live" else ()
+
+    def render(self, read):
+        if self.kind == "live":
+            return {"live": {name: read(expr) for name, expr in self.target.items()}}
+        return {self.kind: self.target}
+
+
+def _compile_membrane(policy, ask_count, scope, witness_scope, bindings, *, ground=False):
+    if not isinstance(policy, list) or len(policy) != ask_count:
+        raise ValueError("membrane requires one pin for each ask in the emitted program")
+    pins = []
+    for entry in policy:
+        kind, target = _one_form(entry)
+        if kind == "freeze":
+            if not _natural(target) or (scope is not None and target >= scope):
+                raise ValueError("freeze requires an outer statement index in scope")
+        elif kind == "hole":
+            if not _param_name(target):
+                raise ValueError("a membrane hole needs a nonempty name")
+        elif kind == "live":
+            if not isinstance(target, dict) or target.keys() != {"world", "channel"}:
+                raise ValueError("a live membrane pin requires world and channel")
+            if ground and not all(_natural(value) for value in target.values()):
+                raise ValueError("a published live pin needs a natural world and channel")
+            target = {name: _operand(target[name], scope, witness_scope, bindings)
+                      for name in ("world", "channel")}
+        else:
+            raise ValueError(f"unknown membrane pin {kind!r}")
+        pins.append(_MembranePin(kind, target))
+    return pins
+
+
+def validate_form_membrane(policy, program):
+    """An emitted form carries ground destinations and publisher-relative freeze indices."""
+    _compile_membrane(policy, sum("ask" in step for step in program), None, 0, {}, ground=True)
+
+
+@dataclass
 class _Instruction:
     kind: str
     args: dict[str, _Operand]
@@ -156,12 +202,26 @@ class _Instruction:
     template: list[_Instruction] | None
     quantifier: str | None
     view: str | None
+    membrane: list[_MembranePin] | None
+
+    def operands(self):
+        yield from self.args.values()
+        for pin in self.membrane or ():
+            yield from pin.operands()
+
+    def reads(self):
+        used = {index for operand in self.operands() for index in operand.reads}
+        used.update(pin.target for pin in self.membrane or () if pin.kind == "freeze")
+        return used
 
     def source(self):
         args = {name: expr.source for name, expr in self.args.items()}
         if self.kind == "emit":
-            return {"emit": {"program": [step.source() for step in self.template],
-                             "bind": args, "cite": self.citations.copy()}}
+            emit = {"program": [step.source() for step in self.template],
+                    "bind": args, "cite": self.citations.copy()}
+            if self.membrane is not None:
+                emit["membrane"] = [pin.render(lambda expr: expr.source) for pin in self.membrane]
+            return {"emit": emit}
         if self.quantifier is not None:
             args["quantifier"] = self.quantifier
         if self.view is not None:
@@ -187,7 +247,7 @@ def _compile(program, bindings):
             raise ValueError(f"invalid resident instruction {op!r}")
         expected = INSTRUCTION_KEYS[op]
         optional = {"refoliate": {"history"}, "stage": {"view"}, "await-common": {"transport"},
-                    "regraft": {"value", "cite"}}.get(op, set())
+                    "regraft": {"value", "cite"}, "emit": {"membrane"}}.get(op, set())
         if not expected <= obj.keys() <= (expected | optional):
             raise ValueError(f"{op} requires {', '.join(sorted(expected))}")
         quantifier = obj.get("quantifier")
@@ -203,7 +263,7 @@ def _compile(program, bindings):
                 raise ValueError("emit bindings must map parameter names to expressions")
             # Crossing a quote starts both the row context and the parameter context afresh.
             template = _compile(obj["program"], {})
-            names = {name for step in template for expr in step.args.values() for name in expr.params}
+            names = {name for step in template for expr in step.operands() for name in expr.params}
             if not set(obj["bind"]).issubset(names):
                 raise ValueError("emit binding must name a parameter of its template")
         container, keys = expression_fields(op, obj)
@@ -216,12 +276,17 @@ def _compile(program, bindings):
             raise ValueError("citation index out of scope")
         if len(set(citations)) != len(citations):
             raise ValueError("duplicate citation")
+        membrane = None
+        if op == "emit" and "membrane" in obj:
+            membrane = _compile_membrane(obj["membrane"], sum(s.kind == "ask" for s in template),
+                                         scope, witness_scope, bindings)
+        step = _Instruction(op, args, citations.copy() if "cite" in obj else None, scope,
+                            witness_scope, template, quantifier, obj.get("view"), membrane)
         if "cite" in expected or op == "regraft":
-            required = set().union(*(expr.reads for expr in args.values()))
+            required = step.reads()
             if not required.issubset(citations):
                 raise ValueError(f"{op} is missing citations {sorted(required.difference(citations))}")
-        instructions.append(_Instruction(op, args, citations.copy() if "cite" in obj else None,
-                                         scope, witness_scope, template, quantifier, obj.get("view")))
+        instructions.append(step)
         if op == "ask":
             scope += 1
         if op == "await-common":
@@ -244,11 +309,11 @@ def reads_at(program, pc):
     instructions = _compile(program, {})
     if not _natural(pc) or pc >= len(instructions):
         raise ValueError("expected an instruction index")
-    return sorted(set().union(*(expr.reads for expr in instructions[pc].args.values())))
+    return sorted(instructions[pc].reads())
 
 
 def _witness_reads(step):
-    return sorted({word.index for expr in step.args.values() for word in expr.tape
+    return sorted({word.index for expr in step.operands() for word in expr.tape
                    if isinstance(word, _WitnessRef)})
 
 
@@ -360,7 +425,7 @@ def plan(program, rows, pc, params, kernel, *, witnesses=()):
     if pc == len(instructions):
         return {"op": "done"}
     step = instructions[pc]
-    holes = set().union(*(expr.params for expr in step.args.values()))
+    holes = {name for expr in step.operands() for name in expr.params}
     if holes:
         return {"op": "need", "params": sorted(holes)}
     proof_reads = _witness_reads(step)
@@ -382,6 +447,11 @@ def plan(program, rows, pc, params, kernel, *, witnesses=()):
     if step.kind == "emit":
         source = [s.source() for s in step.template]
         form = {"version": 1, "program": instantiate(source, values)}
+        if step.membrane is not None:
+            def evaluate_pin(expr):
+                return kernel.evaluate(rows, expr.resolve(witnesses))
+
+            form["membrane"] = [pin.render(evaluate_pin) for pin in step.membrane]
         return {**turn, "form": form}
     turn.update(values)
     if step.quantifier is not None:
