@@ -180,7 +180,7 @@ def _lower(source, steps, extension, regraft, agda):
     return generative_source.compile_frame(source, **options)
 
 
-def publish(store, document):
+def publish(store, document, *, expected_source_profile=None):
     fields(document, ["source"], ["occurrence", "steps", "extension", "regraft"])
     source = document["source"]
     if not isinstance(source, dict):
@@ -189,6 +189,8 @@ def publish(store, document):
     regraft = document.get("regraft")
     agda = _agda()
     checked_by = _source_manifest(agda)
+    if expected_source_profile is not None and checked_by != expected_source_profile:
+        raise Refused("generative checkpoint requires its original source checker")
     steps = _steps(document, source, agda)
     image = _lower(source, steps, extension, regraft, agda)
     if _source_manifest(agda) != checked_by:
