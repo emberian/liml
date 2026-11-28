@@ -18,7 +18,7 @@ def allow(route):
 
 class InteractionTests(unittest.TestCase):
     def test_control_value_rebinds_widget_and_old_message_cannot_reanimate_it(self):
-        trace = reactive_view.run()
+        trace = reactive_view.run(host_admission)
         patches = lambda *values: [{"view": "headline", "value": v} for v in values]
         self.assertEqual(trace["initial"], patches("Dispatch · Ferry Juniper at Pier 4"))
         self.assertEqual(trace["reconnected"], patches(None, "Dispatch · Westbound sleeper at Platform 2"))

@@ -1,17 +1,19 @@
 """Incremental dispatch-board widget. Run directly or use --interactive."""
 import argparse
+from contextlib import nullcontext
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from cake.interactionNetBackend import CheckedRouting
 from runtime import json_words
-from runtime.interaction_net import InteractionNet
+from runtime.interaction_net import InteractionNet, host_admission
 
 
-def board(permit, *, clicks=False):
-    net = InteractionNet(permit, origin="dispatch")
+def board(permit, *, clicks=False, admission=host_admission):
+    net = InteractionNet(permit, origin="dispatch", admission=admission)
     for source in ("harbor", "rail", "query"):
         net.source(source, "text")
     mode = "event" if clicks else "signal"
@@ -57,17 +59,20 @@ def settle(net):
     return patches
 
 
-def run():
+def run(admission=None):
+    if admission is None:
+        with CheckedRouting() as checked:
+            return run(checked)
     blocked = set()
     allow = lambda route: route.provider not in blocked
-    net = board(allow)
+    net = board(allow, admission=admission)
     initial = settle(net)
     old = net.route("selected")
     net.publish("channel", "rail")
     net.advance()  # rebind now; the latest rail reading is en route
     net.reply(old, 99, "Late harbor bulletin")
     image = net.snapshot()
-    resumed = InteractionNet.resume(image, allow)
+    resumed = InteractionNet.resume(image, allow, admission=admission)
     branch = net.fork("inland", lambda route: route.provider != "rail")
     arrival = settle(resumed)
     denied = settle(branch)
@@ -75,20 +80,20 @@ def run():
     search = settle(resumed)
     resumed.publish("rail", "Juniper shuttle at Platform 5")
     found = settle(resumed)
-    widget = board(allow, clicks=True)
+    widget = board(allow, clicks=True, admission=admission)
     settle(widget)
     widget.publish("channel", "rail")
     widget.publish("channel", "rail")
     widget.advance()  # both button presses are now queued on the pick port
-    restored = InteractionNet.resume(widget.snapshot(), allow)
+    restored = InteractionNet.resume(widget.snapshot(), allow, admission=admission)
     click_patches = settle(restored)
     return dict(initial=initial, reconnected=arrival, restricted_fork=denied,
                 clicks=click_patches, last_clicked=restored.value("last-picked"),
                 filtered=search, fresh_match=found)
 
 
-def interact():
-    net = board(lambda route: True, clicks=True)
+def interact(admission):
+    net = board(lambda route: True, clicks=True, admission=admission)
     print("Dispatch board. Commands: click harbor|rail, search TEXT, harbor TEXT, rail TEXT, quit")
     while True:
         for patch in settle(net):
@@ -112,7 +117,11 @@ def interact():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--interactive", action="store_true")
-    if parser.parse_args().interactive:
-        interact()
-    else:
-        print(json_words.dumps(run(), indent=2))
+    parser.add_argument("--host", action="store_true",
+                        help="use the reference Python routing decision")
+    args = parser.parse_args()
+    with nullcontext(host_admission) if args.host else CheckedRouting() as admission:
+        if args.interactive:
+            interact(admission)
+        else:
+            print(json_words.dumps(run(admission), indent=2))
