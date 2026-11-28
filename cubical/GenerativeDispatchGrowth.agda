@@ -4,6 +4,8 @@ module GenerativeDispatchGrowth where
 open import Cubical.Foundations.Prelude hiding (Sub)
 open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; fiber; invEq; retEq; secEq)
 open import Cubical.Foundations.Equiv.Properties using (congEquiv)
+open import Cubical.Foundations.HLevels using (isOfHLevelPathP')
+open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Path using (compPathlEquiv)
 open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-snd; Σ-cong-equiv-fst)
 open import Cubical.HITs.Pushout.Base using (Pushout; inl; inr; push)
@@ -94,6 +96,23 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
 
         survives : fiber A.restrict old ≃ Residual
         survives = A.growth-obligations old
+
+        -- For a mere predicate the seam contributes no further choice.
+        -- Proof irrelevance only has to hold at the fresh seam endpoints.
+        -- The cases themselves, their receipts, and P elsewhere may be higher.
+        module AtPropositions (mere : (b : Boundary) → isProp (P (inr (r b)) (fst repair (r b)))) where
+          Fresh = (y : New) → P (inr y) (fst repair y)
+
+          private
+            seams : (fresh : Fresh) (b : Boundary) →
+              isContr (PathP (λ i → P (push b i) (snd repair b i)) (old (l b)) (fresh (r b)))
+            seams fresh b = isOfHLevelPathP' {A = λ i → P (push b i) (snd repair b i)} 0
+              (mere b) (old (l b)) (fresh (r b))
+
+          fresh-only : fiber A.restrict old ≃ Fresh
+          fresh-only = survives ∙ₑ isoToEquiv (iso fst
+            (λ fresh → fresh , (λ b → fst (seams fresh b))) (λ _ → refl)
+            (λ { (fresh , h) i → fresh , λ b → snd (seams fresh b) (h b) i }))
 
         -- Pay the new cases and seam, then run the predicate at the concrete
         -- receipts observed while reopening the archived substitution.
