@@ -2,7 +2,7 @@
 module ConversionSyntaxEditingMerge where
 
 open import Cubical.Foundations.Prelude hiding (Sub; empty)
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; idEquiv)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; invEq; secEq)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-fst; Σ-cong-equiv-snd; Σ-contractFst; ≃-×)
 open import Cubical.Data.Sigma.Base using (_×_)
@@ -238,6 +238,10 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
     (isoToEquiv (iso unite (separate s t) (merge-separate s t) (λ { (_ , _ , p) → separate-merge p })))
     ∙ₑ invEquiv (C.decompose (s ∪ t))
 
+  side : Bool → Script → Script → Script
+  side true s t = s
+  side false s t = t
+
   -- At a shared header, its path transports the entire dependent request
   -- scope. Ordinary dependent pairs expose that path for the intersection
   -- calculation; the original document type is recovered below.
@@ -273,10 +277,6 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
 
     encode≃ : ∀ {G} {Γ : Con G} {x A} (s : Script) → Doc Γ x A s ≃ Rep Γ x A s
     encode≃ s = isoToEquiv (iso encode (decode s) (encode-decode s) decode-encode)
-
-    side : Bool → Script → Script → Script
-    side true s t = s
-    side false s t = t
 
     children : ∀ {G} {Γ : Con G} {x A} → Script → Script → Script → Header Γ x A → Type (ℓ-suc ℓ)
     children {Γ = Γ} {x} {A} l r n = Kids (Rep Γ x A l) (Rep Γ x A r) (λ Δ z → Rep Δ z A n)
@@ -341,3 +341,33 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
     f = trim {Γ = Γ} {x} {A} s t true
     g = trim {Γ = Γ} {x} {A} s t false
     at-meet = isoToEquiv (iso (decode {Γ = Γ} {x} {A} (s ∩ t)) encode decode-encode (encode-decode (s ∩ t)))
+
+  shared-cut : ∀ {G} {Γ : Con G} {x A} (s t : Script) (i : Bool) (b : Body Γ x A) →
+    shared s t i (fst (C.cut (side i s t) b)) ≡ fst (C.cut (s ∩ t) b)
+  shared-cut stop t i b = refl
+  shared-cut (inspect _ _ _) stop i b = refl
+  shared-cut (inspect l r n) (inspect l′ r′ n′) true (C.M.finish _) = refl
+  shared-cut (inspect l r n) (inspect l′ r′ n′) false (C.M.finish _) = refl
+  shared-cut (inspect l r n) (inspect l′ r′ n′) true (C.M.choose f k) =
+    cong₂ (fork f) (shared-cut l l′ true (k true)) (shared-cut r r′ true (k false))
+  shared-cut (inspect l r n) (inspect l′ r′ n′) false (C.M.choose f k) =
+    cong₂ (fork f) (shared-cut l l′ false (k true)) (shared-cut r r′ false (k false))
+  shared-cut (inspect l r n) (inspect l′ r′ n′) true (C.M.demand q w y k) =
+    cong (ask q w y) (shared-cut n n′ true k)
+  shared-cut (inspect l r n) (inspect l′ r′ n′) false (C.M.demand q w y k) =
+    cong (ask q w y) (shared-cut n n′ false k)
+
+  module Seam {G} {Γ : Con G} {x A} (s t : Script) where
+    Agreements = Σ[ a ∈ Doc Γ x A s ] Σ[ b ∈ Doc Γ x A t ]
+      (shared s t true a ≡ shared s t false b)
+
+    stitch : Agreements → Doc Γ x A (s ∪ t)
+    stitch = invEq (intersection s t)
+
+    -- The supplied seam itself is recovered, even if its endpoints admit
+    -- several different paths. No decision procedure on term equality is used.
+    recover-seam : (a : Agreements) → fst (intersection s t) (stitch a) ≡ a
+    recover-seam = secEq (intersection s t)
+
+    completions : (Σ[ a ∈ Agreements ] Fill (stitch a)) ≃ Body Γ x A
+    completions = Σ-cong-equiv-fst {B = Fill} (invEquiv (intersection s t)) ∙ₑ invEquiv (C.decompose (s ∪ t))
