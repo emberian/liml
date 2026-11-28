@@ -10,7 +10,8 @@ import subprocess
 import sys
 import tempfile
 
-from calculus.notation import fields, nat, sequence
+from calculus import generative_cursor as cursor
+from calculus.notation import nat
 from runtime.language import NativeKernel, decimal_integer, decimal_text
 
 
@@ -137,33 +138,6 @@ def run_native(operation, saved, facts, replies, worker):
     return result
 
 
-CURSOR = "liml-key-cursor-v1"
-
-
-def park_source(path, occurrence, options):
-    from calculus.generative_source import park_frame
-    source = json.loads(path.read_text(encoding="utf-8"))
-    site = [nat(i) for i in occurrence]
-    residual = park_frame(source, site, **options)
-    return {"format": CURSOR, "source": source, "occurrence": site, "intermediate": residual}
-
-
-def reopen(path, extension, regraft, options):
-    from calculus.generative_source import resume_frame
-    frame = fields(json.loads(path.read_text(encoding="utf-8")),
-                   ("format", "source", "occurrence", "intermediate"))
-    if frame["format"] != CURSOR:
-        raise ValueError("unknown key cursor format")
-    site = [nat(n) for n in sequence(frame["occurrence"], "key occurrence")]
-    residual = [nat(n) for n in sequence(frame["intermediate"], "intermediate term words")]
-    target = None
-    if regraft is not None:
-        target = fields(json.loads(regraft.read_text(encoding="utf-8")),
-                        ("spine", "declarations", "arguments", "values"))
-    return resume_frame(frame["source"], site, residual, extension=[bool(b) for b in extension],
-                        regraft=target, **options)
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     phases = parser.add_subparsers(dest="command", required=True)
@@ -171,6 +145,7 @@ def main(argv=None):
         ("export", "SOURCE", "normalize a checked Agda List Nat symbol"),
         ("compile", "SOURCE", "open a JSON source frame in Agda and lower its closed fields"),
         ("park", "SOURCE", "save a key reduction at an authored occurrence, with its residual"),
+        ("advance", "CURSOR", "check every saved stop and contract the next addressed redex"),
         ("resume", "CURSOR", "check the key reduction, append a clock suffix and issue at the current cut"),
         ("issue", "IMAGE", "check the current facts and save the complete outstanding offer"),
         ("deliver", "OFFER", "reopen an offer with an independently supplied reply and current facts"),
@@ -181,7 +156,7 @@ def main(argv=None):
         phase = phases.add_parser(command, help=help_text)
         phase.add_argument("source", type=Path, metavar=metavar)
         phase.add_argument("-o", "--output", type=Path, help="write the successful result here (default stdout)")
-        if command in ("export", "compile", "park", "resume"):
+        if command in ("export", "compile", "park", "advance", "resume"):
             phase.add_argument("--agda", help="Agda executable (default AGDA or agda)")
             phase.add_argument("--cubical-dir", type=Path, help="cubical-0.9 sources (default CUBICAL_DIR or registry)")
             phase.add_argument("-I", "--include-dir", type=Path, action="append", default=[], help="Agda module root")
@@ -191,7 +166,7 @@ def main(argv=None):
             phase.add_argument("--worker", help="native generativeFrameWorker (default LIML_GENERATIVE_WORKER or bundled)")
         if command == "export":
             phase.add_argument("symbol")
-        elif command == "park":
+        elif command in ("park", "advance"):
             phase.add_argument("--at", nargs="*", type=decimal_integer, default=[], metavar="CHILD",
                                help="path from the request key root (default root)")
         elif command == "resume":
@@ -209,8 +184,9 @@ def main(argv=None):
     try:
         if hasattr(args, "agda"):
             options = dict(agda=args.agda, cubical_dir=args.cubical_dir, include_dirs=tuple(args.include_dir))
-        if args.command == "park":
-            parked = park_source(args.source, args.at, options)
+        if args.command in ("park", "advance"):
+            save = cursor.park if args.command == "park" else cursor.advance
+            parked = save(args.source, args.at, options)
             write_text(json.dumps(parked, indent=2, ensure_ascii=False) + "\n", args.output)
             return 0
         if args.command == "export":
@@ -220,7 +196,7 @@ def main(argv=None):
             result = compile_frame(args.source, **options)
         else:
             if args.command == "resume":
-                saved = reopen(args.source, args.clock_extension, args.regraft, options)
+                saved = cursor.reopen(args.source, args.clock_extension, args.regraft, options)
             else:
                 saved = read_words(args.source)
             result = run_native(args.command, saved, args.fact, getattr(args, "replies", ()), args.worker)

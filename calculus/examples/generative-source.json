@@ -4,7 +4,9 @@
   "frame": {
     "key": ["app", ["product", "key", "ticket"],
       ["lam", ["sigma", "name", ["reply", ["slot", 0]]], ["first", "ticket", ["slot", 0]]],
-      ["pair", ["reply", ["slot", 0]], ["slot", 3], ["slot", 1]]],
+      ["app", ["product", "key", "ticket"],
+        ["lam", ["sigma", "name", ["reply", ["slot", 0]]], ["slot", 0]],
+        ["pair", ["reply", ["slot", 0]], ["slot", 3], ["slot", 1]]]],
     "permit": ["app", "ticket", ["lam", ["reply", ["slot", 3]], ["slot", 2]], ["slot", 1]],
     "destination": ["slot", 4],
     "callback": ["slot", 0]

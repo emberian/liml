@@ -18,11 +18,12 @@ To see why a discarded argument matters, change the last `["slot", 1]` in `frame
 
 ## Pause inside the key conversion
 
-The example key applies a function to a dependent pair. Its argument contains the key and that key’s warrant. The function projects the key from its bound argument. Park the outer application before reducing the ensuing projection. The cursor saves the original source, the selected occurrence and the kernel's encoding of the intermediate key. The saved term is now the projection applied to the concrete pair. `--at` takes a path of child indices from the key root. Omitting it selects the root.
+The example key applies a function to a dependent pair. Its argument passes the key and its warrant together through the identity on their dependent pair type. The outer function projects the key from its bound pair. The cursor saves the original source, the selected occurrence and the kernel's encoding of the intermediate key. The saved term projects from an application that still has to reduce. `--at` takes a path of child indices from the key root. Omitting it selects the root.
 
 ```sh
 python3 -m calculus.generative_frame park calculus/examples/generative-source.json -o key-cursor.json
-python3 -m calculus.generative_frame resume key-cursor.json --clock-extension 1 \
+python3 -m calculus.generative_frame advance key-cursor.json --at 0 -o next-cursor.json
+python3 -m calculus.generative_frame resume next-cursor.json --clock-extension 1 \
   --fact 0 10 4 --fact 0 20 6 -o returned-offer.json
 python3 -m calculus.generative_frame debts returned-offer.json --reply 9 \
   --fact 0 10 4 --fact 0 20 6
@@ -30,7 +31,7 @@ python3 -m calculus.generative_frame deliver returned-offer.json --reply 9 \
   --fact 0 10 4 --fact 0 20 6 --fact 0 10 9
 ```
 
-On resume, Agda checks the original source, addresses the reduction again and checks the saved intermediate words. It lowers the remaining frame using the archived home and values. The native worker checks the original scope against the caller's current grants before issuing. Omitting the grant for the second key, `(0,20,6)`, prevents issue even though the callback returns at key 10.
+`advance` selects child 0 of the projection and contracts the identity application, leaving the projection of the concrete pair. The v2 archive stores both addressed transitions and both intermediate terms. `resume` checks the original source and every intermediate, then runs the remaining projection. Changing just the first stored intermediate invalidates replay even when the last intermediate is correct. The original one-step cursor can also be resumed directly. It lowers the remaining frame using the archived home and values. The native worker checks the original scope against the caller's current grants before issuing. Omitting the grant for the second key, `(0,20,6)`, prevents issue even though the callback returns at key 10.
 
 The extra swap takes the request back to its starting port. Its two-swap history has code 7. The externally arriving ticket, transported ticket and callback each require the same new fact. `debts` returns `[4,1,0,10,9]` (one missing triple). Supplying that triple allows delivery and produces `[3,10,10,9,9,9,7]`. A fresh native process can inspect or deliver the offer with Agda absent. The saved syntax and the payment of the current cut are separate inputs.
 
