@@ -1,0 +1,100 @@
+{-# OPTIONS --cubical --safe --guardedness #-}
+module AuthoredResidentRegrading where
+
+open import Cubical.Foundations.Prelude
+open import Cubical.Data.Bool.Base using (Bool; true; false)
+open import Cubical.Data.Unit.Base using (tt*)
+open import Cubical.Data.Nat.Base using (ℕ; suc)
+open import Cubical.Data.Sigma.Base using (_×_)
+import AuthoredResidentSyntax as F
+import AuthoredResidentElaboration as E
+import InternalOperationResident as Resident
+open Resident.Example using (module P; module M; R; Wire; Answer; query)
+import ScopedOperationSource as Lex
+
+private
+  variable n m : ℕ
+
+-- Splicing beneath a new physical reply never changes what the two new
+-- binders denote. Both sides of this square can inspect all older slots.
+post-splice : (σ : F.Subst n m) (γ : F.Env m) (r : Answer) →
+  F.pull (F.lift₂ σ) (E.post γ r) ≡ E.post (F.pull σ γ) r
+post-splice σ γ (t , b) = F.read-lift₂ σ (lower b) t γ
+
+wire-splice : (σ : F.Subst n m) (c : F.Wire n) (γ : F.Env m) →
+  E.request (F.wire-sub σ c) γ ≡ E.request c (F.pull σ γ)
+wire-splice σ (F.wire w k t) γ i = F.read-splice σ w γ i , F.read-splice σ k γ i , F.read-splice σ t γ i
+
+under-reply : (σ : F.Subst n m) (e : F.Expr (suc (suc n))) (γ : F.Env m) (r : Answer) →
+  F.read (F.splice (F.lift₂ σ) e) (E.post γ r) ≡ F.read e (E.post (F.pull σ γ) r)
+under-reply σ e γ r = F.read-splice (F.lift₂ σ) e (E.post γ r) ∙ cong (F.read e) (post-splice σ γ r)
+
+module Methods (s : F.Mode) (k w a : Bool) where
+  module A = E.Method s k w a
+
+  branch : (b : F.Expr n) (y z : F.Method n) (γ : F.Env n) (u : Bool) →
+    A.interpret (F.ifM b y z) γ u ≡ F.choose (F.read b γ) (A.interpret y γ u) (A.interpret z γ u)
+  branch b y z γ u with F.read b γ
+  ... | true = refl
+  ... | false = refl
+
+  splice : (σ : F.Subst n m) (t : F.Method n) (γ : F.Env m) (u : Bool) →
+    A.interpret (F.method-sub σ t) γ u ≡ A.interpret t (F.pull σ γ) u
+  splice σ (F.askM c t) γ u =
+    (λ i → P.call left (λ r → (splice (F.lift₂ σ) t (E.post γ r) (fst left) ∙
+      cong (λ v → A.interpret t v (fst left)) (post-splice σ γ r)) i)) ∙
+    (λ i → P.call (p i) (λ r → A.interpret t (E.post (F.pull σ γ) r) (fst (p i))))
+    where
+    left = E.request (F.wire-sub σ c) γ
+    p = wire-splice σ c γ
+  splice σ (F.ifM b y z) γ u = branch (F.splice σ b) (F.method-sub σ y) (F.method-sub σ z) γ u ∙
+    (λ i → F.choose (F.read-splice σ b γ i) (splice σ y γ u i) (splice σ z γ u i)) ∙
+    sym (branch b y z (F.pull σ γ) u)
+  splice σ (F.deliver tag t b) γ u i =
+    P.call (query (F.read-splice σ tag γ i) (E.target s k a)) (λ r →
+      P.ret (E.packReply s k w a (under-reply σ t γ r i) (under-reply σ b γ r i)))
+
+-- Both the preinstalled argument and all future calls to the captured
+-- method move across the cut. A method is checked at arbitrary future
+-- arguments and call worlds, even on a driver saved prior to invocation.
+driver-splice : (σ : F.Subst n m) (s : F.Mode) (γ : F.Env m) (k a : Bool)
+  (t : F.Method (suc (suc n))) (w : Bool) →
+  E.driver s γ k a (F.method-sub (F.lift₂ σ) t) w ≡ E.driver s (F.pull σ γ) k a t w
+driver-splice σ F.scalar γ k a t w i = M.driver (E.descriptor F.scalar k)
+  (λ u x → (Methods.splice F.scalar k u (fst x) (F.lift₂ σ) t (F.push (fst x) (F.push u γ)) u ∙
+    cong (λ δ → E.Method.interpret F.scalar k u (fst x) t δ u) (F.read-lift₂ σ (fst x) u γ)) i) (a , tt*)
+driver-splice σ F.packet γ k a t w i = M.driver (E.descriptor F.packet k)
+  (λ u x → (Methods.splice F.packet k u (fst x) (F.lift₂ σ) t (F.push (fst x) (F.push u γ)) u ∙
+    cong (λ δ → E.Method.interpret F.packet k u (fst x) t δ u) (F.read-lift₂ σ (fst x) u γ)) i) (a , tt*)
+
+producer-branch : (b : F.Expr n) (p q : F.Producer n) (γ : F.Env n) (u : Bool) →
+  E.meaningP (F.ifP b p q) γ u ≡ F.choose (F.read b γ) (E.meaningP p γ u) (E.meaningP q γ u)
+producer-branch b p q γ u with F.read b γ
+... | true = refl
+... | false = refl
+
+producer-splice : (σ : F.Subst n m) (p : F.Producer n) (γ : F.Env m) (w : Bool) →
+  E.meaningP (F.producer-sub σ p) γ w ≡ E.meaningP p (F.pull σ γ) w
+producer-splice σ (F.offer s k a t) γ w = cong P.ret
+  (driver-splice σ s γ (F.read (F.splice σ k) γ) (F.read (F.splice σ a) γ) t w ∙
+   (λ i → E.driver s (F.pull σ γ) (F.read-splice σ k γ i) (F.read-splice σ a γ i) t w))
+producer-splice σ (F.askP c p) γ w =
+  (λ i → P.call left (λ r → (producer-splice (F.lift₂ σ) p (E.post γ r) (fst left) ∙
+    cong (λ v → E.meaningP p v (fst left)) (post-splice σ γ r)) i)) ∙
+  (λ i → P.call (route i) (λ r → E.meaningP p (E.post (F.pull σ γ) r) (fst (route i))))
+  where
+  left = E.request (F.wire-sub σ c) γ
+  route = wire-splice σ c γ
+producer-splice σ (F.ifP b p q) γ w = producer-branch (F.splice σ b) (F.producer-sub σ p) (F.producer-sub σ q) γ w ∙
+  (λ i → F.choose (F.read-splice σ b γ i) (producer-splice σ p γ w i) (producer-splice σ q γ w i)) ∙
+  sym (producer-branch b p q (F.pull σ γ) w)
+
+dispatch-splice : (σ : F.Subst n m) (p : F.Producer n) (γ : F.Env m) (w : Bool) →
+  E.dispatch-semantics (F.producer-sub σ p) γ w ≡ E.dispatch-semantics p (F.pull σ γ) w
+dispatch-splice σ p γ w = cong (λ t → P.bind t _) (producer-splice σ p γ w)
+
+submission-splice : (σ : F.Subst n m) (p : F.Producer n) (γ : F.Env m) (w : Bool) →
+  Lex.compile (E.Submission.source (F.producer-sub σ p) γ w) ≡
+  Lex.compile (E.Submission.source p (F.pull σ γ) w)
+submission-splice σ p γ w = E.Submission.exact (F.producer-sub σ p) γ w ∙ dispatch-splice σ p γ w ∙
+  sym (E.Submission.exact p (F.pull σ γ) w)
