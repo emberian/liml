@@ -118,6 +118,12 @@ Proof
   CASE_TAC >> simp[] >> rw[] >> gvs[]
 QED
 
+Theorem machine_sem_itree_Ret:
+  machine_sem_itree cfg = Ret r ⇒ target_itreeSem$eval cfg = Ret' r
+Proof
+  simp[Once machine_sem_itree_alt] >> CASE_TAC >> simp[]
+QED
+
 Theorem fits_machine_replay:
   ∀ys cfg.
     fits (machine_sem_itree cfg) (MAP INR ys) ⇔ ∃cfg'. replay cfg ys = SOME cfg'
@@ -142,6 +148,20 @@ QED
 (* After at least one reply the source residual is the itree of a concrete
    first-order small-step state: store, stamps, environment, and an explicit
    continuation stack.  That state is the image. *)
+Theorem interp_shape:
+  (∃r. interp benv d = Ret r) ∨ interp benv d = Div ∨
+  ∃e k. interp benv d = Vis e k ∧
+    ∀y. LENGTH y = LENGTH (SND (SND e)) ⇒
+      ∃dst env cs locs p dcs.
+        k (INR y) =
+          interp benv
+            (Dstep dst (ExpVal env (Val (Conv NONE [])) cs locs p) dcs)
+Proof
+  assume_tac (Q.INST [`env`|->`benv`,`e`|->`d`] interp) >>
+  Cases_on `step_until_halt benv d` >> gvs[] >>
+  PairCases_on `p` >> gvs[] >> rw[] >> metis_tac[]
+QED
+
 Theorem follow_interp_image:
   ∀as a benv d.
     fits (interp benv d) (a::as) ⇒
@@ -151,12 +171,10 @@ Theorem follow_interp_image:
                 (Dstep dst (ExpVal env (Val (Conv NONE [])) cs locs p) dcs))
 Proof
   Induct >> rpt gen_tac >>
-  simp[Once interp] >>
-  CASE_TAC >> simp[fits_def] >>
-  PairCases_on `p` >> simp[fits_def, follow_def] >>
-  Cases_on `a` >> simp[] >> strip_tac >> gvs[]
-  >- irule_at Any EQ_REFL >>
-  first_x_assum drule >> simp[]
+  strip_assume_tac interp_shape >> gvs[fits_def, follow_def] >>
+  Cases_on `a` >> simp[] >> strip_tac >>
+  first_x_assum drule >> strip_tac >> gvs[] >>
+  metis_tac[]
 QED
 
 (* ---------- T1 ---------- *)
@@ -197,11 +215,10 @@ Theorem prune_paused:
     asked src (MAP INR rs) = asked (machine_sem_itree cfg0) (MAP INR rs)
 Proof
   strip_tac >>
-  `fits (machine_sem_itree cfg0) (MAP INR rs)` by
-    (simp[fits_machine_replay]) >>
-  drule_at (Pos last) prune_fits_target >>
-  disch_then (qspecl_then [`src`,`inr P`,`F`] mp_tac) >>
-  simp[EVERY_inr] >> strip_tac >>
+  `fits (machine_sem_itree cfg0) (MAP INR rs)` by simp[fits_machine_replay] >>
+  first_assum (mp_then (Pos hd) mp_tac (GEN_ALL prune_fits_target)) >>
+  disch_then (drule_at (Pos last)) >>
+  impl_tac >- simp[EVERY_inr] >> strip_tac >>
   drule follow_machine_replay >> strip_tac >> gvs[]
 QED
 
@@ -219,18 +236,16 @@ Theorem prune_resume:
      target_itreeSem$eval cfg = Ret' OutOfMemory)
 Proof
   strip_tac >>
-  qspecl_then [`MAP INR rs`,`src`,`machine_sem_itree cfg0`] mp_tac
-    (Q.GENL [`as`,`s`,`t`] $ SPEC_ALL $ Q.INST [`exact`|->`F`,`P`|->`inr P`] $
-       SPEC_ALL prune_fits_source) >>
-  simp[EVERY_inr] >> strip_tac
+  first_assum (mp_then (Pos hd) mp_tac (GEN_ALL prune_fits_source)) >>
+  disch_then (drule_at (Pos last)) >>
+  impl_tac >- simp[EVERY_inr] >> strip_tac
   >- (
     disj1_tac >> gvs[fits_machine_replay] >>
     drule follow_machine_replay >> strip_tac >> gvs[]) >>
   disj2_tac >> gvs[GSYM MAP_TAKE, fits_machine_replay] >>
   qexists_tac `n` >> simp[] >>
-  drule follow_machine_replay >> strip_tac >> gvs[] >>
-  pop_assum mp_tac >> simp[Once machine_sem_itree_alt] >>
-  CASE_TAC >> simp[]
+  drule follow_machine_replay >> strip_tac >>
+  irule machine_sem_itree_Ret >> gvs[]
 QED
 
 (* T1 for any source tree that both machines prune.  The two machine types
@@ -252,11 +267,13 @@ Theorem resume_by_replay_gen:
         target_itreeSem$eval cfg = Ret' OutOfMemory))
 Proof
   strip_tac >>
-  drule_all prune_paused >> strip_tac >>
+  drule_at (Pos last) (GEN_ALL prune_paused) >>
+  disch_then (qspecl_then [`src`,`P`] mp_tac) >> simp[] >> strip_tac >>
   qexists_tac `img` >> simp[] >>
-  qspecl_then [`src`,`rs`,`img`,`cfgB0`,`P`] mp_tac
-    (Q.GENL [`src`,`rs`,`img`,`cfg0`,`P`] prune_resume) >>
-  simp[] >> strip_tac >> gvs[] >> metis_tac[]
+  qpat_x_assum `prune _ _ src (machine_sem_itree cfgB0)`
+    (mp_then (Pos hd) mp_tac (GEN_ALL prune_resume)) >>
+  disch_then (drule_at (Pos last)) >> simp[] >> strip_tac >> gvs[] >>
+  metis_tac[]
 QED
 
 Theorem resume_by_replay:

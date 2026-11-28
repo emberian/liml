@@ -62,7 +62,13 @@ Theorem vat_resume:
         n < LENGTH rb ∧ replay (mcB,msB) (TAKE n rb) = SOME cfg ∧
         target_itreeSem$eval cfg = Ret' OutOfMemory))
 Proof
-  strip_tac >> irule vat_resume_gen >> simp[] >>
-  goal_assum $ drule_at Any >> simp[] >>
-  conj_tac >> irule loaded_prune >> simp[]
+  strip_tac >>
+  `prune (inr P) F (itree_semantics prog) (machine_sem_itree (mcA,msA)) ∧
+   prune (inr P) F (itree_semantics prog) (machine_sem_itree (mcB,msB))` by
+    (conj_tac >> irule loaded_prune >> simp[]) >>
+  mp_tac (Q.GENL [`cfgA0`,`cfgB0`,`src`,`benv`] vat_resume_gen
+          |> Q.ISPECL [`(mcA,msA):('a,'b,'c) machine_config # 'b`,
+                       `(mcB,msB):('d,'e,'f) machine_config # 'e`,
+                       `itree_semantics prog`, `start_env`]) >>
+  simp[]
 QED

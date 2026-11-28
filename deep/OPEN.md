@@ -5,10 +5,12 @@ Hard items still open, in programme order. A milestone counts only if it closes 
 
 ## T1. Resume by replay
 
-1. **`hol/t1` is written but not yet built.** `resumeReplay` (`resume_by_replay`, `resume_by_replay_gen`,
-   `migration_prunes_source`, `resume_image_is_state`) and `vatResume` (`vat_resume`) need upstream
-   `backend_itreeProofTheory`, which needs the whole backend proof rebuilt (in progress; one run was terminated by
-   memory pressure from other tenants). Until it builds, T1 is a statement with a proof script, not a theorem.
+1. **Closed (Eval-free).** Built against upstream `backend_itreeProofTheory`: `resume_by_replay`,
+   `resume_by_replay_gen`, `migration_prunes_source`, `resume_image_is_state` (`hol/t1/resumeReplay`) and
+   `vat_resume_gen`, `vat_resume` (`hol/t1/vatResume`). Only the `DISK_THM` tag. How deep it is: given
+   `itree_compile_correct`, the statement follows from "`prune` is closed under residuals along well-formed
+   paths" (`prune_fits_target`, `prune_fits_source`, `prune_splice`). That is a short coinductive-relation lemma,
+   not a new compiler result. The parts with real proof content are items 2 and 7.
 2. **Closed for the source tree; open at machine level.** Built (`hol/node/vatLoop`):
    `vat_prog_vat_tree: vat_tree (itree_semantics vat_prog)` and `vat_prog_crash_refinement`. The proof runs the
    declarations by evaluating CakeML's small-step function to the first loop entry (48 steps), then a coinduction
