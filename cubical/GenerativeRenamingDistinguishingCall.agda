@@ -28,7 +28,7 @@ private variable
 Pays : G.Tel Γ → G.Tel Δ → L.Ren Γ Δ → Type
 Pays {Γ = Γ} T U r = ∀ {a} (v : L.Var Γ a) → G.renTy r (G.lookup T v) G.≅ G.lookup U (r v)
 
-private
+module Payment where
   under : (r : L.Ren Γ Δ) (T : G.Tel Γ) (U : G.Tel Δ) → Pays T U r →
     {A : G.Ty Γ a} {B : G.Ty Δ a} → G.renTy r A G.≅ B → Pays (G.snoc T A) (G.snoc U B) (L.liftR r)
   under r T U h {A} join L.vz = Eq.eq-trans (Eq.eq-path (Eq.ren-wk r A)) (Eq.ren-eq L.wk join)
@@ -36,6 +36,8 @@ private
 
   usable : (r : L.Ren Γ Δ) (T : G.Tel Γ) (U : G.Tel Δ) → Pays T U r → Move.Rename.Fit r T U
   usable r T U h v = tt , Eq.eq-trans (Eq.eq-sym (h v)) (Eq.eq-path (sym (Tr.as-renaming r (G.lookup T v))))
+
+open Payment
 
 module Ports (T : G.Tel Γ) (V : G.Valid T) where
   K = G.snoc T G.name
