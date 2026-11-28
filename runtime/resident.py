@@ -296,6 +296,8 @@ class Store:
             return capsule_evidence.recall(self, req["caller"], req["branch"], req["slot"])
         if op == "publish-measurement":
             return coordinate_instruments.publish(self, req)
+        if op == "publish-coordinate-observer":
+            return coordinate_store.publish_observer(self, req)
         if op == "answer-measurement":
             return coordinate_instruments.answer(self, req["question"])
         if op == "recall-measurement":
@@ -468,7 +470,7 @@ class Store:
             return conversion_evidence.receive(self, language.decimal_text(nat(req["branch"])), req["reply"])
         if req["op"] == "deliver-witness":
             return guarded_holes.deliver(self, language.decimal_text(nat(req["branch"])), req["reply"])
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "conversion-origin", "capsule-origin", "escrow-ledger")):
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "observe-coordinate", "coordinate-observers", "conversion-origin", "capsule-origin", "escrow-ledger")):
             result = self.dispatch(req)
         if req["op"] == "tick" and result["op"] == "compose-fact":
             return conversion_evidence.complete_local(self, language.decimal_text(nat(req["branch"])), result["question"])

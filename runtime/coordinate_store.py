@@ -4,6 +4,7 @@ An instrument reports what it measured. The receiving cut determines whether
 that report and the original callback's evidence are currently admissible.
 """
 from calculus.check import check
+from calculus.coordinates import coordinate_key, readout_words
 from calculus.notation import fields, nat, sequence
 from . import growing_requests as growth, json_words, observed_run
 from .capsule_store import digest, packed
@@ -15,6 +16,10 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS coordinate_deliveries (
   branch TEXT NOT NULL, slot TEXT NOT NULL, reply TEXT NOT NULL, outcome TEXT NOT NULL,
   PRIMARY KEY (branch,slot)
+);
+CREATE TABLE IF NOT EXISTS coordinate_observers (
+  branch TEXT NOT NULL, root TEXT NOT NULL, binding TEXT NOT NULL,
+  PRIMARY KEY (branch,root)
 );
 """
 
@@ -31,6 +36,68 @@ def instruments(readouts, routes):
     if not pins:
         raise ValueError("coordinate child needs an addressed instrument")
     return list(pins.values())
+
+
+def publish_observer(store, req):
+    fields(req, ["op", "root", "observer"])
+    root = decimal_text(nat(req["root"]))
+    readout_words(req["observer"])
+    content = dict(kind="coordinate-observer", observer=req["observer"])
+    prior = store.one("SELECT content FROM roots WHERE id=?", root)
+    if prior is None:
+        store.db.execute("INSERT INTO roots VALUES (?,?)", (root, packed(content)))
+    elif prior != content:
+        raise ValueError("immutable root already has different contents")
+    return True
+
+
+def observer_program(store, root):
+    publication = store.one("SELECT content FROM roots WHERE id=?", decimal_text(root))
+    if publication is None or publication.get("kind") != "coordinate-observer":
+        raise ValueError("unknown coordinate observer publication")
+    return publication["observer"]
+
+
+def archive_position(store, branch, state, root, cut):
+    sequence_id, = store.db.execute("SELECT MAX(sequence) FROM journal WHERE branch=?", (branch,)).fetchone()
+    return dict(world=store.world, branch=decimal_integer(branch), root=root, sequence=sequence_id,
+                coordinate_key=coordinate_key(state["frame"]), cut_version=cut["version"])
+
+
+def attachment(store, branch, root):
+    return store.one("SELECT binding FROM coordinate_observers WHERE branch=? AND root=?", branch, decimal_text(root))
+
+
+def attach(store, branch, state, req):
+    fields(req, ["op", "branch", "root"])
+    root = nat(req["root"])
+    prior = attachment(store, branch, root)
+    if prior is not None:
+        return prior
+    observer_program(store, root)
+    binding = archive_position(store, branch, state, root, growth.current_cut(store))
+    store.db.execute("INSERT INTO coordinate_observers VALUES (?,?,?)", (branch, decimal_text(root), packed(binding)))
+    return binding
+
+
+def observe(store, branch, state, req):
+    """Read accepted reports, the observer program and live warrants in the same transaction."""
+    fields(req, ["op", "branch", "root"], ["slots"])
+    root = nat(req["root"])
+    program = observer_program(store, root)
+    reports = state["reports"]
+    if "slots" in req:
+        slots = [nat(slot) for slot in sequence(req["slots"], "measurement slots")]
+        by_slot = {report["slot"]: report for report in reports}
+        if len(set(slots)) != len(slots) or any(slot not in by_slot for slot in slots):
+            raise ValueError("observer slots must name distinct recorded measurements")
+        reports = [by_slot[slot] for slot in slots]
+    cut = growth.current_cut(store)
+    decision = check(dict(op="observe-coordinate", frame=state["frame"], observer=program,
+                          observations=[[r["channel"], r["value"]] for r in reports], facts=cut["facts"]),
+                     kernel=store.kernel)
+    return dict(decision, op=req["op"], **archive_position(store, branch, state, root, cut),
+                source=state["source"], reports=reports, attachment=attachment(store, branch, root))
 
 
 def source_pin(store, branch):
@@ -147,6 +214,15 @@ def deliver(store, branch, state, reply):
 
 
 def handle(store, branch, state, req):
+    if req["op"] == "attach-coordinate-observer":
+        return attach(store, branch, state, req)
+    if req["op"] == "coordinate-observers":
+        fields(req, ["op", "branch"])
+        rows = store.db.execute("SELECT binding FROM coordinate_observers WHERE branch=? ORDER BY length(root),root",
+                                (branch,))
+        return [json_words.loads(row[0]) for row in rows]
+    if req["op"] == "observe-coordinate":
+        return observe(store, branch, state, req)
     if req["op"] == "output":
         return state["completed"]
     if req["op"] in ("tick", "measurement-question"):
