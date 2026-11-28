@@ -1,0 +1,59 @@
+--- exports at 1392cbf
+exportKernel	pass	118s	rc=0; Verified 411855 CakeML parser input bytes.
+exportFunction	pass	15s	rc=0; Verified 57856 function-service parser input bytes.
+chartSafetyExport	pass	13s	rc=0; Verified chart safety compiler input.
+circleTransportExport	pass	8s	rc=0; Verified circle transport compiler input.
+clockMergeExport	pass	8s	rc=0; Verified clock merge compiler input.
+clockPartitionExport	pass	16s	rc=0; Verified clock partition compiler input.
+clockProofTransformerExport	pass	5s	rc=0; Verified clock proof transformer compiler input.
+generativeFrameExport	pass	23s	rc=0; Verified generative frame compiler input.
+interactionNetExport	pass	5s	rc=0; Verified routing compiler input.
+interactionResidentExport	pass	14s	rc=0; Verified resident compiler input.
+residentExperimentExport	pass	124s	rc=0; 
+sectionViewExport	pass	13s	rc=0; Verified section view compiler input.
+--- exports at branch 3f8387f
+exportKernel	pass	121s	rc=0; Verified 411855 CakeML parser input bytes.
+exportFunction	pass	16s	rc=0; Verified 57856 function-service parser input bytes.
+chartSafetyExport	pass	12s	rc=0; Verified chart safety compiler input.
+circleTransportExport	pass	12s	rc=0; Verified circle transport compiler input.
+clockMergeExport	pass	12s	rc=0; Verified clock merge compiler input.
+clockPartitionExport	pass	23s	rc=0; Verified clock partition compiler input.
+clockProofTransformerExport	pass	15s	rc=0; Verified clock proof transformer compiler input.
+generativeFrameExport	pass	44s	rc=0; Verified generative frame compiler input.
+interactionNetExport	pass	7s	rc=0; Verified routing compiler input.
+interactionResidentExport	pass	22s	rc=0; Verified resident compiler input.
+observationPlanExport	pass	19s	rc=0; Verified observation plan compiler input.
+residentExperimentExport	pass	219s	rc=0; 
+sectionViewExport	pass	26s	rc=0; Verified section view compiler input.
+--- poly
+Poly/ML 5.9.2 Release    RTS version: X86_64-5.9.2 (Git version v5.9.2-309-gfcd823f3)
+--- times (s): hol proof 505, cake pass3 see attempts
+attempt=1 start=2026-11-28 11:05:27 secs=290 rc=0 earlyoom_kills_of_ours=0
+attempt=1 start=2026-11-28 11:10:33 secs=16 rc=0 earlyoom_kills_of_ours=0
+attempt=1 start=2026-11-28 11:15:44 secs=1548 rc=0 earlyoom_kills_of_ours=0
+--- presentationWire
+<<HOL message: Created theory "presentationWire">>
+Saved theorem _______ "pw_conversion_type"
+Saved theorem _______ "pw_conversion_context"
+Proof of 
+
+cv_decide old G t A ⇒
+vat_wire (19::rc_check_packet fresh G t A) =
+rc_answer (set (pa_manifest G t A) ⊆ set fresh)
+
+failed.
+Tactic failure proving "pw_converted_check"; heap saved to presentationWire.pw_converted_check.dumpedheap.
+Resume with: bin/hol --holstate=presentationWire.pw_converted_check.dumpedheap
+--- framedExperimentChartExecution at heap 5120
+Starting work on interactionFieldDemandExampleTheory
+framedExperimentChartExecutionTheory   liml-clean/src/cake (22s)        FAIL<1>
+ Run out of store - interrupting threads
+ error in quse /home/hbox/liml-clean/src/cake/vatTranslationTheory.sml : Interrupt
+ error in load /home/hbox/liml-clean/src/cake/vatTranslationTheory : Interrupt
+ error in load /home/hbox/liml-clean/src/cake/requestMoveExecutionTheory : Interrupt
+--
+ Full log: /home/hbox/liml-clean/src/cake/.hol/logs/presentationWireTheory
+*** framedExperimentChartExecutionTheory in liml-clean/src/cake (status 1)
+ Run out of store - interrupting threads
+ error in quse /home/hbox/liml-clean/src/cake/vatTranslationTheory.sml : Interrupt
+ error in load /home/hbox/liml-clean/src/cake/vatTranslationTheory : Interrupt

@@ -72,7 +72,7 @@ Status: open
 ## O14. The whole tree has never built clean
 Status: open
 
-See `records/BUILD.md` for what failed at `1392cbf` and on this branch. Closing this means `make metatheory` and `make attic-proof attic-cubical` pass on one machine from a clean checkout, with the log committed under `records/`.
+At `1392cbf` five Agda modules and one HOL theory fail and both gates fail (`records/BUILD.md`). With those six in the attic the live tree passes, with two reservations: `framedExperimentChartExecution` needs more Poly/ML heap than the Makefile gives it, and `PurePresentation.agda` needs 52 GB and a heap option `cubical/check.sh` does not pass. Closing this means `make metatheory` and `make attic-proof attic-cubical` pass on one machine from a clean checkout, with the log committed under `records/`.
 
 ## O15. The function worker still runs on fuel
 Status: open
