@@ -82,6 +82,15 @@ class QueryImage:
         return self.nodes[self.root].value
 
     @property
+    def root_citations(self):
+        node = self.nodes[self.root]
+        return node.statement, node.proof
+
+    @property
+    def reuse_rows(self):
+        return [[name, arg, count] for (name, arg), count in self.reused.items()]
+
+    @property
     def pending(self):
         address, stack = self.root, []
         while self.nodes[address].value is None:

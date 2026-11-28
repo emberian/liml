@@ -5,6 +5,7 @@ from .capsule_store import digest, packed
 from .environment_cut import TableQueryCut
 from .environment_queries import QueryNetwork
 from .language import decimal_text
+from .recursive_environment import RecursiveEnvironment
 from .vat import Refused
 
 
@@ -15,20 +16,9 @@ def _state(store, branch):
     return state
 
 
-def _candidate(store, req, old):
-    if req["op"] == "start-environment-query":
-        graph = QueryNetwork.from_source(store.kernel, req["source"])
-        key = graph.address(req["query"], req["argument"])
-        base = graph.open(req["archive"]) if "archive" in req else None
-        if base is not None and base.root != key:
-            raise Refused("offered query image has a different root")
-    else:
-        graph = QueryNetwork.from_source(store.kernel, old["archive"]["source"])
-        base = graph.open(old["archive"])
-        key = base.root
-
+def _cut_reader(store, graph, rows):
     pins, witnesses = {}, {}
-    for row in sequence(req["cut"], "receiving query cut"):
+    for row in sequence(rows, "receiving query cut"):
         if isinstance(row, dict):
             fields(row, ["query", "argument", "root", "claim"])
             address = graph.address(row["query"], row["argument"])
@@ -57,16 +47,65 @@ def _candidate(store, req, old):
             return environment_witness.read(store, root, expected)
         return cut(name, argument)
 
-    image = graph.start(*key, read) if base is None else base.repair(read)
+    return read, cut.reads
+
+
+def _reopen(kernel, state):
+    if "recursive_source" in state:
+        graph = RecursiveEnvironment(kernel, state["recursive_source"])
+    else:
+        graph = QueryNetwork.from_source(kernel, state["archive"]["source"])
+    return graph, graph.open(state["archive"])
+
+
+def _candidate(store, req, old):
+    if old is None:
+        graph = (RecursiveEnvironment(store.kernel, req["source"]) if "stage" in req else
+                 QueryNetwork.from_source(store.kernel, req["source"]))
+        key = graph.address(req["query"], req["argument"])
+        base = None
+        if "archive" in req:
+            archive = req["archive"]
+            if not isinstance(archive, dict):
+                raise Refused("an offered environment query image must be an object")
+            if isinstance(graph, RecursiveEnvironment) and archive.get("format") == "finite-query-derivation/1":
+                base = graph.open_certificate(archive, max_stage=nat(req["stage"]))
+            else:
+                if (isinstance(graph, RecursiveEnvironment)
+                        and nat(archive.get("stage")) > nat(req["stage"])):
+                    raise Refused("offered unfolding exceeds the admitted stage")
+                base = graph.open(archive)
+            if base.root != key:
+                raise Refused("offered query image has a different root")
+    else:
+        graph, base = _reopen(store.kernel, old)
+        key = base.root
+
+    read, reads = _cut_reader(store, graph, req["cut"])
+    extra, installation = {}, {}
+    if isinstance(graph, RecursiveEnvironment):
+        stage = nat(req["stage"] if "stage" in req else base.stage)
+        if base is None:
+            image = graph.start(*key, stage, read)
+        elif stage == base.stage:
+            image = base.repair(read)
+        else:
+            image = base.deepen(stage, read)
+        extra.update(stage=stage, frontier=None if image.frontier is None else image.frontier.kind)
+        installation["recursive_source"] = graph.source()
+    else:
+        if "stage" in req:
+            raise Refused("a finite query branch has no recursive unfolding stage")
+        image = graph.start(*key, read) if base is None else base.repair(read)
     archive = image.archive()
     ticket = {"world": store.world, "branch": req["branch"], "revision": 0 if old is None else old["ticket"]["revision"] + 1,
               "image": digest(archive), "cut": digest(req["cut"])}
-    node = image.nodes[image.root]
+    statement, proof = image.root_citations
     result = {"status": "pending" if image.pending else "done", "ticket": ticket, "value": image.value,
-              "pending": image.pending, "reads": cut.reads, "statement": node.statement, "proof": node.proof,
-              "reused": [[name, arg, count] for (name, arg), count in image.reused.items()]}
+              "pending": image.pending, "reads": reads, "statement": statement, "proof": proof,
+              "reused": image.reuse_rows, **extra}
     return {"kind": "environment-query", "attempt": digest(req), "cut": req["cut"], "ticket": ticket,
-            "result": result, "archive": archive}
+            "result": result, "archive": archive, **installation}
 
 
 def _previous(req, state):
@@ -87,9 +126,9 @@ def handle(store, req):
     branch = decimal_text(nat(req.get("branch")))
     if op in ("start-environment-query", "renew-environment-query"):
         if op == "start-environment-query":
-            fields(req, ["op", "branch", "source", "query", "argument", "cut"], ["archive"])
+            fields(req, ["op", "branch", "source", "query", "argument", "cut"], ["archive", "stage"])
         else:
-            fields(req, ["op", "branch", "ticket", "cut"])
+            fields(req, ["op", "branch", "ticket", "cut"], ["stage"])
         with store.transaction(read=True):
             before = _state(store, branch)
             cached = _previous(req, before)
@@ -119,6 +158,8 @@ def handle(store, req):
                 raise Refused("stale or foreign environment query ticket")
             image = {"kind": "environment-query", "world": store.world, "root": root, "branch": req["branch"],
                      "ticket": state["ticket"], "archive": state["archive"]}
+            if "recursive_source" in state:
+                image["source"] = state["recursive_source"]
             prior = store.one("SELECT content FROM roots WHERE id=?", decimal_text(root))
             if prior is None:
                 store.db.execute("INSERT INTO roots VALUES (?,?)", (decimal_text(root), packed(image)))
@@ -134,15 +175,19 @@ def handle(store, req):
         if op == "inspect-environment-query":
             fields(req, ["op", "branch"])
             return state["result"]
-        if op == "resolve-environment-query":
-            fields(req, ["op", "branch", "ticket", "reference"])
+        if op in ("resolve-environment-query", "certificate-environment-query"):
+            fields(req, ["op", "branch", "ticket"] + (["reference"] if op == "resolve-environment-query" else []))
             if packed(req["ticket"]) != packed(state["ticket"]):
                 raise Refused("stale or foreign environment query ticket")
-            archive = state["archive"]
         else:
             raise Refused("unknown environment query operation")
-    graph = QueryNetwork.from_source(store.kernel, archive["source"])
-    result = graph.open(archive).resolve(req["reference"])
+    graph, image = _reopen(store.kernel, state)
+    if op == "certificate-environment-query":
+        if not isinstance(graph, RecursiveEnvironment):
+            raise Refused("a finite-unfolding certificate requires a recursive query branch")
+        result = image.certificate()
+    else:
+        result = image.resolve(req["reference"])
     with store.transaction(read=True):
         if packed(_state(store, branch)["ticket"]) != packed(req["ticket"]):
             raise Refused("environment query cut changed while reopening its evidence")
