@@ -24,6 +24,52 @@ SPONSOR, CONDITIONAL_ROOT, EMPTY_ATTEMPT, DISPATCH = 719, 720, 721, 722
 DEDUCED = ("Pair", "Bool", "Bool")
 
 
+def new_observation(mesh):
+    """Add a receiving continuation that asks an independent environmental question."""
+    def rpc(op, **args):
+        return mesh.invoke(MID, {"op": op, **args})
+
+    def pay(branch, head):
+        ticket = mesh.send_environment_witness(MID, branch, head["ticket"])
+        return mesh.receive_environment_witness(ticket)
+
+    observed = call("inspect", 37, "answer", {"return": var("answer")})
+    obligation = {"case": 88, "section": 631, "position": 2, "ordinal": 0, "accept": observed}
+    extended = rpc("refoliate-section-strategy", root=740, previous=AMBIENT_ROOT, via=[], extend=[obligation])
+    assert extended["births"]["88"] == len(extended["itinerary"])
+    assert extended["plan"]["depth"] == 3
+    sponsor = open_scope(mesh, MID, 741, policy([section_strategy.HISTORY_GRANT, extended["stamp"], 742]))
+    selected = rpc("admit-section-history", root=742, previous=740, sponsor=sponsor["ticket"])
+    plan, domain = selected["plan"], selected["domain"]
+    assert domain["total_worlds"] == 8 and domain["compatible_worlds"] == 2
+    assert domain["fixed"] == [[23, True], [29, True]]
+    assert plan["depth"] == 1 and plan["nodes"][plan["root"]]["ask"] == 37
+
+    trials = []
+    for branch, catalog, bit in ((743, 690, False), (744, 691, True)):
+        head = rpc("start-section-strategy", root=742, branch=branch, donor={"world": DONOR, "root": catalog},
+                   query="dispatch")
+        assert head["pending"][-1] == ["inspect", [selected["stamp"], 37]]
+        answer = pay(branch, head)
+        if bit:
+            assert answer["pending"][-1][0] == "choose"
+            answer = pay(branch, answer)
+        expected_reads = ["inspect", "choose", "resolve", "step"] if bit else ["inspect", "resolve"]
+        assert [name for name, _ in answer["reads"]] == expected_reads
+        assert answer["value"] == ([True, 630] if bit else [False, 0])
+        seal = rpc("seal-environment-query", branch=branch, ticket=answer["ticket"], root=branch)
+        evidence, = [row for row in seal["archive"]["nodes"] if row["name"] == "inspect"]
+        assert evidence["input"] == [selected["stamp"], 37] and evidence["value"] == int(bit)
+        if bit:
+            rank, = [row for row in seal["archive"]["nodes"] if row["name"] == "choose"]
+            assert rank["value"] == 1
+        trials.append({"catalog": catalog, "value": bit, "receipt": evidence["origin"][1],
+                       "reads": expected_reads, "dispatch": answer["value"]})
+    assert trials[0]["receipt"] != trials[1]["receipt"]
+    return {"fixed": domain["fixed"], "observation": 37, "compatible_worlds": domain["compatible_worlds"],
+            "ambient_depth": extended["plan"]["depth"], "depth": plan["depth"], "trials": trials}
+
+
 def exercise(directory):
     """Extend the four-vat journals produced by refoliate_observations.exercise."""
     desks = members(directory)
@@ -98,11 +144,12 @@ def exercise(directory):
         assert rpc("target", key=731) == first
         old = mesh.advance(MID, 727)["target"]
         assert old["value"] == 630 and old["query"]["proof"] == ambient["proof"]
+        extension = new_observation(mesh)
 
     return {"physical_worlds": before["domain"]["total_worlds"],
             "compatible_worlds": before["domain"]["compatible_worlds"], "deductions": deductions,
             "observation_depths": {"ambient": before["plan"]["depth"], "sponsored": conditional["plan"]["depth"]},
-            "uniform_ranks": conditional["plan"]["uniform"], "rank_donor": [DONOR, 691],
+            "new_continuation": extension, "uniform_ranks": conditional["plan"]["uniform"], "rank_donor": [DONOR, 691],
             "first_hop": old["value"], "ambient_and_sponsored_proofs_differ": paid["proof"] != ambient["proof"],
             "admission_refusals": {"missing": missing, "other_publication": wrong_pin, "empty_region": impossible},
             "writes": {"before_revocation": first["value"], "after_revocation": failure["reason"],
