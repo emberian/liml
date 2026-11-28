@@ -28,6 +28,8 @@ A donor can send a proof about the next field of an open screenshot. The receivi
 
 A resident can also declare an operation that did not exist when its caller started. In the survey example, two implementations give the same public clearance `88`. One continuation uses its saved calibration to call an instrument, the other finishes immediately. At a new vat an editor can grow the reply family mid-return. The receiver can reuse an archived proof for inherited cases, ask a donor about just one new case, or supply a checked map from an earlier case to a renamed case. A headless subscriber can select an unpaid case from the offer it actually received. [Resident-declared interfaces](INTERNAL-OPERATIONS.md) · [Warrants at a parked return](SCOPED-REPLY-FAMILIES.md) · [Receiving and editing the live offer](SCOPED-INTERACTIONS.md)
 
+A resident can also change which clock programs count as equivalent. Forked screenshots can pay the remaining predicate cases independently. Merging the branches preserves both contributing proofs when their readings agree, and exposes the two incompatible proofs when they disagree. [Clock equations, forked receipts and protected writes](PRESENTED-CLOCKS.md)
+
 ## Try changing the instrument
 
 From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make. The packaged CakeML kernel links locally on supported arm64 and x86-64 hosts.
