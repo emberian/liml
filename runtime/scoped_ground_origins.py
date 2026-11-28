@@ -111,7 +111,8 @@ def _records(store, branch):
             raise Refused("ground origin disagrees with its settled question")
         yield q, result, reply["proof"]
     for job, result in store.db.execute(
-            "SELECT job,result FROM scoped_ground_transports WHERE branch=? AND result IS NOT NULL ORDER BY slot",
+            "SELECT t.job,o.result FROM scoped_ground_transports t JOIN scoped_ground_offers o "
+            "ON o.branch=t.branch AND o.slot=t.slot WHERE t.branch=? AND o.result IS NOT NULL ORDER BY t.slot",
             (branch,)):
         job, result = json_words.loads(job), json_words.loads(result)
         if result.get("proof") is not None:
