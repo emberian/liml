@@ -140,18 +140,20 @@ def handle(store, req):
         latest_menu = _menu(store, branch, store.state(branch), req)
         if packed(latest_menu) != packed(menu):
             raise Refused("support offers changed while the strategy was running")
-        store.db.execute("INSERT OR IGNORE INTO scoped_strategy_runs(branch,id,image) VALUES (?,?,?)",
-                         (branch, run, packed(image)))
         if rebase:
             past_id = digest(previous)
             prior_ticket = previous["ticket"]
             recorded = prior_ticket["world"] == store.world and store.db.execute(
                 "SELECT 1 FROM scoped_strategy_runs WHERE branch=? AND id=?",
                 (decimal_text(prior_ticket["branch"]), past_id)).fetchone() is not None
-            result["transport"].update(from_id=past_id, to_id=run, prior_recorded_here=recorded)
+            report = dict(result["transport"], from_id=past_id, to_id=run, prior_recorded_here=recorded)
             store.db.execute("INSERT OR IGNORE INTO scoped_strategy_rebases"
                              "(branch,past_id,run,past_image,report) VALUES (?,?,?,?,?)",
-                             (branch, past_id, run, packed(previous), packed(result["transport"])))
+                             (branch, past_id, run, packed(previous), packed(report)))
+            result["transport"] = store.one("SELECT report FROM scoped_strategy_rebases"
+                                            " WHERE branch=? AND past_id=? AND run=?", branch, past_id, run)
+        store.db.execute("INSERT OR IGNORE INTO scoped_strategy_runs(branch,id,image) VALUES (?,?,?)",
+                         (branch, run, packed(image)))
         if not issuing:
             return dict(result, id=run, archive=image)
         command = {k: req[k] for k in ("branch", "ticket", "fact")}
