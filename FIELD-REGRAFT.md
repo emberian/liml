@@ -73,3 +73,35 @@ When another history reaches an existing observation, any previously admissible 
 A finite roster also admits a constructive test. Give each archived run a candidate number, name the channels that an observer may read, and supply the desired optional result on each run. If runs with the same readings always have the same result, the compiler constructs a resident readout program. Otherwise two runs with matching readings and different results certify the obstruction. The opcode-35 adapter checks measurements against its sealed chart. In the example, measuring channel 7 as destination clock 4 gives a common readout of 4 for the destination clock and a clash between 1 and 2 for the original clock. Withdrawing that measurement’s fact returns a request for it. [Finite observer compiler](cake/fieldCheckpointObserverScript.sml) · [Readout example](cake/fieldCheckpointReadoutExampleScript.sml)
 
 Even retaining all three public rows (original packet, moved fields and destination packet) has a limit. Hold the original run fixed at clock 1 and change only which fact the receiving cut admits for address (4, 8). The three rows still agree byte for byte. Supplying 41 succeeds at one cut and requests its missing fact at the other. Every program restricted to the three rows must return the same observation for these two runs. [History and evidence theorem](cake/fieldCheckpointReadoutExampleScript.sml)
+
+## A donor forecast that guards the next field
+
+A field resident can ask another vat for a proof about the typed event its continuation will expose. Here the custodian guards revision 1 of branch 36. The program at world 3, root 111 must predict that supplying 9 will expose a natural result of 83.
+
+```python
+experiment = {
+    "arity": 1, "slots": [{"lit": 9}],
+    "event": {"result": {"type": "Nat", "value": 83}},
+}
+mesh.invoke(3, {
+    "op": "publish-field-forecast", "root": 111, **experiment,
+    "certificate": {"uniform": {"seed": [0], "branches": []}},
+})
+mesh.invoke(2, {
+    "op": "guard-field-forecast", "branch": 36, "revision": 1,
+    "provider": {"world": 3, "root": 111}, **experiment,
+})
+ticket = mesh.send_field_forecast(2, 36)
+mesh.receive_field_forecast(ticket)
+receipt = mesh.invoke(2, {"op": "supply-field", "branch": 36, "revision": 1, "value": 9})
+```
+
+The question pins the **entire field archive**, requester, branch and revision, donor root, arity, ordered slot terms and expected event. At this boundary `9` and `9 + 0` name distinct authored experiments, even when their certified results agree. The donor may publish a proof template for use across flights, or restrict it to one exact field archive using `field`. The custodian retains the addressed reply. Each consuming transaction reopens its original checkpoint under current facts, checks the ordinary conversion receipt, and runs opcode 38 again. A forecast passes when its uniform descriptor gives the requested event and lists no unpaid facts. Receiving a proof leaves the field revision open. [Proof offers](runtime/field_forecast_donor.py) · [Custodian guard](runtime/field_forecast_store.py)
+
+A forecast may project several future inputs. On `supply-field`, the custodian uses opcode 20 to run each slot term at the supplied `filling` of natural numbers, in de Bruijn index order. With one hole, an omitted filling defaults to the submitted value. With zero holes it defaults to the empty list. The first projection must equal the actual submitted value, including when that value came from a capsule. Opcode 32 previews the whole sequence and must reproduce the predicted typed event. The ordinary transition then consumes **one** field. The remaining inputs in the preview still require their own future turns. The transaction journals the producing run when present, donor proof, receiving cut, filling, projected sequence and actual one-field outcome. An exact retry reads the historical receipt. Changing a consumed input or its filling cannot execute a second turn. [Native slot evaluation and preview](runtime/field_forecast.py) · [Current-cut prediction](cake/framedFutureGuardScript.sml) · [First-field commit and exact suffix replay](cake/framedFutureCommitScript.sml)
+
+Sealing an active guard carries its experiment and donor pin. Installation and open regraft issue a fresh question for the new branch and archive. A regraft that would finish before the guarded input is refused. Immutable roots sealed before guard registration still describe their original historical snapshots. These protections use the trusted cluster’s addressed delivery and journal. The forecast proves a screen property, the donor receipt records who supplied the proof, and current-cut field admission controls the state change. [Custody and regraft](runtime/field_store.py)
+
+Run `python3 examples/field_forecast_vats.py` to follow a sensor reading through clocks 3 and 7. Transport maps 47 to 74. At the new checkpoint, choice 9 produces the predicted 83. An independently carried, unguarded copy accepts choice 0 and returns 74. Withdrawing the target reply fact blocks the guarded continuation even though its proof has already arrived. After a restart with the donor offline, restoring that fact lets the custodian spend the guard exactly once. [Three-vat example](examples/field_forecast_vats.py)
+
+In the two-slot example the proof covers *every* filling of the first hole. The second slot forecasts the token 99 at `Ground(17,7)`. Supplying 81, 137 or 251 on three different branches commits their distinct first fields and leaves the token open. Carrying the same field bytes still requires an addressed delivery to the new custodian. Regrafting to clock 7 changes the bytes the donor must certify. A delayed delivery for revision 1 can recover its spent receipt while revision 2 continues to await its own proof. Run `python3 examples/field_forecast_forks.py` to observe the three branches. [Distributed two-slot example](examples/field_forecast_forks.py)
