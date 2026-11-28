@@ -3,6 +3,9 @@ module GenerativeCheckpointWarrants where
 
 open import Cubical.Foundations.Prelude
 import PureLambdaSyntax as L
+import PureLambdaDirected as Directed
+import GenerativeAnnotation as N
+import GenerativeKeyContraction as K
 import GenerativeTelescope as G
 import GenerativeWireImage as I
 import GenerativeKeyCheckpoint as Archive
@@ -19,13 +22,14 @@ module Model {ℓ} (Key Ticket : Type ℓ) (E : Key → Ticket → Type ℓ) whe
   module W = Compare.W
   module D = Compare.D
 
-  module At {im path} (s : Archive.Paused im path) (ρ : D.Env (I.Image.spine im))
-    (η : W.WEnv (Archive.Saved.T s) ρ) where
+  module Witness {im} (o : I.Origin im) (u : N.ExprCode (I.Image.spine im) L.key)
+    (d : Directed.Step (N.term (Archive.original-key o)) (N.term u)) (ρ : D.Env (I.Image.spine im))
+    (η : W.WEnv (Archive.Endpoint.T o u d) ρ) where
     private
-      module P = Archive.Saved s
+      module P = Archive.Endpoint o u d
       module Original = Source.Request P.original
       module Residual = Source.Request P.source
-      valid = I.Origin.valid (Archive.Paused.origin s)
+      valid = I.Origin.valid o
     key-line : D.eval Original.key ρ ≡ D.eval Residual.key ρ
     key-line = D.sound P.direct-key ρ
 
@@ -44,3 +48,8 @@ module Model {ℓ} (Key Ticket : Type ℓ) (E : Key → Ticket → Type ℓ) whe
         (G.snocV valid (G.replyF Residual.key-typed)) (G.eq-reply L.eq-refl) L.eq-refl
         Original.callback-typed Residual.callback-typed δ before after
         (Compare.S.bind-slots (Compare.S.same-slots P.T ρ η) (G.eq-reply P.direct-key) a arrives)
+
+  module At {im path} (s : Archive.Paused im path) (ρ : D.Env (I.Image.spine im))
+    (η : W.WEnv (Archive.Saved.T s) ρ) where
+    open Witness (Archive.Paused.origin s) (Archive.Paused.residual s)
+      (K.directed (Archive.Paused.edge s)) ρ η public

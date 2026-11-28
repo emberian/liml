@@ -84,3 +84,18 @@ owner-stable : (g : Q.Ground Γ) {x y : A.ExprCode Γ L.key} →
   Step p x y → Q.key-slot g (A.term x) ≡ Q.key-slot g (A.term y)
 owner-stable g {x} {y} e = Q.key-unique _ _ (L.eq-trans (L.eq-sym (Q.key-eq g (A.term x)))
   (L.eq-trans (equation e) (Q.key-eq g (A.term y))))
+
+-- Every inhabitant of the addressed relation is recovered by the evaluator.
+-- This includes the typed edge itself, rather than just the unannotated key.
+computes : ∀ {x y : A.ExprCode Γ a} → (e : Step p x y) → step p x ≡ just (y , e)
+computes βfun = refl
+computes βfst = refl
+computes βsnd = refl
+computes (lambda e) i = map-Maybe (λ { (v , h) → _ , lambda h }) (computes e i)
+computes (function e) i = map-Maybe (λ { (v , h) → _ , function h }) (computes e i)
+computes (argument e) i = map-Maybe (λ { (v , h) → _ , argument h }) (computes e i)
+computes (left e) i = map-Maybe (λ { (v , h) → _ , left h }) (computes e i)
+computes (right e) i = map-Maybe (λ { (v , h) → _ , right h }) (computes e i)
+computes (first e) i = map-Maybe (λ { (v , h) → _ , first h }) (computes e i)
+computes (second e) i = map-Maybe (λ { (v , h) → _ , second h }) (computes e i)
+computes (ascribe e) i = map-Maybe (λ { (v , h) → _ , ascribe h }) (computes e i)

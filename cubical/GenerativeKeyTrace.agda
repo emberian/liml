@@ -5,10 +5,12 @@ open import Cubical.Foundations.Prelude
 open import Cubical.Data.Bool.Base using (Bool)
 open import Cubical.Data.List.Base using (List; []; _∷_; _++_; rev)
 open import Cubical.Data.List.Properties using (discreteList)
-open import Cubical.Data.Maybe.Base using (Maybe; nothing; just; map-Maybe)
+open import Cubical.Data.Maybe using (Maybe; nothing; just; map-Maybe; just-inj)
 open import Cubical.Data.Nat.Base using (ℕ)
 open import Cubical.Data.Nat.Properties using (discreteℕ)
-open import Cubical.Relation.Nullary using (yes; no)
+open import Cubical.Relation.Nullary using (Dec; yes; no; Discrete→isSet)
+open import Cubical.Data.Empty.Base using (rec)
+open import Cubical.Data.Sigma.Base using (_×_)
 import PureLambdaSyntax as L
 import PureLambdaDirected as P
 import GenerativeAnnotation as N
@@ -48,15 +50,61 @@ directed (more e _ s) = P.chain (K.directed e) (directed s)
 Trail : {im : I.Image} (o : I.Origin im) → List Stop → Type
 Trail {im} o ss = Σ[ v ∈ N.ExprCode (I.Image.spine im) L.key ] Steps ss (Park.original-key o) v
 
+private
+  bind : ∀ {A B : Type} → Maybe A → (A → Maybe B) → Maybe B
+  bind nothing k = nothing
+  bind (just x) k = k x
+
+  certain : ∀ {A : Type} (d : Dec A) → isProp A → (x : A) → d ≡ yes x
+  certain (yes y) prop x = cong yes (prop y x)
+  certain (no contra) prop x = rec (contra x)
+
+  One : ∀ {Γ a} → N.ExprCode Γ a → Stop → Type
+  One {Γ} {a} u (stop p w) = Σ[ v ∈ N.ExprCode Γ a ] K.Step p u v × (code v ≡ w)
+
+  accepted : ∀ {Γ a p w} {u v : N.ExprCode Γ a} → K.Step p u v →
+    Dec (code v ≡ w) → Maybe (One u (stop p w))
+  accepted e (no _) = nothing
+  accepted {v = v} e (yes q) = just (v , e , q)
+
+  select : ∀ {Γ a} (u : N.ExprCode Γ a) (s : Stop) → Maybe (One u s)
+  select u (stop p w) = bind (K.step p u) λ { (v , e) → accepted e (discreteList discreteℕ (code v) w) }
+
+  select-computes : ∀ {Γ a p w} {u v : N.ExprCode Γ a} (e : K.Step p u v) (q : code v ≡ w) →
+    select u (stop p w) ≡ just (v , e , q)
+  select-computes {w = w} {v = v} e q =
+    cong (λ m → bind m λ { (z , d) → accepted d (discreteList discreteℕ (code z) w) }) (K.computes e)
+    ∙ cong (accepted e) (certain (discreteList discreteℕ (code v) w) (Discrete→isSet (discreteList discreteℕ) _ _) q)
+
 -- The same replay applies to open functions and products in interior nodes.
 read : ∀ {Γ a} (u : N.ExprCode Γ a) (ss : List Stop) →
   Maybe (Σ[ v ∈ N.ExprCode Γ a ] Steps ss u v)
 read u [] = just (u , done)
-read u (stop p w ∷ ss) with K.step p u
-... | nothing = nothing
-... | just (v , e) with discreteList discreteℕ (code v) w
-...   | no _ = nothing
-...   | yes exact = map-Maybe (λ { (z , tail) → z , more e exact tail }) (read v ss)
+read u (stop p w ∷ ss) = bind (select u (stop p w)) λ { (v , e , q) →
+  map-Maybe (λ { (z , tail) → z , more e q tail }) (read v ss) }
+
+read-computes : ∀ {Γ a ss} {u v : N.ExprCode Γ a} (trail : Steps ss u v) →
+  read u ss ≡ just (v , trail)
+read-computes done = refl
+read-computes (more {ss = ss} e q tail) =
+  cong (λ m → bind m λ { (v , h , r) → map-Maybe (λ { (z , t) → z , more h r t }) (read v ss) })
+    (select-computes e q)
+  ∙ cong (map-Maybe (λ { (z , t) → z , more e q t })) (read-computes tail)
+
+-- A verified suffix can be installed after an already suspended prefix.
+-- The prefix length fixes the split and its program, including annotations.
+split : ∀ {Γ a} {u z : N.ExprCode Γ a} (xs ys : List Stop) → Steps (xs ++ ys) u z →
+  Σ[ v ∈ N.ExprCode Γ a ] Steps xs u v × Steps ys v z
+split {u = u} [] ys t = u , done , t
+split (stop p w ∷ xs) ys (more e q tail) with split xs ys tail
+... | v , before , after = v , more e q before , after
+
+unique-end : ∀ {Γ a ss} {u v z : N.ExprCode Γ a} → Steps ss u v → Steps ss u z → v ≡ z
+unique-end t t′ = cong fst (just-inj _ _ (sym (read-computes t) ∙ read-computes t′))
+
+replay-joined : ∀ {Γ a} {u v z : N.ExprCode Γ a} {xs ys} (t : Steps xs u v) (t′ : Steps ys v z) →
+  read u (xs ++ ys) ≡ just (z , append t t′)
+replay-joined t t′ = read-computes (append t t′)
 
 verify : (im : I.Image) (o : I.Origin im) (ss : List Stop) → Maybe (Trail o ss)
 verify im o = read (Park.original-key o)
