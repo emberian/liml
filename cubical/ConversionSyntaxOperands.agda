@@ -22,6 +22,8 @@ module Over {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) (m : Lev
             Σ[ ρ ∈ M.Env Γ ] ρ ≡ γ G row
       env (R.entry Γ) row = row , refl
       env (R.save e) row = env e (fst row)
+      env (R.project σ e) row with env e row
+      ... | ρ , p = M.env σ ρ , cong (M.env σ) p
       env (R.named e x) row with env e row | reg x row
       ... | ρ , p | w , q = (ρ , w) , (λ i → p i , q i)
       env (R.local {a = a} e v) row with env e row | reg v row
