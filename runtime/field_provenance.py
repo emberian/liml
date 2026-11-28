@@ -57,9 +57,16 @@ def _check_pin(store, image):
         raise ValueError("field ancestor differs from its pinned publication")
 
 
-def _check_cut(store, cut):
+def _check_cut(store, cut, versions):
     fields(cut, ["world", "version", "facts"])
     world, version = nat(cut["world"]), nat(cut["version"])
+    prior = versions.get(world)
+    if prior is not None:
+        if version < prior["version"]:
+            raise ValueError("field genealogy reverses two cuts of the same custodian")
+        if version == prior["version"] and packed(cut["facts"]) != packed(prior["facts"]):
+            raise ValueError("field genealogy gives the same cut two fact tables")
+    versions[world] = cut
     if world == store.world and packed(growth.current_cut(store, version)["facts"]) != packed(cut["facts"]):
         raise ValueError("field cut differs from the custodian's recorded version")
 
@@ -69,15 +76,17 @@ def verify(store, image):
     from .field_store import check_receipt, verify_checkpoint
 
     chain = list(_links(image))
+    versions = {}
     for node in reversed(chain):
         if node is not image:
             _check_pin(store, node)
-        _check_cut(store, node["last_cut"])
+        if "regraft" in node:
+            _check_cut(store, node["regraft"]["cut"], versions)
+        _check_cut(store, node["last_cut"], versions)
         historical = verify_checkpoint(store, node)
         if "regraft" not in node:
             continue
         edge = node["regraft"]
-        _check_cut(store, edge["cut"])
         if edge["cut"]["world"] != node["base"]["world"]:
             raise ValueError("regraft cut belongs to another target custodian")
         moved = admit(store, edge["source"], node["base"], node["schema"], edge["program"], edge["cut"])
