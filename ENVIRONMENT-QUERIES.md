@@ -49,6 +49,21 @@ The executable starts with witness 7 for case 41. The receiving fiber adds case 
 
 A cut can also route a suspended primitive to a donor's witness inventory. Its row names the expected claim, destination publication and donor root. It can name an earlier local witness publication to carry. Exact rows transport directly. An authored row map can rename and widen a case by naming the old theorem, source case and destination position of every old alternative occurrence. In the executable, two occurrences of 7 go to different positions in the widened row. Only the genuinely new row reaches the donor, with the old candidate pinned even though the donor prefers another one for the residual alone. The donor journals the addressed offer. After a restart the owner reconstructs its current question and replays the scoped proof. It commits the new immutable theorem and the renewed query branch together. A superseded offer leaves the old destination root empty. If the new target merely reorders covered rows, the owner derives its theorem with the donor offline. If the candidate fails a genuinely new row, the request remains parked. [Parked query and residual mailbox](runtime/environment_questions.py) · [Delayed and local-only replies](examples/query_witness_route.py)
 
+## Asking whether a predicate is known at a root
+
+A query can import `peek : A → Pair Bool Bool` for any supported argument type `A`. Give it a cut entry such as `{"query":"peek","knowledge":{"root":71,"method":5}}`. The receiving vat interprets the entries of method 5 at its immutable table root 71 as a finite partial predicate. Each entry holds the typed encoding of an argument and a Boolean word. The lookup checks the whole selected method before it can answer that a key is absent. [Finite predicate interpretation](runtime/environment_knowledge.py)
+
+| What the receiver can read | What the caller gets |
+| --- | --- |
+| The method contains the key with word 1 | `(true, true)` |
+| The method contains the key with word 0 | `(true, false)` |
+| The granted method is complete at this root and omits the key | `(false, false)` |
+| The cut omits the method | The call parks with its argument and waiting continuation. |
+
+The first three outcomes each close a derivation. Its origin names the vat, root, method, interpreted argument type, table digest, key, outcome and position in this method. An absent key cites its insertion position in the ordered table. An explicit grant that names a missing or ill-typed publication fails to admit that table.
+
+In the boarding example, an unlisted platform, a posted closure, and the identical closure republished at a fresh root give the same Boolean decision and three different proofs. Another vat opens the saved image. Although it already owns a table posting an opening for that platform, the call parks until its own cut grants the method. The restarted worker then authorizes boarding using the locally posted opening. [Two-vat resident and proof readback](examples/partial_knowledge.py)
+
 ## What a change preserves
 
 HOL4’s `dq_plan_longest` identifies the longest old reply prefix supported at a new cut. Its stored successor control resumes exactly there. `dq_repair_fresh` proves reconstruction agrees with fresh bounded execution. For a query over derived reads, `dq_outer_local` needs admitted supplier tapes only for the requests the archived caller reached. `dq_first_public_change` gives the first altered public answer and resulting control. A supplier can expose its result or an observation of its complete tape. `dq_renew_exact` and `dq_renew_repeat` characterize the entire new checkpoint list across repeated changes. [Adaptive repair](hol/derivedQueryRepairScript.sml) · [Renewal and changed support](hol/derivedQueryRenewalScript.sml)
