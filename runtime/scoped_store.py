@@ -63,16 +63,28 @@ def prior_registration(store, branch, registration):
     return dict(earlier["result"], duplicate=True)
 
 
-def register(store, branch, registration, image, origin, selected, lineage=(), local_receipt=None):
+def register(store, branch, registration, image, origin, selected, lineage=(), local_receipt=None, warrant_ancestors=()):
     state = {"kind": "scoped", "image": image, "origin": origin, "epoch": 0, **selected}
     if lineage:
         state["lineage"] = lineage
+    if warrant_ancestors:
+        state["warrant_ancestors"] = warrant_ancestors
     if local_receipt is not None:
         state["local_grant_receipt"] = local_receipt
     store.new_branch(branch, state)
     result = observation(store, branch, state)
     store.event(branch, op=registration["op"], registration=registration, result=result)
     return result
+
+
+def warrant_book(store, branch, state, *, payments=()):
+    """Recover dependencies for prior answers and the pending paid cut only."""
+    if not payments and not any("family_origins" in t for t in state["image"]["turns"]):
+        return (), None
+    from . import scoped_warrant_book
+    records = scoped_warrant_book.book(store, branch, state)
+    refs = scoped_warrant_book.live_refs(records, store, branch, state, payments) if payments else []
+    return records, refs or None
 
 
 def start(store, branch, req):
@@ -102,6 +114,11 @@ def seal(store, branch, state, root):
     origins = scoped_ground_origins.export(store, branch, state, root)
     if origins:
         archive["ground_origins"] = origins
+    if state.get("lineage") and any("family_origins" in t for t in state["image"]["turns"]):
+        from . import scoped_warrant_book
+        ancestors = scoped_warrant_book.fork_ancestors(store, branch, state)
+        if ancestors:
+            archive["warrant_ancestors"] = ancestors
     store.db.execute("INSERT INTO roots VALUES (?,?)", (key, packed({"kind": "scoped", "archive": archive})))
     store.event(branch, op="seal-scoped", root=root, revision=archive["revision"])
     return archive
@@ -137,7 +154,7 @@ def install(store, branch, req):
     fields(req, ["op", "branch", "archive", "live_policy", "replay_policy"])
     selected = policies(req)
     archive = fields(req["archive"], ["format", "world", "branch", "root", "revision", "image", "parent"],
-                     ["lineage", "ground_origins"])
+                     ["lineage", "ground_origins", "warrant_ancestors"])
     origin = pin(archive)
     if archive["format"] != "scoped-seal/1" or origin["world"] == store.world:
         raise Refused("expected a scoped seal from another custodian")
@@ -157,11 +174,17 @@ def install(store, branch, req):
     check_parent(store, archive)
     # Each occupant pays its own replay policy, including on an existing pin.
     lineage = archive.get("lineage", [])
-    scoped_lineage.verify(store, image, lineage, selected["replay_policy"], archive=archive)
-    scoped_ground_origins.validate(archive, store)
+    traces = ()
+    if "warrant_ancestors" in archive or any("family_origins" in t for t in image["turns"]):
+        from . import scoped_warrant_book
+        traces = scoped_warrant_book.archive_book(store, archive)
+    else:
+        scoped_ground_origins.validate(archive, store)
+    scoped_lineage.verify(store, image, lineage, selected["replay_policy"], archive=archive, trace_book=traces)
     if stored is None:
         store.db.execute("INSERT INTO scoped_imports VALUES (?,?,?)", (*key, encoded))
-    return register(store, branch, registration, image, origin, selected, lineage)
+    return register(store, branch, registration, image, origin, selected, lineage,
+                    warrant_ancestors=archive.get("warrant_ancestors", ()))
 
 
 def fork_cut(store, parent, child, supplied, registration):
@@ -191,11 +214,13 @@ def fork_client(store, req):
         state, previous = fork_cut(store, parent, child, supplied, registration)
         if previous is not None:
             return previous
+        traces, _ = warrant_book(store, parent, state)
     # The owner admits the saved parent, and the child admits the edited
     # program at that same observable prefix. Neither publishes a live turn.
     if packed(state["replay_policy"]) != packed(selected["replay_policy"]):
-        scoped_checkpoint.verify(store.kernel, state["image"], state["replay_policy"])
-    image = scoped_checkpoint.edit_client(store.kernel, state["image"], req["program"], selected["replay_policy"])
+        scoped_checkpoint.verify(store.kernel, state["image"], state["replay_policy"], trace_book=traces)
+    image = scoped_checkpoint.edit_client(store.kernel, state["image"], req["program"], selected["replay_policy"],
+                                          trace_book=traces)
     edit = scoped_lineage.entry(supplied, req["child"], state["image"]["source"]["client"]["program"],
                                 image["source"]["client"]["program"])
     with store.transaction():
@@ -203,7 +228,8 @@ def fork_client(store, req):
         if previous is not None:
             return previous
         lineage = [*current.get("lineage", []), edit]
-        result = register(store, child, registration, image, None, selected, lineage)
+        result = register(store, child, registration, image, None, selected, lineage,
+                          warrant_ancestors=current.get("warrant_ancestors", ()))
         store.event(parent, op=req["op"], child=req["child"], cut=supplied, created=result["ticket"])
         return result
 
@@ -245,15 +271,16 @@ def step(store, req):
         prior = consumed(store, branch, original, received, command)
         if prior is not None:
             return prior
+        paid = original.get("ground_payments", []) if edition is None else []
+        traces, origins = warrant_book(store, branch, original, payments=paid)
 
     # Native replay may take time. Another member may revoke a grant, or
     # win the same turn, while this side-effect-free computation is running.
     # Only retrying this exact parked family may use its locally checked payments.
     # An explicit edition change introduces a new judgment, even for a repeated triple.
-    paid = original.get("ground_payments", []) if edition is None else []
     image, _, live_policy, receipt = scoped_checkpoint.advance_turn(
         store.kernel, original["image"], original["replay_policy"], original["live_policy"],
-        edition=edition, cut_grounds=paid)
+        edition=edition, cut_grounds=paid, trace_book=traces, origins=origins)
     with store.transaction():
         current = store.state(branch)
         prior = consumed(store, branch, current, received, command)
@@ -293,7 +320,9 @@ def handle(store, branch, state, req):
         if type(req.get("residual", False)) is not bool:
             raise Refused("residual must be a Boolean")
         if op == "reopen-scoped":
-            scoped_lineage.verify(store, state["image"], state.get("lineage", []), state["replay_policy"])
+            traces, _ = warrant_book(store, branch, state)
+            scoped_lineage.verify(store, state["image"], state.get("lineage", []), state["replay_policy"],
+                                  trace_book=traces)
         head = observation(store, branch, state)
         if req.get("residual"):
             from .scoped_family import current_grounds

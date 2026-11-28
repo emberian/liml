@@ -140,10 +140,11 @@ def _current(store, branch, reply):
     return state, None
 
 
-def check_return_authority(store, state):
+def check_return_authority(store, state, *, branch=None):
     """Recheck the parked return under current grants without spending its policy state."""
+    traces = scoped_store.warrant_book(store, branch, state)[0] if branch is not None else ()
     scoped_checkpoint.advance_turn(store.kernel, state["image"], state["replay_policy"], state["live_policy"],
-                                   cut_grounds=state.get("ground_payments", []))
+                                   cut_grounds=state.get("ground_payments", []), trace_book=traces)
 
 
 def receive(store, req):
@@ -154,7 +155,7 @@ def receive(store, req):
         state, result = _current(store, branch, reply)
         if result is not None:
             return result
-    check_return_authority(store, state)
+    check_return_authority(store, state, branch=branch)
     q = reply["question"]
     witness, proof = reply["witness"], reply["proof"]
     if witness is None:

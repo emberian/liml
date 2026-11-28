@@ -145,7 +145,7 @@ def _pending(session):
     return [asdict(frame.via) for frame in session.frames if frame.via is not None]
 
 
-def _step(fabric, session, edition=None):
+def _step(fabric, session, edition=None, *, trace_book=(), origins=None, revision=0, parked=None):
     if session.done is not None:
         raise Refused("the captured client has already returned")
     event = session.step() if edition is None else session.step(edition=edition)
@@ -160,6 +160,10 @@ def _step(fabric, session, edition=None):
     else:
         raise Refused("unknown result of scoped program step")
     turn = {"status": status, "event": asdict(event), "pending": _pending(session), **fabric.observations()}
+    if origins is not None and status == "answered":
+        from .scoped_warrant_receipt import attach
+        attach(event, origins, trace_book, parked, revision)
+        turn["family_origins"] = origins
     if edition is not None:
         turn["edition"] = edition
     return _copy(turn)
@@ -178,7 +182,7 @@ def start(kernel, source, live_policy):
     return image, observed
 
 
-def _restore(kernel, image, policy):
+def _restore(kernel, image, policy, trace_book=()):
     _fields(image, "format source boot turns")
     if image["format"] != "scoped-call/1" or not isinstance(image["turns"], list):
         raise Refused("unknown scoped call image")
@@ -192,21 +196,25 @@ def _restore(kernel, image, policy):
         if not isinstance(saved, dict):
             raise Refused("malformed scoped turn")
         fabric.read_from(saved.get("family_reads", []))
-        if not _same(_step(fabric, session, saved.get("edition")), saved):
+        observed = _step(fabric, session, saved.get("edition"), trace_book=trace_book,
+                         origins=saved.get("family_origins"), revision=index,
+                         parked=image["turns"][index - 1] if index else None)
+        if not _same(observed, saved):
             raise Refused(f"scoped call receipts disagree at turn {index}")
     return fabric, session
 
 
-def verify(kernel, image, replay_policy):
+def verify(kernel, image, replay_policy, *, trace_book=()):
     """Check the source, full ordered wire traffic and each suspended ancestor."""
-    _restore(kernel, image, replay_policy)
+    _restore(kernel, image, replay_policy, trace_book)
 
 
-def advance_turn(kernel, image, replay_policy, live_policy, *, edition=None, cut_grounds=()):
-    fabric, session = _restore(kernel, image, replay_policy)
+def advance_turn(kernel, image, replay_policy, live_policy, *, edition=None, cut_grounds=(), trace_book=(), origins=None):
+    fabric, session = _restore(kernel, image, replay_policy, trace_book)
     fabric.set_policy(live_policy)
     fabric.policy.grounds.update(map(tuple, cut_grounds))
-    turn = _step(fabric, session, edition)
+    turn = _step(fabric, session, edition, trace_book=trace_book, origins=origins,
+                 revision=len(image["turns"]), parked=image["turns"][-1] if image["turns"] else None)
     successor = dict(image, turns=[*image["turns"], turn])
     policy, receipt = fabric.policy.settlement()
     return successor, _copy(turn), policy, receipt
@@ -217,14 +225,14 @@ def advance(kernel, image, replay_policy, live_policy):
     return successor, observed
 
 
-def edit_client(kernel, image, program, replay_policy):
+def edit_client(kernel, image, program, replay_policy, *, trace_book=()):
     """Install a different waiting caller over the exact same issued events.
 
     The setup and source of every installed operation, including the active
     method, stay pinned. The client may change its body at its original
     interface. Replay compares the whole public traffic, open calls and grants.
     """
-    _restore(kernel, image, replay_policy)
+    _restore(kernel, image, replay_policy, trace_book)
     current = image["source"]["client"]
     old = OperationProgram.from_source(current["program"])
     new = OperationProgram.from_source(program)
@@ -233,5 +241,5 @@ def edit_client(kernel, image, program, replay_policy):
         raise Refused("the edited client changes its declared interface")
     client = dict(current, program=new.source())
     edited = dict(image, source=dict(image["source"], client=client))
-    _restore(kernel, edited, replay_policy)
+    _restore(kernel, edited, replay_policy, trace_book)
     return edited

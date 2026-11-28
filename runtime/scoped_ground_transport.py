@@ -80,7 +80,7 @@ def receive(store, req):
     # An unchanged table can still belong to a revoked call, return, or edition.
     # Replay the actual parked turn under the current grants. Only step-scoped
     # spends local policy state or publishes return traffic.
-    scoped_ground.check_return_authority(store, state)
+    scoped_ground.check_return_authority(store, state, branch=branch)
     if reply is not None and reply["witness"] is None:
         if reply["proof"] is not None:
             raise Refused("a negative donor reply cannot carry a proof")

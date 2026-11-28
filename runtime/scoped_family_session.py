@@ -72,6 +72,14 @@ def receive(fabric, via, alias, current, row, journal, nested, checked, words):
     return proof
 
 
+def itinerary(proof, case_id):
+    """Read an issued path. A raw Ground or a gap has no complete path."""
+    issued = getattr(proof, "_history", {}).get(proof.row)
+    if getattr(issued, "proof", None) is not proof:
+        raise Refused("itinerary requires an issued scoped family reply")
+    return getattr(proof, "_itineraries", {}).get(case_id, ())
+
+
 def check_answer(kernel, required, argument, answer, prefix, alias):
     proof = answer.proof
     if not isinstance(proof, FamilyProof):

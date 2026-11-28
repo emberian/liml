@@ -405,8 +405,8 @@ class ScopedWriterRace(unittest.TestCase):
         program = source()["client"]["program"]
         program["body"]["perform"]["then"] = {"return": 9001}
 
-        def pause_after_edit(kernel, image, proposed, policy):
-            edited = native_edit(kernel, image, proposed, policy)
+        def pause_after_edit(kernel, image, proposed, policy, **options):
+            edited = native_edit(kernel, image, proposed, policy, **options)
             self.assertEqual(edited["source"]["client"]["program"], program)
             self.assertEqual(edited["turns"], image["turns"])
             self.assertEqual([turn["status"] for turn in edited["turns"]], ["asked", "asked"])

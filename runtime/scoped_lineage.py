@@ -89,7 +89,7 @@ def _local_split(store, item, prefix, image):
         raise Refused("scoped fork differs from the local registration")
 
 
-def verify(store, image, lineage, replay_policy, *, archive=None):
+def verify(store, image, lineage, replay_policy, *, archive=None, trace_book=()):
     """Check today's whole run and unwind edits at their original receipt boundaries."""
     sequence(lineage, "scoped edit lineage")
     # A physical branch retains its edit history over its entire lifetime.
@@ -108,7 +108,7 @@ def verify(store, image, lineage, replay_policy, *, archive=None):
         branch_depths[child] = index + 1
     if archive is not None:
         _custody(archive, archive["parent"], lineage, branch_depths)
-    scoped_checkpoint.verify(store.kernel, image, replay_policy)
+    scoped_checkpoint.verify(store.kernel, image, replay_policy, trace_book=trace_book)
     current = image
     for index in reversed(range(len(lineage))):
         item, prefix = lineage[index], lineage[:index]
@@ -126,7 +126,7 @@ def verify(store, image, lineage, replay_policy, *, archive=None):
             raise Refused("scoped edit differs from its parent image")
         _known_origin(store, ticket["origin"], prior, prefix)
         _local_split(store, item, prefix, issued)
-        edited = scoped_checkpoint.edit_client(store.kernel, prior, client["program"], replay_policy)
+        edited = scoped_checkpoint.edit_client(store.kernel, prior, client["program"], replay_policy, trace_book=trace_book)
         if packed(edited) != packed(issued):
             raise Refused("scoped edit cannot reconstruct the issued client at this cut")
         current = prior
