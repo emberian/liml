@@ -25,7 +25,7 @@ PROGRAMS = {
                                   "interactionNetHarness.cml", "val inet_wire = rrx_wire;"),
     "interactionNetWorker": ("interactionNet.sexp", "interactionNet", "interactionNetHarness.cml", None),
     "generativeFrameWorker": ("generativeFrame.sexp", "generativeFrame",
-                              "interactionNetHarness.cml", "val inet_wire = gfw_wire;"),
+                              "interactionNetHarness.cml", "val inet_wire = gfa_service;"),
     "chartSafetyWorker": ("chartSafety.sexp", "chartSafety", "interactionNetHarness.cml", "val inet_wire = csw_wire;"),
     "clockPartitionWorker": ("clockPartition.sexp", "clockPartition",
                              "interactionNetHarness.cml", "val inet_wire = pcp_wire;"),
