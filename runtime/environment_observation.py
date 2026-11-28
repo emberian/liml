@@ -9,7 +9,6 @@ from .environment_queries import LeafAnswer
 from .vat import Refused
 
 
-OPTION = ("Pair", "Bool", "Nat")
 PAIR = ("Pair", "Nat", "Nat")
 LISTS = ("before", "after", "before-alternative", "after-alternative", "shared", "added", "lost")
 LIFTS = ("lift", "pull")
@@ -18,6 +17,13 @@ COMPONENTS = LISTS + LIFTS
 
 def _at(values, index):
     return (True, values[index]) if index < len(values) else (False, 0)
+
+
+def _nested(xs):
+    value = xs[-1]
+    for left in reversed(xs[:-1]):
+        value = (left, value)
+    return value
 
 
 def _value(item, component, argument):
@@ -32,8 +38,10 @@ def _value(item, component, argument):
     if component in ("added", "lost"):
         return _at(item["certificate"][component], argument)
     if component == "shared":
-        held = {output for _, output in old}
-        values = list(dict.fromkeys(output for _, output in new if output in held))
+        def key(output):
+            return tuple(output) if isinstance(output, list) else output
+        held = {key(output) for _, output in old}
+        values = list(dict.fromkeys(key(output) for _, output in new if key(output) in held))
     else:
         rows = old if component.startswith("before") else new
         col = 0 if component.endswith("-alternative") else 1
@@ -48,22 +56,43 @@ def bind(store, graph, row, cache):
     component = spec["component"]
     if not isinstance(name, str) or component not in COMPONENTS or name not in graph.leaves:
         raise Refused("unknown observed-fiber primitive or projection")
-    expected = (PAIR if component in LIFTS else "Nat", OPTION)
+    item = spec["publication"]
+    if not isinstance(item, dict):
+        raise Refused("expected an observed-fiber publication")
+    product = item.get("kind") == "scoped-observation-join"
+    arity = 1
+    shape = "Nat"
+    vector_reply = product and component not in (*LIFTS, "before-alternative", "after-alternative")
+    if product:
+        from candle.observed_product import MAX_ARITY
+        arity = nat(item.get("arity"))
+        if not 1 <= arity <= MAX_ARITY:
+            raise Refused("invalid number of axes in a joint observation")
+        if vector_reply:
+            for _ in range(arity - 1):
+                shape = ("Pair", "Nat", shape)
+    expected = (PAIR if component in LIFTS else "Nat", ("Pair", "Bool", shape))
     if graph.signatures[name] != expected:
         raise Refused("observed-fiber primitive has the wrong argument or reply type")
     seal = fields(spec["seal"], ["world", "branch", "root"])
     pin = tuple(nat(seal[k]) for k in ("world", "branch", "root"))
-    item = spec["publication"]
     key = (pin, digest(item))
 
     def read(argument):
         # Pin and replay only a reached primitive. The cache belongs to this
         # one repair and includes the supplied bytes as well as the seal.
         if key not in cache:
-            from . import scoped_observation
-            cache[key] = scoped_observation.verify_publication(store, {
-                "op": "verify-scoped-observation", "observation": item, "seal": seal})
+            if product:
+                from . import scoped_observation_join as verifier
+            else:
+                from . import scoped_observation as verifier
+            cache[key] = verifier.verify_publication(store, {
+                "op": "verify-scoped-observation-join" if product else "verify-scoped-observation",
+                "observation": item, "seal": seal})
         origin = (*pin, item["issuer"]["root"], COMPONENTS.index(component), int(cache[key], 16))
-        return LeafAnswer(_value(item, component, argument), origin)
+        present, value = _value(item, component, argument)
+        if vector_reply:
+            value = _nested(value if present else [0] * arity)
+        return LeafAnswer((present, value), origin)
 
     return name, read
