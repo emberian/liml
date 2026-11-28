@@ -1,7 +1,7 @@
 """Losing ranks and proofs run under the actual generator, including its inverse."""
 import unittest
 
-from runtime.chart_game import analyze
+from runtime.chart_game import analyze, check_loss_report
 
 
 class ChartGames(unittest.TestCase):
@@ -23,10 +23,14 @@ class ChartGames(unittest.TestCase):
         self.assertEqual(out["policy"], [[0, 0], [1, 1]])
         out = analyze(states, charts + [[[0, 1, [0, 1]], [2, 2, []]]])
         self.assertEqual(out["winning"], [2])
+        self.assertTrue(check_loss_report(states, charts + [[[0, 1, [0, 1]], [2, 2, []]]], out))
         for loss in out["losses"]:
             for reason in loss["reasons"]:
                 self.assertEqual(len(reason["word"]), 2)
                 self.assertNotEqual(reason["action"], reason["moves_to"])
+
+        out["losses"][0]["reasons"][0]["word"] = [1, -1]
+        self.assertFalse(check_loss_report(states, charts + [[[0, 1, [0, 1]], [2, 2, []]]], out))
 
     def test_chart_checks_actual_consent_and_all_successors(self):
         states = [[3, True, [[True, [1, 2]], [False, [1, 2]]]], [1, True, []], [1, True, []]]

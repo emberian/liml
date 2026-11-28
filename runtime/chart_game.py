@@ -170,10 +170,76 @@ def analyze(states, charts):
             "ranks": [[s, rank[s]] for s in sorted(rank)], "losses": losses}
 
 
+def _losing_action(s, a, reason, nodes, fibers, ranks):
+    if not isinstance(reason, dict) or type(reason.get("action")) is not int or reason["action"] != a:
+        return False
+    grant, successors = nodes[s][2][a]
+    tag = reason.get("reason")
+    if tag == "denied":
+        return not grant
+    if tag == "empty-outcomes":
+        return not successors
+    if tag == "opponent":
+        t = reason.get("successor")
+        return type(t) is int and grant and t in successors and t in ranks and ranks[t] < ranks[s]
+    if tag == "moved" and isinstance(reason.get("word"), list):
+        position = (s, a)
+        for signed in reason["word"]:
+            if type(signed) is not int or not signed:
+                return False
+            position = next((dest for dest, g in fibers[position] if g == signed), None)
+            if position is None:
+                return False
+        other = reason.get("moves_to")
+        return type(other) is int and position == (s, other) and a != other
+    return False
+
+
+def check_loss_report(states, charts, certificate):
+    """Replay each claimed refusal, hostile outcome or chart loop at its source action."""
+    try:
+        nodes, _, fibers = _parse(states, charts)
+        ranks = {nat(s): nat(r) for s, r in certificate["ranks"]}
+        losses = certificate["losses"]
+        unseen = set(ranks)
+        for report in losses:
+            s, r = nat(report["state"]), nat(report["rank"])
+            if s not in unseen or s >= len(states) or ranks[s] != r or not r:
+                return False
+            unseen.remove(s)
+            role, safe, moves = nodes[s]
+            reasons = sequence(report["reasons"], "loss reasons")
+            if not safe or role == 0:
+                if reasons != [{"reason": "unsafe" if not safe else "refused"}]:
+                    return False
+            elif role == 2:
+                if not any(consent and following for consent, following in moves):
+                    if reasons != [{"reason": "no-environment-move"}]:
+                        return False
+                else:
+                    if len(reasons) != 1 or reasons[0].get("reason") != "opponent":
+                        return False
+                    a = nat(reasons[0]["action"])
+                    if a >= len(moves) or not _losing_action(s, a, reasons[0], nodes, fibers, ranks):
+                        return False
+            elif role == 3 and not moves:
+                if reasons != [{"reason": "no-resident-move"}]:
+                    return False
+            elif (role != 3 or len(reasons) != len(moves)
+                  or not all(_losing_action(s, a, reason, nodes, fibers, ranks)
+                             for a, reason in enumerate(reasons))):
+                return False
+        return not unseen and len(ranks) == len(certificate["ranks"])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
 def solve(kernel, states, charts):
     """Validate the synthesis against the compiled HOL4 game certificate checker."""
     from .chart_safety_native import check_native
     result = analyze(states, charts)
     if not check_native(states, charts, result):
         raise ValueError("the native chart safety checker rejected the synthesized certificate")
+    if not check_loss_report(states, charts, result):
+        raise ValueError("the chart game refusal report did not replay")
     return result
