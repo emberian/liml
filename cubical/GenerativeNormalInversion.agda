@@ -96,3 +96,18 @@ deny-first reject (conv _ _ h) = deny-first reject h
 deny-second : (∀ {U V} → Has T (sigma U V) p → ⊥) → Has T A (L.secondT p) → ⊥
 deny-second reject (second _ _ h) = reject h
 deny-second reject (conv _ _ h) = deny-second reject h
+
+eliminate : ∀ {f x} (P : Ty Γ (a L.⇒ b)) → Valid T →
+  Has T P f → Has T (dom P) x → Has T (atTy (cod P) x) (L.app f x)
+eliminate (pi A B) V f x with S.formation V f
+... | piF _ F = app F f x
+
+project-left : ∀ {p} (Q : Ty Γ (a L.⊗ b)) → Valid T →
+  Has T Q p → Has T (left Q) (L.firstT p)
+project-left (sigma A B) V p with S.formation V p
+... | sigmaF F _ = first F p
+
+project-right : ∀ {p} (Q : Ty Γ (a L.⊗ b)) → Valid T →
+  Has T Q p → Has T (atTy (right Q) (L.firstT p)) (L.secondT p)
+project-right (sigma A B) V p with S.formation V p
+... | sigmaF F G = second F G p

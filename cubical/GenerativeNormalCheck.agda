@@ -30,21 +30,6 @@ private
   ... | yes eq = yes (conv eq F h)
   ... | no reject = no (λ candidate → reject (principal n candidate))
 
-  eliminate : ∀ {f x} (P : Ty Γ (a L.⇒ b)) → Valid T →
-    Has T P f → Has T (dom P) x → Has T (atTy (cod P) x) (L.app f x)
-  eliminate (pi A B) V f x with S.formation V f
-  ... | piF _ F = app F f x
-
-  project-left : ∀ {p} (Q : Ty Γ (a L.⊗ b)) → Valid T →
-    Has T Q p → Has T (left Q) (L.firstT p)
-  project-left (sigma A B) V p with S.formation V p
-  ... | sigmaF F _ = first F p
-
-  project-right : ∀ {p} (Q : Ty Γ (a L.⊗ b)) → Valid T →
-    Has T Q p → Has T (atTy (right Q) (L.firstT p)) (L.secondT p)
-  project-right (sigma A B) V p with S.formation V p
-  ... | sigmaF F G = second F G p
-
 mutual
   check : ∀ {A : Ty Γ a} → Valid T → Form T A → (n : L.Nf Γ a) → Dec (Has T A (L.embed n))
   check V F (L.atomK n) = expect F (inspect V n)
