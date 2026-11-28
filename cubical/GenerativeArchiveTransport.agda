@@ -83,6 +83,12 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
     along : (x y : Origin) → term x L.≈ term y → image x ≡ image y
     along x y e = move x y (label-edge x y e)
 
+    code-of : (x y : Origin) (e : term x L.≈ term y) → cong fst (along x y e) ≡ Eq.nf-invariant e
+    code-of x y e = Syntax.nfSet (body x) (body y) (cong fst (along x y e)) (Eq.nf-invariant e)
+
+    coherent : (x y : Origin) (e d : term x L.≈ term y) → along x y e ≡ along x y d
+    coherent x y e d = cong (move x y) (labels (label x) (label y) (label-edge x y e) (label-edge x y d))
+
     unit : (x : Origin) → along x x L.eq-refl ≡ refl
     unit x = cong (move x x) (labels (label x) (label x) (label-edge x x L.eq-refl) refl) ∙ identity x
 
@@ -91,4 +97,8 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
     fusion x y z e d = cong (move x z) (labels (label x) (label z) (label-edge x z (L.eq-trans e d))
       (label-edge x y e ∙ label-edge y z d))
       ∙ compose x y z (label-edge x y e) (label-edge y z d)
+
+    reverse : (x y : Origin) (e : term x L.≈ term y) → along y x (L.eq-sym e) ≡ sym (along x y e)
+    reverse x y e = cong (move y x) (labels (label y) (label x) (label-edge y x (L.eq-sym e))
+      (sym (label-edge x y e))) ∙ fromPathP {A = Plane y x} (λ i → sym (witness x y (label-edge x y e) i))
 
