@@ -178,3 +178,24 @@ Proof
   strip_tac >>
   simp[csc_compile_exact,cs_eval_def,cs_step_def,cs_bind_def,dss_reissued_refuses]
 QED
+
+(* Reusing a shorter dispatch label is sound for a particular pending
+   operation precisely when no archived copy of that same cursor can alias
+   its live stamp. Other operations in the history impose no constraint. *)
+Definition dss_relabel_def:
+  dss_relabel f x = x with dss_stamp := OPTION_MAP f x.dss_stamp
+End
+
+Theorem dss_label_exact:
+  live.dss_cursor = DSPSent p saved offer /\ live.dss_stamp = SOME current ==>
+  ((!old. MEM old hs ==>
+       (dss_permit (dss_relabel f live) (dss_relabel f old) (DSPReturn e a) <=>
+        dss_permit live old (DSPReturn e a))) <=>
+   !old spent. MEM old hs /\ old.dss_cursor = live.dss_cursor /\
+               old.dss_stamp = SOME spent /\ f spent = f current ==> spent = current)
+Proof
+  strip_tac >> simp[dss_permit_def,dss_relabel_def,IS_SOME_EXISTS] >>
+  eq_tac >> rpt strip_tac
+  >- (first_x_assum drule >> simp[]) >>
+  Cases_on `old.dss_stamp` >> simp[] >> metis_tac[]
+QED
