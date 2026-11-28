@@ -1,85 +1,318 @@
 # Open
 
-The hard items, one per heading. `scripts/doc_checks.py` requires each heading to be `## O<n>. <title>` followed by `Status: open` or `Status: closed by <commit or file>`. An item is closed by a theorem or a measurement that a reader can check, named on the status line. Do not delete a closed item, and do not report a milestone that closes none without saying why.
+The hard things between today's tree and what the machine is for ([AMBITION.md](AMBITION.md)). A piece of
+work counts if it closes or narrows an item here. A report of progress that closes none says why.
 
-During the run the same two items, O1 and O2, were reported as "remains open" in six consecutive milestone reports while 1,900 commits landed elsewhere.
+Rules of this file. `scripts/doc_checks.py` requires each item heading to be `## O<n>. <title>` followed by
+`Status: open` or `Status: closed by <commit or file>`. Numbers are never reused and closed items are not
+deleted. An item is closed by a theorem or a measurement a reader can check, named on the status line.
+"Narrowed" notes say what was proved and what is left; the status stays open until nothing is left. The
+steward keeps the order; whoever does the work edits the item (lock the file on the bus first).
+
+Before stating a theorem for an item, apply the four tests in AMBITION.md: not a textbook fact with the names
+removed; not an unfolding of a definition written for it; about code that runs; replacing the proved check
+by "accept" changes a demonstration.
+
+# Order
+
+Most important first. "Owner" is the peer working on it now; "none" means nobody is.
+
+| # | Item | Owner | Why here |
+|---|---|---|---|
+| 1 | O17 One vat, one protocol | worker | Everything below should land on one journalled vat. Two exist. |
+| 2 | O18 `Eval` at the interaction-tree level | eval, eval-compile | Installing residents and running Candle both need it. |
+| 3 | O19 The vat program never reaches a type error; the node theorem at machine level | eval-safe | The two hypotheses left under resume and crash refinement. |
+| 4 | O9 More than one vat | shot | The specification machine every multi-vat claim is stated against. |
+| 5 | O20 Cuts: save and restore several vats | shot | The screenshot theorem. |
+| 6 | O21 A display in verified code | compositor | The thing to take a screenshot of. |
+| 7 | O8 Save a running heap | none | Without it every resume and fork replays the whole journal. |
+| 8 | O2 One typed language with requests, compiled to the vat | none | "Programs as queries"; also what residents are written in. |
+| 9 | O11 New cases while a program waits | none | The founding question, restated about a running continuation. |
+| 10 | O22 Outputs exactly once | none | Needed before any effect on the outside world is trusted. |
+| 11 | O23 Fork with outputs held back, and choosing one | none | Speculation; also the rule for which copy may act. |
+| 12 | O24 The vat checks replies against a type | none | The first real guarded hole. Follows O19. |
+| 13 | O10 Theorems as values | none | Blocked on O18 and O9. |
+| 14 | O25 Residents installed at run time | none | Follows O17 and O18. |
+| 15 | O26 Reordering independent turns | none | Refoliation. Follows O9. |
+| 16 | O12 Membranes, merge and cull | none | Needs a definition before any proof. |
+| 17 | O27 Changing the past | none | Needs a notion of what a turn read. |
+| 18 | O28 Counted resources and updates across two vats | none | "Replacing contract systems". |
+| 19 | O29 What a run learned by finding nothing | none | Follows O2. |
+| 20 | O30 The machine installs its successor | none | Last. |
+
+Left from the first run, to be finished or retired, in no order: O1, O3, O4, O5, O6, O7, O13, O14, O15, O16.
+
+# Items
 
 ## O1. A normalizer and a checker for a dependent language on real syntax
 Status: open
 
-The normalizer (`cubical/PureLambda*`) is for simply typed terms. `cubical/GenerativeNormalCheck.agda` decides typing only for terms already in normal form, in a system where a type can mention a term in one constructor. `cubical/ReflectedCalculus.agda` is a dependent syntax with no normalizer. Closing this means: one raw or intrinsic syntax with dependent functions and pairs, a proof that every well-typed term has a normal form, and decidable conversion and type checking for arbitrary terms.
+The normalizer (`cubical/PureLambda*`) is for simply typed terms. `cubical/GenerativeNormalCheck.agda`
+decides typing only for terms already in normal form, in a system where a type can mention a term in one
+constructor. `cubical/ReflectedCalculus.agda` is a dependent syntax with no normalizer. Closing this means:
+one syntax with decidable equality, dependent functions and pairs, a proof that every well-typed term has a
+normal form, and decidable conversion and type checking for arbitrary terms. It should be done in HOL4 so
+that the checker can run in the vat (first step: no universe, where the logical relation is definable by
+recursion on types). Do O2 first: a dependent checker for a language nothing runs repeats the first run.
 
-## O2. Compile a typed language with functions to a worker, with a correctness theorem
+## O2. One typed language with requests, compiled to the vat, with a correctness theorem
 Status: open
 
-The only languages a worker runs are the first-order ground calculus, the simply typed closures of `function-worker` (interpreted, with fuel), conversion scripts and instruction tables. Every other feature was added as a numbered opcode with its own packet format. Closing this means a compiler from one source language to something a worker executes, and a theorem relating the source semantics to the worker's reply for every program.
+The only languages anything runs are a first-order calculus, simply typed closures interpreted with fuel,
+conversion scripts and instruction tables; every other feature of the first run was a numbered opcode.
+Closing this means: one source language with functions, data types and a request construct whose reply type
+depends on the request; a checker that runs in the vat; a compiler to CakeML; and a theorem relating the
+source semantics, as an interaction tree over the request signature, to the tree of the compiled program,
+for every program. This is the language of "programs as queries over environments" (AMBITION.md, idea 4).
 
 ## O3. One object language
 Status: open
 
-`LANGUAGES` lists 23 term datatypes in the live tree, and Python has two more. The substitution lemma, preservation, progress, termination and normalization are each proved for a different one. Closing this means the count in `scripts/object_languages.py` is 1, or each remaining language has a proved translation into the one that is kept.
+`LANGUAGES` lists 23 term datatypes in the live tree, and Python has two more. The substitution lemma,
+preservation, progress, termination and normalization are each proved for a different one. Closing this
+means the count in `scripts/object_languages.py` is 1 (the language of O2), or each remaining language has a
+proved translation into it, or it is in the attic.
 
 ## O4. Replace the meaning-indexed syntax
 Status: open
 
-`cubical/DependentSyntax.agda` indexes terms by their denotations, and 140 of the 330 live Agda modules depend on it or on `ResidentLanguage.agda`. Statements about it that are named soundness, adequacy or initiality hold by definition. Closing this means those modules are restated over a syntax with decidable equality (O1) or moved to the attic.
+`cubical/DependentSyntax.agda` indexes terms by their denotations, and 140 of the 330 live Agda modules
+depend on it or on `ResidentLanguage.agda`. Statements about it named soundness, adequacy or initiality hold
+by definition. Closing this means those modules are restated over the language of O2 or moved to the attic.
 
 ## O5. A theorem about a whole worker program
 Status: open
 
-The certificates end at a closure in CakeML's source semantics. Closing this for one worker means: the input harness written as a verified program (characteristic formulae or the translator), a `whole_prog_spec` or `semantics_prog` theorem for harness plus kernel over the basis FFI model, and CakeML's `compile_correct` instantiated for the assembly that ships.
+Narrowed: for the state worker, `main_whole_prog_spec` covers parser, loop and step function, and
+`liveState_x64_replies` / `liveState_arm8_replies` (`worker/`) apply CakeML's compiler theorem to the machine
+code that ships. Left: the eleven stateless workers still use an unverified input harness and a release
+compiler binary. They should move onto the one vat (O17) or be retired, not each get this treatment.
 
 ## O6. State lives in Python
 Status: open
 
-Epochs, grants, revocation, custody, journals and the dataflow graph are Python objects. The HOL functions that model them (`iinstall`, `irewire`, `iupdate`, `ec_step`, `emr_apply`, `run_policy`) are not translated, so the theorems about them are about nothing that runs. Closing this for one state machine means: its step function is in a worker, Python passes the state in and stores the state that comes back, and a theorem says a sequence of worker calls in which each output state is the next input state computes the fold of the step function.
+Narrowed: the binding table, permission table and custody records of the interaction graph are in the state
+worker, with `ws_threading` (any call sequence folds the HOL step functions). Left, listed in
+`worker/TRUST-PYTHON.md`: scheduling and fan-out, output ports, node functions, snapshots, and everything in
+`runtime/membrane_*.py`, the stores and the cluster host. The worker's own state is not journalled (O17).
 
 ## O7. Agda and HOL say nothing to each other
 Status: open
 
-`cubical/GroundEmbedding.agda` and `cubical/ReplyUniverse.agda` contain hand-written copies of `rc_term`. No file states, and nothing checks, that the copies agree with `hol/residentCalculusScript.sml`. Nothing in Agda is compiled or extracted. The one run-time link is Python running the Agda type checker on a generated module and forwarding the numbers it prints to `generativeFrameWorker`; the packet format on the two sides is kept in step by hand. Closing this means a mechanical export with a check, or one definition of each shared format from which both sides are generated.
+Two Agda modules contain hand-written copies of the first-order calculus; nothing checks them against HOL.
+Nothing in Agda is compiled or extracted; Python runs the Agda type checker and forwards the numbers it
+prints. Closing this means a mechanical export with a check, or the Agda side is retired to the attic as
+description. Nothing new should be proved in Agda about a language the machine does not run.
 
-## O8. Capture a running program
+## O8. Save a running heap
 Status: open
 
-What is captured today is a JSON object with a program counter, or a tape of numbers for an instruction table. There are no closures, no heap with sharing and no stack in anything that is saved. This is the question the repository was started for. Closing it means a capture and a restore for a program with first-class functions and mutable references, and a theorem that the restored program's remaining behaviour equals the original's.
+Narrowed: a vat whose state is a function value is killed and resumed on another machine and another
+instruction set by replaying its journal (`deep/vat/DEMO.md`); `resume_by_replay`
+(`deep/hol/t1/resumeReplayScript.sml`) is the theorem for programs without `Eval`, and
+`resume_image_is_state` says the state reached is a concrete small-step state (store, stamps, environment,
+continuation stack). Left, and it is the real item: write that state to bytes and read it back. `capture` at
+a point where the program waits for input, `restore` on a machine with the same compiled code, and the
+theorem that the restored machine's remaining tree is the original's (up to stopping for lack of memory).
+First step: at CakeML's `dataLang` level, where a copying collector with a byte buffer as its to-space is
+the marshaller; then lift through `data_to_word`. Until this exists, resume and fork cost a replay of the
+whole journal.
 
-## O9. More than one machine
+## O9. More than one vat
 Status: open
 
-`cluster/host.py` is one trusted process that serializes requests. There is no model of a network, of a crash, or of durable storage, and no theorem about more than one process. Closing this starts with a specification machine for a set of vats and a refinement proof for one node with a journal and a crash.
+Narrowed: one node with a journal that may crash at any step refines one sequential run
+(`crash_refinement`, `vat_prog_crash_refinement`, `deep/hol/node/`), at the level of the source tree. A
+specification machine for several vats exchanging messages is written
+(`deep/screenshot/hol/sys/vatSysScript.sml`, not yet built). Left: build it; a cluster of journalling nodes
+with a network that drops, repeats and reorders refines it; moving a vat between nodes while messages are in
+flight is invisible; every message to a live vat is eventually delivered under a fairness assumption. The
+journal write is atomic in the model and a torn record is handled only in C.
 
-## O10. Candle is beside the system, not in it
+## O10. Theorems as values
 Status: open
 
-Candle runs as a separate process on restatements of eleven lemmas. No HOL4 theorem from `hol/` or `cake/` has been checked by Candle, and a theorem is never a value held by a running program. This audit did not run Candle at all. Closing the first part means exporting one theorem of section 1 of `METATHEORY.md` as an OpenTheory article and checking it in Candle.
+Candle runs as a separate process on restatements of eleven lemmas. No theorem of this tree has been
+checked by Candle, and no theorem is a value held by a running program. Closing this means: marshal and
+unmarshal of theorem values inside the Candle kernel with the kernel invariant preserved; that invariant
+monotone when definitions are added; one cluster-wide list of definitions; and, for every run of the
+cluster, every theorem any node prints is valid. First step that needs nothing else: get the definition of
+the specification machine of O9 into Candle, so that a statement about the machine exists inside it.
+Blocked on O18 (Candle's top level uses `Eval`) and O9.
 
-## O11. Which predicates survive when the fibre grows
+## O11. New cases while a program waits
 Status: open
 
-The founding question. What is proved: a function factors through a map exactly when it is constant on the map's fibres (`observation_factorization`), a function respecting a relation respects its equivalence closure (`rg_zigzag_agreement`), the dependent universal property of a pushout (`cubical/FiberGrowth.agda`), and instances on a board with three addresses. None of these is specific to the question. Closing this needs a statement first: a class of fibrations, a class of predicates, and a claim about transport that is not one of the four facts above.
+The founding question was "which predicates survive when the fibre grows". Asked about predicates it has a
+textbook answer, and the four facts proved in the first run are that answer and its relatives. The statement
+with content is about a continuation: a CakeML resident is waiting for a reply of a datatype; the datatype
+gains constructors (or the reply passes through an adapter from a new type); after the upgrade the
+continuation behaves exactly as before on old replies, all stored values and pending continuations are
+still well typed, and the replies that need new code are exactly the new constructors (those the adapter
+rejects). The upgrade is one step of the specification machine. Start from upstream's `repl_types`.
 
-## O12. Membranes have no definition
+## O12. Membranes, merge and cull have no definition
 Status: open
 
-`runtime/membrane_*.py` is 2,074 lines of feeds, custody and returns. The HOL side is a lemma that filtering a sequence by a range gives a sorted list. Closing this means a definition of a membrane as a boundary with an interposition law, and a proof of the law for every message pattern.
+`runtime/membrane_*.py` is about 1,400 lines of feeds, custody and returns. The HOL side is a lemma that
+filtering a sequence by a range gives a sorted list. Closing this starts with definitions, reviewed before
+any proof: a membrane as a boundary with an interposition law (every message crossing it is seen by it, and
+withdrawing it cuts every path); merge as either a declared three-way function on data or the replay of a
+fork's inputs on the trunk (pick one, AMBITION.md idea 3); cull as a restriction with the theorem that the
+recipient's behaviour depends only on what was sent.
 
 ## O13. Examples that do not depend on a proved check
 Status: open
 
-`scripts/mutation-known.txt` lists 73 of the 93 examples: 34 in which no worker refuses anything, 1 that calls no worker, and 38 that could not be run on the build box (33 need Candle). For the first 35, a worker that accepted everything would produce the same output. Closing this means the list is empty, by making each example exercise a refusal that matters or by deleting the example.
+`scripts/mutation-known.txt` lists 73 of the 93 examples: 34 in which no worker refuses anything, 1 that
+calls no worker, and 38 that could not be run on the build box. For the first 35, a worker that accepted
+everything would give the same output. Closing this means the list is empty, by making each example
+exercise a refusal that matters or by deleting it. New demonstrations state their own control (what changes
+when the check is replaced by "accept"), as `deep/vat/DEMO.md` and `tests/always_accept.py` do.
 
 ## O14. The whole tree has never built clean
 Status: open
 
-At `1392cbf` five Agda modules and one HOL theory fail and both gates fail (`records/BUILD.md`). With those six in the attic the live tree passes, with two reservations: `framedExperimentChartExecution` needs more Poly/ML heap than the Makefile gives it, and `PurePresentation.agda` needs 52 GB and a heap option `cubical/check.sh` does not pass. Closing this means `make metatheory` and `make attic-proof attic-cubical` pass on one machine from a clean checkout, with the log committed under `records/`.
+See `records/BUILD.md`. Closing this means every live theory builds on one machine from a clean checkout
+with the log committed under `records/`, including `deep/` and `worker/`, whose builds so far are recorded
+only in their own documents.
 
 ## O15. The function worker still runs on fuel
 Status: open
 
-`fc_fundamental` proves termination, and `function-worker` takes a depth from the host and refuses when it runs out. Closing this means the translated function is the total evaluator, with the termination proof discharging the translator's side condition.
+`fc_fundamental` proves termination, and `function-worker` takes a depth from the host and refuses when it
+runs out. Closing this means the translated function is the total evaluator, or the worker is retired with
+O3.
 
 ## O16. Unread statements
 Status: open
 
-Not read by anyone: the 57 theories in section 4 of `ROOTS`, everything in `attic/`, and `notes/`. A sample of 320 HOL theorems found 4% with independent content. Closing this means each root in section 4 has a ledger line or is moved to the attic.
+Not read by anyone: the 57 theories in section 4 of `ROOTS`, everything in `attic/`, and `notes/`. A sample
+of 320 HOL theorems found 4% with independent content. Closing this means each root in section 4 has a
+ledger line or is moved to the attic.
+
+## O17. One vat, one protocol
+Status: open
+
+There are two long-lived programs with state: the deep vat (`deep/hol/vat/vatProgScript.sml`: journalled,
+four foreign calls, one built-in resident, theorems on its interaction tree) and the state worker
+(`worker/`: standard input and output, not journalled, theorems through `whole_prog_spec`, which cannot say
+that reply k is written before request k+1 is read). Closing this means one generic vat program that takes
+any pure step function with a translator certificate as its resident, with one theorem: its tree has the
+journalling shape, and turn n emits what the step function returns on input n. Then the state worker's
+`ws_step` and the display's turn function are residents by instantiation, and the standard-input twin is
+deleted. Records wider than 64 bytes are part of this.
+
+## O18. `Eval` at the interaction-tree level
+Status: open
+
+Upstream's interaction-tree semantics has no `Eval` case and its compiler theorem assumes there is none.
+Narrowed (`deep/hol/eval`, recorded as proved in its `STATUS.md`): `evaluate` is continuous in a list of
+replies, through `Eval` (`evaluate_lext`), and `semantics_prog` does not change when unreached replies are
+appended (`semantics_prog_lext`). Left: the three-clause characterisation of the tree built from the
+big-step semantics; agreement with upstream's tree when there is no `Eval`; the compiler theorem for that
+tree; then `resume_by_replay` for programs with `Eval`. Upstream supports `Eval` on x64 only.
+
+## O19. The two hypotheses under resume and crash refinement
+Status: open
+
+(a) `safe_itree` for the vat program (it never reaches a type error) is assumed. `vat_prog_infers` proves
+the type inferencer accepts it; the step through inference soundness and type soundness is left. (b) The
+node theorem runs the source tree; the node that runs the machine tree is not connected to it, and
+`vat_resume` assumes the relation between live and replayed answers instead of deriving it from the journal.
+(c) Nothing bounds memory: either machine may stop with `OutOfMemory` at any point, including during replay.
+Narrowing (c) needs `is_safe_for_space` for the vat program or a heap budget carried in the image.
+
+## O20. Cuts: save and restore several vats
+Status: open
+
+For a set of vats behind one interface: a restore from saves that form a cut gives the joint state at that
+cut; saves that do not form a cut correspond to no state the system was in; a restore whose references to
+other vats point at the live ones behaves as the original paused since the save. And the negative half,
+about a real interface program: two states that draw the same pixels and answer the next click differently,
+so that the theorem says what a save must hold beyond the picture. Not started beyond the specification
+machine of O9.
+
+## O21. A display in verified code
+Status: open
+
+Nothing in the tree draws from verified code. Closing this means a compositor as a resident of the one vat
+with theorems about the bytes it emits: after any sequence of events the frame equals drawing every
+resident's state from scratch; a click reaches the top-most resident whose region contains the point and
+changes no other resident's state; a withdrawn route delivers nothing afterwards. The same statements about
+a pure HOL model alone do not close it.
+
+## O22. Outputs exactly once
+Status: open
+
+A resumed vat repeats the outputs of the turns it replays, and an input received but not yet journalled is
+lost with the machine. Closing this means: the journal record is durable before the output is released;
+after a crash between the two the output is released again with the same turn number; and, with a receiver
+that discards repeated turn numbers stated as a hypothesis, the outside world sees each output once. A torn
+journal record is part of the model, not only of the C.
+
+## O23. Fork with outputs held back, and choosing one
+Status: open
+
+Nothing forks. Closing this means: a fork is a copy whose outputs are held back and whose inputs may be
+guesses; choosing a fork against the real inputs succeeds exactly when its guesses match the inputs it
+consumed; the outputs then released are those of one unforked run. Also the rule for a request that was
+pending at the fork: which copies may receive its answer. Hard cases: inputs partly guessed and partly real;
+forks that exchanged messages. Cheap only after O8.
+
+## O24. The vat checks replies against a type
+Status: open
+
+The vat waits for any bytes. Closing this means: a pending request carries the type of its reply, computed
+by the program; verified code in the vat checks each reply and a rejected reply leaves the request pending;
+the continuation is safe for every admitted reply (this is O19(a) with a real predicate); and a reply is
+consumed at most once across crash, replay and fork.
+
+## O25. Residents installed at run time
+Status: open
+
+O17 fixes the resident when the vat is built. Closing this means a vat that installs a resident from a
+message with `Eval`, holds several, and: installing a second does not change the behaviour of the first; a
+resident's behaviour is the vat's tree restricted to its messages. Needs O18.
+
+## O26. Reordering independent turns
+Status: open
+
+In the multi-vat machine, steps of different vats that do not consume the same message commute, so a run is
+determined up to exchanging them; and a resident that re-orders deliveries refines the machine exactly when
+it makes only such exchanges. Then: when a program observed two such events in one order, which of its
+results cannot change under the other.
+
+## O27. Changing the past
+Status: open
+
+Replace input k of a journal and replay. The turns whose results cannot differ are exactly those that,
+transitively, read nothing the changed turn wrote. Needs a notion of what a turn read, which the vat does
+not record. Beyond that, the three things one can ask for when the choice of "same time" changes: the same
+events, the same rule under the new choice, or every past consistent with what was seen (AMBITION.md idea
+5).
+
+## O28. Counted resources and updates across two vats
+Status: open
+
+The state worker has permissions with epochs and revocation and no notion of a quantity. Closing this
+means: a resource type whose total is unchanged by every step of the specification machine and which a fork
+cannot duplicate; and an update spanning two vats that happens in both or neither. This is verified
+custodian software inside a trusted cluster, not a replacement for trusting the operator.
+
+## O29. What a run learned by finding nothing
+Status: open
+
+A program that looked through a whole collection depends on the collection's membership, not only on the
+members it saw. Closing this means the language of O2 records such dependencies and a theorem: a run can be
+reused on a changed source exactly when every answer it received, including each "nothing here", is
+unchanged. That a run depends only on the answers it received is immediate from determinism and does not
+count.
+
+## O30. The machine installs its successor
+Status: open
+
+The running system holds the compiler and Candle. It accepts a successor when Candle checks a proof that the
+successor refines the same specification, compiles it, hands the images over (O8), and exits. By induction
+every generation refines the specification. The logic and the specification stay fixed. First step is the
+first step of O10.

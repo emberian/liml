@@ -123,7 +123,7 @@ another vat.
   `liveState_x64_replies` and `liveState_arm8_replies` carry that to the machine code through CakeML's
   compiler theorem. This is the first theorem in the tree about a whole stateful program down to machine
   code. Its state is not journalled and is lost when the process dies.
-- Twelve older "workers" are pure functions from a list of numbers to a list of numbers, started fresh per
+- Eleven older "workers" are pure functions from a list of numbers to a list of numbers, started fresh per
   call by Python, which holds all the state. They are not vats.
 
 There are therefore two vats with two protocols and no shared state model. That violates the rule of one
