@@ -37,6 +37,14 @@ private
   at-bit (l , r) false = l
   at-bit (l , r) true  = r
 
+choose-bit : ∀ {ℓ k} {P : Bool → Type ℓ} {X : Bool → Type k} →
+  ((b : Bool) → P b ⊎ X b) → ((b : Bool) → P b) ⊎ Σ Bool X
+choose-bit {P = P} f with f false
+... | inr x = inr (false , x)
+... | inl l with f true
+...   | inr x = inr (true , x)
+...   | inl r = inl (at-bit {P = P} (l , r))
+
 lookup : ∀ {n ℓ} {P : F.Env n → Bool → Type ℓ} →
   Table n P → (γ : F.Env n) (w : Bool) → P γ w
 lookup {zero} {P = P} t γ w = subst (λ ρ → P ρ w) (emptyEnv-η γ) (at-bit {P = P emptyEnv} t w)
@@ -96,6 +104,21 @@ select : ∀ {n ℓ k} {P : F.Env n → Bool → Type ℓ} {X : F.Env n → Bool
 select {n} {P = P} {X = X} f with select-table {n} {P = P} {X = X} f
 ... | inl t = inl (lookup {n} {P = P} t)
 ... | inr at = inr at
+
+-- A published method may be invoked at any cut with any argument. Keep
+-- each coordinate independent of the environment and the captured key.
+select-invocations : ∀ {n ℓ k}
+  {P : F.Env n → Bool → Bool → Bool → Type ℓ}
+  {X : F.Env n → Bool → Bool → Bool → Type k} →
+  ((γ : F.Env n) (key cut arg : Bool) → P γ key cut arg ⊎ X γ key cut arg) →
+  ((γ : F.Env n) (key cut arg : Bool) → P γ key cut arg) ⊎
+    (Σ[ γ ∈ F.Env n ] Σ[ key ∈ Bool ] Σ[ cut ∈ Bool ] Σ[ arg ∈ Bool ] X γ key cut arg)
+select-invocations {n} {P = P} {X = X} f =
+  select {n} {P = λ γ key → ∀ cut arg → P γ key cut arg}
+             {X = λ γ key → Σ[ cut ∈ Bool ] Σ Bool (X γ key cut)}
+    λ γ key → choose-bit {P = λ cut → ∀ arg → P γ key cut arg}
+                          {X = λ cut → Σ Bool (X γ key cut)}
+    λ cut → choose-bit {P = P γ key cut} {X = X γ key cut} (f γ key cut)
 
 all-or-counter : ∀ {n ℓ} {P : F.Env n → Bool → Type ℓ} →
   ((γ : F.Env n) (w : Bool) → Dec (P γ w)) →
