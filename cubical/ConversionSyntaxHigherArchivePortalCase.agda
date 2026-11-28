@@ -9,16 +9,19 @@ import ConversionLambda
 import ConversionLambdaInterpretation
 import ConversionSyntaxHigherArchivePortalEmbedding as Embedding
 
-module Ext {s u} (Source : Type s) (C : ConversionLambda.Over.Sort Source → Type s)
-           (F : Source → Type u) (actual : ∀ {A} → C A → ConversionLambdaInterpretation.For.Val Source C F A)
-           (input accepted : Source) {r f} (Refusal : Type r) (Detail : Type f)
-           (classify : F input → F accepted ⊎ Refusal) (image : Refusal → F input) (report : Refusal → Detail) where
+-- Object sorts are independent of the choice of archive classifier. This
+-- lets a client reuse syntax across different installed classifiers.
+module Slots {s} (Source : Type s) where
   data Base : Type s where
     inherited : Source → Base
     refused detail : Base
 
   module E = Embedding.Between Source Base inherited
   module L = ConversionLambda.Over Base
+
+module Syntax {s} (Source : Type s) (C : ConversionLambda.Over.Sort Source → Type s)
+              (input accepted : Source) where
+  open Slots Source public
   open L using (ground; _⇒_)
 
   Input = ground (inherited input)
@@ -36,11 +39,33 @@ module Ext {s u} (Source : Type s) (C : ConversionLambda.Over.Sort Source → Ty
   module I = ConversionLambdaInterpretation.For Base Op
   module Code = E.Syntax C Op inheritedᵒ
 
+  route : ∀ {Ξ} A → T.Term Ξ (Input ⇒ (Accepted ⇒ A) ⇒ (Refused ⇒ A) ⇒ A)
+  route A = T.con (routeᵒ A)
+
+  original : ∀ {Ξ} → T.Term Ξ (Refused ⇒ Input)
+  original = T.con originalᵒ
+
+  explain : ∀ {Ξ} → T.Term Ξ (Refused ⇒ DetailSort)
+  explain = T.con explainᵒ
+
+  dispatch : ∀ {Ξ A} → T.Term Ξ Input → T.Term Ξ (Accepted ⇒ A) → T.Term Ξ (Refused ⇒ A) → T.Term Ξ A
+  dispatch {A = A} x yes no = T.app (T.app (T.app (route A) x) yes) no
+
+module Values {s u r f} (Source : Type s) (F : Source → Type u) (Refusal : Type r) (Detail : Type f) where
+  open Slots Source using (Base; inherited; refused; detail)
   v = ℓ-max u (ℓ-max r f)
   Value : Base → Type v
   Value (inherited b) = Lift {j = v} (F b)
   Value refused = Lift {j = v} Refusal
   Value detail = Lift {j = v} Detail
+
+module Ext {s u} (Source : Type s) (C : ConversionLambda.Over.Sort Source → Type s)
+           (F : Source → Type u) (actual : ∀ {A} → C A → ConversionLambdaInterpretation.For.Val Source C F A)
+           (input accepted : Source) {r f} (Refusal : Type r) (Detail : Type f)
+           (classify : F input → F accepted ⊎ Refusal) (image : Refusal → F input) (report : Refusal → Detail) where
+  open Syntax Source C input accepted public
+  open Values Source F Refusal Detail public
+  open L using (_⇒_)
 
   module V = E.Values C Op F Value (λ b → LiftIso)
 
@@ -64,18 +89,6 @@ module Ext {s u} (Source : Type s) (C : ConversionLambda.Over.Sort Source → Ty
   embed-exact : ∀ {Γ A} (t : Code.S.Term Γ A) (ρ : S.Env F Γ) →
     V.up A (S.Model.eval F actual t ρ) ≡ Eval.eval (Code.term t) (V.env Γ ρ)
   embed-exact = V.exact inheritedᵒ actual meaning (λ _ → refl)
-
-  route : ∀ {Ξ} A → T.Term Ξ (Input ⇒ (Accepted ⇒ A) ⇒ (Refused ⇒ A) ⇒ A)
-  route A = T.con (routeᵒ A)
-
-  original : ∀ {Ξ} → T.Term Ξ (Refused ⇒ Input)
-  original = T.con originalᵒ
-
-  explain : ∀ {Ξ} → T.Term Ξ (Refused ⇒ DetailSort)
-  explain = T.con explainᵒ
-
-  dispatch : ∀ {Ξ A} → T.Term Ξ Input → T.Term Ξ (Accepted ⇒ A) → T.Term Ξ (Refused ⇒ A) → T.Term Ξ A
-  dispatch {A = A} x yes no = T.app (T.app (T.app (route A) x) yes) no
 
   -- An equality from the classifier selects exactly one continuation.
   -- Its result sort may itself be a function, and both arms can use the
