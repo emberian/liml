@@ -39,20 +39,61 @@ def decode_signed(word):
     return -(word // 2) - 1 if word % 2 else word // 2
 
 
-def operand(document):
+def chart_words(program):
+    """Encode an editor operating in a measured pointed-circle chart."""
+    pending = [program]
+    words = []
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, list) or not node:
+            raise ValueError("expected a chart program")
+        operation = node[0]
+        if operation == "linear" and len(node) == 2:
+            nested = program_words(node[1])
+            words.extend((0, len(nested), *nested))
+        elif operation == "set" and len(node) == 2:
+            words.extend((1, encode_signed(node[1])))
+        elif operation == "at" and len(node) == 4:
+            words.extend((2, natural(node[1], "chart magnitude")))
+            pending.extend((node[3], node[2]))
+        elif operation == "compose" and len(node) == 3:
+            words.append(3)
+            pending.extend((node[2], node[1]))
+        else:
+            raise ValueError("expected a linear, set, at, or compose chart editor")
+    return words
+
+
+def natural(value, name):
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{name} must be a natural number")
+    return value
+
+
+def operand(document, encode):
     fields(document, ["program", "winding"])
-    program = program_words(document["program"])
+    program = encode(document["program"])
     return [len(program), *program, encode_signed(document["winding"])]
 
 
 def packet(document):
-    if isinstance(document, dict) and document.get("op") == "run":
+    op = document.get("op") if isinstance(document, dict) else None
+    if op in ("run", "chart-run"):
         fields(document, ["op", "program", "winding"])
-        return [0, *operand({"program": document["program"], "winding": document["winding"]})]
-    if isinstance(document, dict) and document.get("op") == "compare":
+        chart = op == "chart-run"
+        args = {"program": document["program"], "winding": document["winding"]}
+        return [2 if chart else 0, *operand(args, chart_words if chart else program_words)]
+    if op in ("compare", "chart-compare"):
         fields(document, ["op", "left", "right"])
-        return [1, *operand(document["left"]), *operand(document["right"])]
-    raise ValueError('expected a "run" or "compare" document')
+        chart = op == "chart-compare"
+        encode = chart_words if chart else program_words
+        return [3 if chart else 1, *operand(document["left"], encode), *operand(document["right"], encode)]
+    if op == "change-cut":
+        fields(document, ["op", "program", "source_modulus", "target_modulus"])
+        program = program_words(document["program"])
+        return [4, len(program), *program, natural(document["source_modulus"], "source modulus"),
+                natural(document["target_modulus"], "target modulus")]
+    raise ValueError("expected run, compare, chart-run, chart-compare, or change-cut")
 
 
 def check(words, executable=None):
@@ -65,10 +106,17 @@ def check(words, executable=None):
         raise RuntimeError("negative response word")
     if words[:1] == [0] and len(reply) == 3 and reply[0] == 1:
         return {"degree": decode_signed(reply[1]), "winding": decode_signed(reply[2])}
-    if (words[:1] == [1] and len(reply) == 5 and reply[0] == 2
+    if words[:1] == [2] and len(reply) == 2 and reply[0] == 3:
+        return {"winding": decode_signed(reply[1])}
+    if (len(reply) == 5 and ((words[:1] == [1] and reply[0] == 2)
+                            or (words[:1] == [3] and reply[0] == 4))
             and reply[3] in (0, 1) and reply[4] in (0, 1)):
         return {"left_winding": decode_signed(reply[1]), "right_winding": decode_signed(reply[2]),
                 "whole_resident": bool(reply[3]), "projected_reply": bool(reply[4])}
+    if words[:1] == [4] and len(reply) == 9 and reply[0] == 5 and reply[2] in (0, 1):
+        return {"degree": decode_signed(reply[1]), "preserves_all": bool(reply[2]),
+                "source_windings": [decode_signed(n) for n in reply[3:5]],
+                "source_claim_keys": reply[5:7], "target_claim_keys": reply[7:9]}
     raise RuntimeError("unexpected clock-proof response")
 
 

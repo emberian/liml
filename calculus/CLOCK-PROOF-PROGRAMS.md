@@ -38,6 +38,38 @@ The JSON editor grammar consists of `"incoming"`, `"stay"`, `["reverse", p]`, an
 
 If the vat can observe a circle coordinate, it can demand covariance under changes of the circle chart. Every pointed self-equivalence of the circle acts on winding by preserving or reversing the sign. The full space of integer-valued policies that commute with all such chart changes is equivalent to the space of tables ℕ → ℤ. A table chooses the output at each strictly positive magnitude. Covariance fixes its values at zero and at negative inputs. This classification includes the coherence evidence, since equality of integer coordinates is a proposition. [Chart action and classification](../cubical/CircleChartPolicy.agda)
 
-For example, a saturating policy sends every nonzero input to a single turn of the same sign. A receiving vat can read its measured proof and use the resulting coordinate to install the actual circle regraft. Recharting the receipt before making this choice yields the same regraft as recharting the installed result. No path-polymorphic editor can implement saturation. Winding +1 forces its degree to be +1, which would send +2 to +2. The distinction depends on which maps the observer must respect and which measurements its cut supplies. This chart-dependent policy is proved in Cubical Agda. The native program grammar above implements the path-polymorphic editors. [Source-dependent repair and separating proof](../cubical/ReflectedChartPolicy.agda)
+For example, a saturating policy sends every nonzero input to a single turn of the same sign. A receiving vat can read its measured proof and use the resulting coordinate to install the actual circle regraft. Recharting the receipt before making this choice yields the same regraft as recharting the installed result. No path-polymorphic editor can implement saturation. Winding +1 forces its degree to be +1, which would send +2 to +2. The distinction depends on which maps the observer must respect and which measurements its cut supplies. [Source-dependent repair and separating proof](../cubical/ReflectedChartPolicy.agda)
 
-The native boundary carries program syntax and signed coordinates. Cubical Agda checks how this representation arises from a measured higher proof and a resident. HOL4 verifies the parser, arithmetic, whole and projected decisions on natural-word packets and the CakeML translation. Both sides check the word contract in their own kernels. [Cubical codec and evaluator](../cubical/ClockProofWireMachine.agda) · [HOL4 transformer](../hol/clockProofTransformerScript.sml)
+## Install a chart program
+
+The receiving vat can ask for an editor, then a higher proof, then a measurement with an equality tying it to that proof. The editor may inspect the magnitude, reverse orientation, saturate, or pass its result to another editor. The resulting lower term can be quoted and resumed in any receiving context. The full regraft, including its identification with the old family, commutes with every pointed rechart. [Three dependent requests](../cubical/ResidentChartProofEditor.agda) · [Encoding and proof-consuming gates](../cubical/CertifiedChartProgramRequest.agda)
+
+This editor doubles the incoming winding. On the resulting magnitude two it pays seven turns in the resulting direction. Otherwise it saturates to one turn. A receiver supplying −1 gets −7, while a receiver supplying +2 gets +1. Zero stays zero.
+
+```sh
+python3 -m calculus.clock_proof - <<'JSON'
+{"op":"chart-run","program":["compose",["linear",["then","incoming","incoming"]],["at",2,["set",7],["set",1]]],"winding":-1}
+JSON
+```
+
+The four chart constructors are `["linear", p]` for an ordinary path-polymorphic program, `["set", z]` for a signed constant on positive magnitudes, `["at", m, yes, no]` for an exact magnitude guard, and `["compose", f, g]` to apply first `f`, then `g`. The JSON operation `chart-compare` takes the same two operands as `compare`. A higher-source example runs that composed editor and saturation on the same peer proof of +1. Their returned windings 7 and 1 allow the projected reply to merge while the whole resident requires different repairs.
+
+```sh
+python3 -m calculus.clock_proof cubical/CertifiedChartProgramRequest.agda --symbol same-peer-request
+```
+
+On any given finite selection of magnitudes, a finite program realizes any semantic table ℕ → ℤ. Its global behavior has a computable description. Outside a finite prefix it acts on positive inputs as a constant or multiplies by one integer. This holds under arbitrary composition, since a nonzero integer scale grows magnitude at least as fast as its input. [Finite interpolation](../cubical/ChartProofTransformer.agda) · [Tail bound](../cubical/ChartProofTails.agda) · [Extensional comparison](../cubical/ChartProofComparison.agda)
+
+A directed circle change may wrap the clock several times. A chart program commutes with a particular change of degree `d` exactly when `f(d·n) = d·f(n)` for every incoming `n`. Even the double covering refuses saturation at +1. Requiring all pointed circle maps recovers exactly the signed-degree editors. [Directed admission and classification](../cubical/ClockCoverPolicy.agda)
+
+## Carrying observer claims between cuts
+
+For a uniform program of degree `d`, suppose the source identifies windings modulo `m` and the receiver identifies them modulo `n`. Every receiving predicate respects old indistinguishability precisely when `n` divides `d·m`. Modulus zero asks for exact winding. On refusal the worker returns two concrete source windings, their equal old keys, and the distinct keys exposed to a receiving query. Doubling takes parity evidence to modulus four. Identity exposes a counterexample at windings 0 and 2. [Universal preservation](../hol/clockProofRegraftScript.sml) · [Arbitrary result-valued observations](../hol/clockProofReadoutScript.sml)
+
+```sh
+python3 -m calculus.clock_proof - <<'JSON'
+{"op":"change-cut","program":"incoming","source_modulus":2,"target_modulus":4}
+JSON
+```
+
+The native boundary carries program syntax and signed coordinates. Cubical Agda checks how this representation arises from a measured higher proof and a resident. HOL4 verifies the parser, arithmetic, whole and projected decisions on natural-word packets and the CakeML translation. Both sides check the word contract in their own kernels. [Cubical codec and evaluator](../cubical/ClockProofWireMachine.agda) · [HOL4 transformer](../hol/clockProofTransformerScript.sml) · [HOL4 chart evaluator](../hol/clockProofChartScript.sml) · [Chart packet proofs](../hol/clockProofChartWireLawsScript.sml)
