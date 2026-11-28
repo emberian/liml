@@ -17,6 +17,12 @@ The `transport` field contains an ordinary coordinate readout program. For each 
 
 For example, `{"field":[0,0]}` copies the old numeric value, whereas `{"field":[2,4]}` reads the new clock from the actual destination receipt. Earlier transferred values extend the new environment for the next step. A missing program result stops at that field. A destination protocol that returns too early stops at its first unmatched field. After the old prefix has been consumed, the destination may introduce further fields, return a value, or take a different branch. [Field traversal](hol/fieldRegraftWalkScript.sml)
 
+## When two regrafts compose
+
+Opening a checkpoint after any successfully transported prefix gives the same remaining computation, ordered evidence requests and absolute failure index as carrying the prefix and suffix together. If a transport stops at index *i*, every preceding field had a defined move, and the machine identifies the condition that failed at *i*. [Checkpoint and first-failure laws](hol/fieldRegraftSegmentsScript.sml)
+
+Suppose three protocols receive the same historical question through three different flights. A transport that reads the first run's data can be followed by a transport that reads the last run's data. In that case an authored `then` program reproduces the second leg's outcome, including its final grounding obligations and any failure. More generally, a fused program must reproduce the two-stage computation at each field. The intermediate context can carry genuine information: in a checked one-field example, changing only its ground root changes both the final number and the proof demanded for it, while both endpoint contexts stay fixed. Retaining the middle checkpoint makes that information available to the second leg. [Composition theorem and obstruction](hol/fieldRegraftCompositionScript.sml)
+
 ## What survives
 
 The worker rechecks the old open checkpoint against its historical cut. At the new cut, it checks the destination flight, every translated field and the next observable question or result. A copied number at a new ground address owes a new ground fact. A fact shared between old and new manifests is usable while it remains live. Merely appearing in the old receipt confers no current authority.
