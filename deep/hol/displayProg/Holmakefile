@@ -1,0 +1,2 @@
+INCLUDES = ../net ../display $(CAKEMLDIR)/misc $(CAKEMLDIR)/semantics \
+           $(CAKEMLDIR)/basis/pure $(CAKEMLDIR)/translator

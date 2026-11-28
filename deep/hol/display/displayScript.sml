@@ -652,6 +652,11 @@ Datatype:
             pending : (num # rmsg) list |>   (* deliveries not yet made *)
 End
 
+(* subtraction that stops at zero *)
+Definition tsub_def:
+  tsub (a:num) b = if b ≤ a then a - b else 0
+End
+
 Definition find_s_def:
   find_s (i:num) [] = NONE ∧
   find_s i (s::rest) = if s.sid = i then SOME s else find_s i rest
@@ -707,7 +712,7 @@ Definition route_def:
         | SOME r =>
             if MEM r st.revoked then []
             else [(r, Ev kind i s.wire.iepoch s.wire.ibirth
-                         (x + s.ox - s.sx) (y + s.oy - s.sy) arg)]
+                         (tsub (x + s.ox) s.sx) (tsub (y + s.oy) s.sy) arg)]
 End
 
 (* Focus, capture and delivery:
@@ -731,12 +736,12 @@ Definition handle_event_def:
               NONE => (st, [])
             | SOME s =>
                 (set_scene (st with <| focus := SOME i; clock := st.clock + 1;
-                                       drag := SOME (i, x - s.sx, y - s.sy) |>)
+                                       drag := SOME (i, tsub x s.sx, tsub y s.sy) |>)
                    (raise_s i (st.clock + 1) st.scene), []))
          else (st with <| focus := SOME i; capture := SOME i |>, route st 1 i x y b)) ∧
   handle_event st (Motion b x y) =
     (case st.drag of
-       SOME (i,dx,dy) => (set_scene st (move_s i (x - dx) (y - dy) st.scene), [])
+       SOME (i,dx,dy) => (set_scene st (move_s i (tsub x dx) (tsub y dy) st.scene), [])
      | NONE =>
          case st.capture of
            SOME i => (st, route st 3 i x y b)
