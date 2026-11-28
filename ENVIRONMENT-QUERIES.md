@@ -65,7 +65,7 @@ The first three outcomes each close a derivation. Its origin names the vat, root
 
 In the boarding example, an unlisted platform, a posted closure, and the identical closure republished at a fresh root give the same Boolean decision and three different proofs. Another vat opens the saved image. Although it already owns a table posting an opening for that platform, the call parks until its own cut grants the method. The restarted worker then authorizes boarding using the locally posted opening. [Two-vat resident and proof readback](examples/partial_knowledge.py)
 
-HOL4 characterizes each of these outcomes for a complete ordered method. A known answer cites the unique cell; an unknown answer cites the insertion point and proves absence from that table. Adding consistent cells preserves every old definite answer and each already decided finite universal or existential. An old gap can acquire either Boolean. Reissuing the same answer at another root changes its proof origin. The formalization takes the vat’s typed publication and table digest as inputs. [Lookup, rank and refinement laws](hol/environmentKnowledgeScript.sml)
+HOL4 characterizes each of these outcomes for a complete ordered method. A known answer cites the unique cell. An unknown answer cites the insertion point and proves absence from that table. Adding consistent cells preserves every old definite answer and each already decided finite universal or existential. An old gap can acquire either Boolean. Reissuing the same answer at another root changes its proof origin. The formalization takes the vat’s typed publication and table digest as inputs. [Lookup, rank and refinement laws](hol/environmentKnowledgeScript.sml)
 
 ## What a change preserves
 
