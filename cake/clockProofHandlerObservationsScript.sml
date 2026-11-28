@@ -18,7 +18,7 @@ Proof
   Cases >> Cases >> simp[CT_INT_TYPE_def,NUM_def,INT_def]
 QED
 
-Triviality program_represented:
+Theorem cpt_program_represented:
   !p. ?v. CPT_PROGRAM_TYPE p v
 Proof Induct >> simp[CPT_PROGRAM_TYPE_def] >> metis_tac[]
 QED
@@ -28,15 +28,26 @@ Theorem cpt_install_inhabited:
 Proof
   mp_tac (Q.INST [`p` |-> `p`] cpt_installed) >>
   rw[AppReturns_def] >>
-  qspec_then `p` strip_assume_tac program_represented >>
+  qspec_then `p` strip_assume_tac cpt_program_represented >>
   first_x_assum (qspec_then `v` mp_tac) >> simp[] >>
   disch_then (qspec_then `[]` strip_assume_tac) >> metis_tac[]
+QED
+
+Theorem cpt_signed_represented:
+  !k. ?v. CT_INT_TYPE k v
+Proof metis_tac[signed_representation,IsTypeRep_def]
+QED
+
+Theorem cpt_signed_handler_exact:
+  (CT_INT_TYPE --> CT_INT_TYPE) f cl ==>
+  (AppReturns (CT_INT_TYPE k) cl (CT_INT_TYPE out) <=> f k = out)
+Proof metis_tac[worker_application_exact,signed_unique,signed_representation]
 QED
 
 Theorem cpt_handler_exact:
   (CT_INT_TYPE --> CT_INT_TYPE) (cpt_apply p) cl ==>
   (AppReturns (CT_INT_TYPE k) cl (CT_INT_TYPE out) <=> cpt_apply p k = out)
-Proof metis_tac[worker_application_exact,signed_unique,signed_representation]
+Proof MATCH_ACCEPT_TAC cpt_signed_handler_exact
 QED
 
 (* Observe only the output of the installed closure on later inputs. No
