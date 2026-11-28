@@ -19,7 +19,7 @@ private
   module VM = R.Live using (sig; module P)
   module H = HandlerFrontier.Checkpoints VM.sig using (Trace; after)
   module Read = GenerativeSequenceReadback.Model.Installed R.Method Bool Unit (λ k _ → R.Answer k) R.table using (same)
-  module Run = GenerativeSequenceRun.Model.Installed R.Method Bool Unit (λ k _ → R.Answer k) R.table using (run)
+  module Run = GenerativeSequenceRun.Model.Installed R.Method Bool Unit (λ k _ → R.Answer k) R.table using (Resident; run)
 
 -- Both histories stop at physical world false just after the same method
 -- address authorized a read. The raw ticket token was tt in both histories.
@@ -35,15 +35,9 @@ private
   source-right = isoToEquiv (iso (λ p → p .fst .snd) (λ u → (tt , u) , tt*)
     (λ _ → refl) (λ { ((tt , tt) , tt*) → refl }))
 
--- The receiver may supply any successful check of this one normal wire.
--- Its own independently reconstructed source carries both future types.
-module Open (ok : A.Receipt R.cut C.wire) where
-  received = Run.run (A.reopen R.cut C.wire ok) (R.ρ , R.origin) false
-
-  private
-    line : C.program ≡ received
-    line = Read.same C.valid C.source ok (R.ρ , R.origin) false
-
+-- The cut comparison uses only equality of the open machines. The same
+-- classification thus applies after normalization and after word ingress.
+module Replayed (received : Run.Resident false) (line : C.program ≡ received) where
   parked : Bool → H.Trace 2 received
   parked b = transport (λ i → H.Trace 2 (line i)) (prefix b)
 
@@ -71,3 +65,8 @@ module Open (ok : A.Receipt R.cut C.wire) where
   distinct e = false≢true (sym (retEq collapse false) ∙
     cong (invEq collapse) (λ _ → tt) ∙ retEq collapse true)
     where collapse = invEquiv two ∙ₑ e ∙ₑ one
+
+module Open (ok : A.Receipt R.cut C.wire) where
+  received = Run.run (A.reopen R.cut C.wire ok) (R.ρ , R.origin) false
+  open Replayed received (Read.same C.valid C.source ok (R.ρ , R.origin) false)
+    public using (parked; residual; same-stop; two; one; distinct)
