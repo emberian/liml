@@ -93,3 +93,30 @@ Proof
   simp[dcc_descends_def,MEM_MAP,combinTheory.o_DEF] >>
   metis_tac[dcc_internal_descent,dcc_descends_def]
 QED
+
+(* A decoder for the composite already descends to the first image.
+   Compiling there yields a partial observer on intermediate documents.
+   Exactly its attained values, including NONE, must descend again. *)
+Theorem dcc_factor_stages:
+  dcc_descends rows (second o first) obs <=>
+  dcc_descends rows first obs /\
+  dcc_descends (MAP first rows) second (dcp_eval (dcc_compile rows first obs))
+Proof
+  reverse eq_tac >- metis_tac[dcc_compose] >>
+  strip_tac >>
+  `dcc_descends rows first obs` by
+    (fs[dcc_descends_def,combinTheory.o_DEF] >> metis_tac[]) >>
+  simp[] >> drule (iffLR dcc_internal_descent) >> strip_tac >>
+  simp[dcc_descends_def,MEM_MAP] >> rpt strip_tac >> gvs[] >>
+  fs[dcc_descends_def,combinTheory.o_DEF] >> metis_tac[]
+QED
+
+Theorem dcc_staged_code:
+  dcc_descends rows (second o first) obs /\ MEM x rows ==>
+  dcp_eval (dcc_compile (MAP first rows) second (dcp_eval (dcc_compile rows first obs)))
+    (second (first x)) = dcp_eval (dcc_compile rows (second o first) obs) (second (first x))
+Proof
+  strip_tac >> drule (iffLR dcc_factor_stages) >> strip_tac >>
+  `MEM (first x) (MAP first rows)` by (simp[MEM_MAP] >> metis_tac[]) >>
+  imp_res_tac (iffLR dcc_internal_descent) >> gvs[combinTheory.o_DEF]
+QED
