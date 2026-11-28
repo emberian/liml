@@ -3,13 +3,14 @@ module DependentInterfaceCompositionLaw where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
 open import Cubical.Foundations.HLevels using (isSet→SquareP)
-open import Cubical.Foundations.GroupoidLaws using (symDistr)
+open import Cubical.Foundations.GroupoidLaws using (symDistr; assoc; rUnit; lUnit)
 open import Cubical.Foundations.Transport using (substComposite)
 import PureLambdaNormal as L
 import PureLambdaStructure as St
 import PureLambdaFullCoherence
 import DependentInterface
 import DependentInterfaceNormalization
+import DependentInterfaceGeneratedConversion
 import DependentInterfaceTrackedConversion
 
 module Model {ℓ} (K T : Type ℓ) where
@@ -20,6 +21,7 @@ module Model {ℓ} (K T : Type ℓ) where
   module C = F.C
   module N = DependentInterfaceNormalization.Model K T
   module Natural = DependentInterfaceTrackedConversion.Model K T
+  module Authored = DependentInterfaceGeneratedConversion.Model K T
 
   -- A displayed derivation for the environment track determines a lift of
   -- the *particular* value route used by the implementation of substitute.
@@ -119,3 +121,52 @@ module Model {ℓ} (K T : Type ℓ) where
       normal-compose n = Natural.Tracked.substitute-square τ (I.pull θ A)
         (I.substitute {A = A} θ (First.O.emit n))
         ∙ cong Fused.B.normalize (raw-compose A (First.O.emit n))
+
+  -- The associator identifies the maps themselves. Its projection to each
+  -- written variable is syntactic substitution associativity; the track
+  -- field gives the homotopy between its two routes through three cuts.
+  map-assoc : ∀ {Γ Δ Ξ Υ} {Ω : I.Context Γ} {Θ : I.Context Δ} {Φ : I.Context Ξ} {Ψ : I.Context Υ}
+    (θ : I.Map Ω Θ) (τ : I.Map Θ Φ) (υ : I.Map Φ Ψ) →
+    I.compose (I.compose θ τ) υ ≡ I.compose θ (I.compose τ υ)
+  map-assoc {Ω = Ω} {Ψ = Ψ} θ τ υ i =
+    I.map (λ v → expr v i) (λ z → I.on θ (I.on τ (I.on υ z))) (λ z j v → track z v i j)
+    where
+    expr = λ {a} (v : L.Var _ a) → St.subst-comp (I.syntax-map τ) (I.syntax-map υ) (I.syntax-map θ v)
+    track : (z : I.World Ψ) {a : L.Ty} (v : L.Var _ a) →
+      let ε = I.env Ψ z
+          γ = I.env Ω (I.on θ (I.on τ (I.on υ z)))
+      in PathP (λ i → D.eval (expr v i) ε ≡ γ v)
+        (λ j → I.tracks (I.compose (I.compose θ τ) υ) z j v)
+        (λ j → I.tracks (I.compose θ (I.compose τ υ)) z j v)
+    track z v = subst (λ l → PathP (λ i → D.eval (expr v i) (I.env Ψ z) ≡ γ v) l (s ∙ r))
+      (sym (assoc p q r)) (λ i → Compose.Cut.value-square τ υ z t i ∙ r)
+      where
+      γ = I.env Ω (I.on θ (I.on τ (I.on υ z)))
+      t = I.syntax-map θ v
+      p = I.value-sub υ (L.substT (I.syntax-map τ) t) z
+      q = I.value-sub τ t (I.on υ z)
+      r = λ j → I.tracks θ (I.on τ (I.on υ z)) j v
+      s = I.value-sub (I.compose τ υ) t z
+
+  map-unit-left : ∀ {Γ Δ} {Ω : I.Context Γ} {Θ : I.Context Δ} (θ : I.Map Ω Θ) →
+    I.compose I.identity θ ≡ θ
+  map-unit-left θ i = I.map (I.syntax-map θ) (I.on θ) (λ z j v →
+    (sym (rUnit (refl ∙ (λ k → I.tracks θ z k v))) ∙ sym (lUnit (λ k → I.tracks θ z k v))) i j)
+
+  map-unit-right : ∀ {Γ Δ} {Ω : I.Context Γ} {Θ : I.Context Δ} (θ : I.Map Ω Θ) →
+    I.compose θ I.identity ≡ θ
+  map-unit-right {Ω = Ω} {Θ = Θ} θ i =
+    I.map (λ v → St.subst-id (I.syntax-map θ v) i) (I.on θ) (λ z j v → track z v i j)
+    where
+    track : (z : I.World Θ) {a : L.Ty} (v : L.Var _ a) →
+      let t = I.syntax-map θ v
+      in PathP (λ i → D.eval (St.subst-id t i) (I.env Θ z) ≡ I.env Ω (I.on θ z) v)
+        (λ j → I.tracks (I.compose θ I.identity) z j v) (λ j → I.tracks θ z j v)
+    track z v =
+      subst (λ u → PathP line u r) (cong (_∙ r) (sym (Authored.identity-value {Ω = Θ} t z)))
+        (subst (PathP line (c ∙ r)) (sym (lUnit r)) (λ i → (λ j → c (i ∨ j)) ∙ r))
+      where
+      t = I.syntax-map θ v
+      c = cong (λ u → D.eval u (I.env Θ z)) (St.subst-id t)
+      r = λ j → I.tracks θ z j v
+      line = λ i → c i ≡ I.env Ω (I.on θ z) v
