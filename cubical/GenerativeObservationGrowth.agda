@@ -12,6 +12,7 @@ import GenerativeTelescope as G
 import GenerativeObservationSource as S
 import GenerativeObservationDispatch as Run
 import FiberGrowth
+import GrantHistoryCoverage
 
 open import GenerativeObservationPermission using (Chart)
 import GenerativeObservationPermission as Permits
@@ -36,6 +37,8 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
       pending = VM.P.call (M.read a d) resume
       Tail : Grant → Type ℓ
       Tail g = Play (resume g)
+
+      module Coverage = GrantHistoryCoverage.Tails left right Tail
 
       -- This equivalence computes the shape of all *complete runs*, with
       -- any later pending method calls still in the tail. A seam carries
