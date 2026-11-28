@@ -232,36 +232,28 @@ Theorem minv_step:
 Proof
   simp[mstep_cases] >> strip_tac >> gvs[]
   >- ( (* Inj *)
-    gvs[minv_def, combinTheory.APPLY_UPDATE_THM] >> rw[]
-    >- (
-      `recs ((usr =+ s.out usr ++ [m]) s.out) (s.hist v) =
-       recs s.out (s.hist v)` suffices_by simp[] >>
-      irule recs_ext >> rw[combinTheory.APPLY_UPDATE_THM] >>
-      res_tac >> simp[EL_APPEND1])
-    >> res_tac >> gvs[EL_APPEND1])
+    `∀w. recs ((usr =+ s.out usr ++ [m]) s.out) (s.hist w) =
+         recs s.out (s.hist w)` by
+      (gen_tac >> irule recs_ext >> rw[combinTheory.APPLY_UPDATE_THM] >>
+       gvs[minv_def] >> res_tac >> simp[EL_APPEND1]) >>
+    gvs[minv_def, combinTheory.APPLY_UPDATE_THM] >> rw[] >>
+    res_tac >> gvs[EL_APPEND1])
   >- ( (* Emt *)
-    gvs[minv_def, combinTheory.APPLY_UPDATE_THM] >> rw[]
-    >- (
-      `recs ((v =+ s.out v ++ [x]) s.out) (s.hist v) =
-       recs s.out (s.hist v)` by
-        (irule recs_ext >> rw[combinTheory.APPLY_UPDATE_THM] >>
-         res_tac >> simp[EL_APPEND1]) >>
-      simp[] >> irule mrun_emit_snoc >> simp[] >>
-      first_x_assum (qspec_then `v` mp_tac) >> simp[])
-    >- (
-      `recs ((v =+ s.out v ++ [x]) s.out) (s.hist v') =
-       recs s.out (s.hist v')` suffices_by simp[] >>
-      irule recs_ext >> rw[combinTheory.APPLY_UPDATE_THM] >>
-      res_tac >> simp[EL_APPEND1])
-    >> res_tac >> gvs[EL_APPEND1])
+    `∀w. recs ((v =+ s.out v ++ [x]) s.out) (s.hist w) =
+         recs s.out (s.hist w)` by
+      (gen_tac >> irule recs_ext >> rw[combinTheory.APPLY_UPDATE_THM] >>
+       gvs[minv_def] >> res_tac >> simp[EL_APPEND1]) >>
+    `mrun (roots v) (recs s.out (s.hist v)) (s.out v ++ [x]) (k (INR []))` by
+      (irule mrun_emit_snoc >> gvs[minv_def] >> metis_tac[]) >>
+    gvs[minv_def, combinTheory.APPLY_UPDATE_THM] >> rw[] >>
+    res_tac >> gvs[EL_APPEND1])
   >- ( (* Dlv *)
-    gvs[minv_def, combinTheory.APPLY_UPDATE_THM] >> rw[] >> gvs[]
-    >- (simp[recs_snoc] >> irule mrun_jget_snoc >> simp[] >>
-        first_x_assum (qspec_then `v` mp_tac) >> simp[])
-    >- (res_tac >> gvs[])
-    >- (res_tac >> gvs[])
-    >- (res_tac >> gvs[])
-    >- simp[ALL_DISTINCT_APPEND])
+    `mrun (roots (dest (EL i (s.out u))))
+       (recs s.out (s.hist (dest (EL i (s.out u))) ++ [(u,i)])) (s.out (dest (EL i (s.out u))))
+       (k (INR (rec_of u i (EL i (s.out u)))))` by
+      (simp[recs_snoc] >> irule mrun_jget_snoc >> gvs[minv_def] >> metis_tac[]) >>
+    gvs[minv_def, combinTheory.APPLY_UPDATE_THM] >> rw[] >> gvs[] >>
+    res_tac >> gvs[ALL_DISTINCT_APPEND])
 QED
 
 Theorem minv_steps:
@@ -275,4 +267,50 @@ Theorem reach_minv:
   reach roots (s:'r sys) ⇒ minv roots s
 Proof
   rw[reach_def] >> drule minv_steps >> simp[minv_init]
+QED
+
+(* ---------- steps of different vats commute ---------- *)
+
+Theorem mstep_comm:
+  mstep x a a1 ∧ mstep y (a:'r sys) b ∧ vat_of x ≠ vat_of y ⇒
+  ∃b1. mstep y a1 b1 ∧ mstep x b b1
+Proof
+  rw[mstep_cases] >> gvs[vat_of_def, combinTheory.APPLY_UPDATE_THM] >>
+  simp[theorem "sys_component_equality", FUN_EQ_THM,
+       combinTheory.APPLY_UPDATE_THM] >>
+  rw[] >> gvs[EL_APPEND1] >> metis_tac[]
+QED
+
+Theorem slide_first:
+  mstep y a (b:'r sys) ∧ (λa b. ∃l. mstep l a b)꙳ b s ∧
+  a.hist v = s.hist v ∧ a.out v = s.out v ⇒
+  vat_of y ≠ v ∧ b.hist v = s.hist v ∧ b.out v = s.out v
+Proof
+  strip_tac >>
+  `msteps b s` by simp[msteps_def] >>
+  drule msteps_mono >> disch_then (qspec_then `v` strip_assume_tac) >>
+  drule mstep_mono >> disch_then (qspec_then `v` strip_assume_tac) >>
+  `b.hist v = s.hist v ∧ b.out v = s.out v` by metis_tac[IS_PREFIX_ANTISYM] >>
+  simp[] >> strip_tac >> drule mstep_grows >> gvs[]
+QED
+
+(* A step that vat v can take now, and can still take after a run in which v
+   did nothing, slides to the front of that run. *)
+Theorem msteps_slide:
+  ∀a s. msteps a (s:'r sys) ⇒
+    ∀l a1 s2.
+      mstep l a a1 ∧ mstep l s s2 ∧
+      a.hist (vat_of l) = s.hist (vat_of l) ∧
+      a.out (vat_of l) = s.out (vat_of l) ⇒
+      msteps a1 s2
+Proof
+  simp[msteps_def] >> ho_match_mp_tac RTC_STRONG_INDUCT >> conj_tac
+  >- (rw[] >> `a1 = s2` by metis_tac[mstep_det] >> simp[]) >>
+  rpt gen_tac >> strip_tac >> rpt gen_tac >> strip_tac >>
+  `vat_of l ≠ vat_of l' ∧ a'.hist (vat_of l') = s.hist (vat_of l') ∧
+   a'.out (vat_of l') = s.out (vat_of l')` by metis_tac[slide_first] >>
+  `∃b1. mstep l a1 b1 ∧ mstep l' a' b1` by metis_tac[mstep_comm] >>
+  first_x_assum (qspecl_then [`l'`,`b1`,`s2`] mp_tac) >> simp[] >> strip_tac >>
+  irule (CONJUNCT2 (SPEC_ALL RTC_RULES)) >> qexists_tac `b1` >> simp[] >>
+  metis_tac[]
 QED
