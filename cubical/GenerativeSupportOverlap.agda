@@ -101,6 +101,16 @@ private
       inner = Σ-cong-equiv-snd λ u → Σ-cong-equiv-fst {B = λ y → fst (fst left u) ≡ fst y} right
       outer = Σ-cong-equiv-fst {B = λ x → Σ[ y ∈ Σ A Q ] fst x ≡ fst y} left
 
+-- This includes each branch's full written path to the common parent.
+-- A consumer supplies the exact syntax it can express inside one mask.
+module Diagram {Γ} (A : Type) (View : Mask Γ → Type) (uses : A → Mask Γ)
+  (image : (m : Mask Γ) → View m ≃ (Σ[ x ∈ A ] uses x ⊆ m)) (m n : Mask Γ) where
+  Pullback = Σ[ x ∈ View m ] Σ[ y ∈ View n ] fst (fst (image m) x) ≡ fst (fst (image n) y)
+
+  common : View (meet m n) ≃ Pullback
+  common = image (meet m n) ∙ₑ Σ-cong-equiv-snd (λ x → meet-evidence (uses x) m n)
+    ∙ₑ Images.agree (λ x → uses x ⊆ m) (λ x → uses x ⊆ n) (image m) (image n)
+
 module Fork (m n : Mask Γ) (a : L.Ty) where
   CommonProgram = Σ[ x ∈ ExprCode (select m) a ] Σ[ y ∈ ExprCode (select n) a ]
     Tr.Ren.expr (include m) x ≡ Tr.Ren.expr (include n) y
@@ -109,12 +119,10 @@ module Fork (m n : Mask Γ) (a : L.Ty) where
   -- actual path of written syntax in the common ambient telescope.
   -- This equivalence recovers a program using precisely the shared slots.
   program : ExprCode (select (meet m n)) a ≃ CommonProgram
-  program = programs (meet m n) a ∙ₑ Σ-cong-equiv-snd (λ x → meet-evidence (usedE x) m n)
-    ∙ₑ Images.agree (λ x → usedE x ⊆ m) (λ x → usedE x ⊆ n) (programs m a) (programs n a)
+  program = Diagram.common _ (λ m → ExprCode (select m) a) usedE (λ m → programs m a) m n
 
   CommonFamily = Σ[ x ∈ FormCode (select m) a ] Σ[ y ∈ FormCode (select n) a ]
     Tr.Ren.form (include m) x ≡ Tr.Ren.form (include n) y
 
   family : FormCode (select (meet m n)) a ≃ CommonFamily
-  family = forms (meet m n) a ∙ₑ Σ-cong-equiv-snd (λ x → meet-evidence (usedF x) m n)
-    ∙ₑ Images.agree (λ x → usedF x ⊆ m) (λ x → usedF x ⊆ n) (forms m a) (forms n a)
+  family = Diagram.common _ (λ m → FormCode (select m) a) usedF (λ m → forms m a) m n
