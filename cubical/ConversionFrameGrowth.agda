@@ -144,3 +144,70 @@ module Resident {w c ans a : Level} (S : RP.Signature w c ans)
 
         revoked : (Check past → ⊥) → Live → ⊥
         revoked deny live = deny (live .fst)
+
+-- Can a valuation that obtained warrants independently in each reply be
+-- moved back across the suspended request? Its fiber consists exactly of
+-- constantizations of the chosen warrants. The dependent certificates
+-- have unique lifts over each such choice, even when they have higher paths.
+module Issuance {z a e : Level} (Reply : Type z) (Warrant : Type a)
+                (Cert : Reply → Warrant → Type e) where
+  Before = Σ[ w ∈ Warrant ] ((x : Reply) → Cert x w)
+  After = (x : Reply) → Σ Warrant (Cert x)
+
+  delay : Before → After
+  delay (w , cert) x = w , cert x
+
+  Uniform : After → Type _
+  Uniform post = Σ[ w ∈ Warrant ] ((x : Reply) → w ≡ post x .fst)
+
+  observe : (post : After) → fiber delay post → Uniform post
+  observe post ((w , cert) , p) = w , (λ x i → p i x .fst)
+
+  issue : (post : After) → Uniform post → fiber delay post
+  issue post (w , same) = (w , (λ x → back x i0)) ,
+                            (λ i x → same x i , back x i)
+    where
+    back : (x : Reply) → PathP (λ i → Cert x (same x i))
+             (subst (Cert x) (sym (same x)) (post x .snd)) (post x .snd)
+    back x i = subst-filler (Cert x) (sym (same x)) (post x .snd) (~ i)
+
+  recover : (pre : Before) {post : After} (p : delay pre ≡ post) →
+            issue post (observe post (pre , p)) ≡ (pre , p)
+  recover (w , cert) = J (λ post p → issue post (observe post ((w , cert) , p)) ≡ ((w , cert) , p))
+    (λ j → (w , (λ x → transportRefl (cert x) j)) ,
+           (λ i x → w , transportRefl (cert x) (i ∨ j)))
+
+  uniform-before : (post : After) → fiber delay post ≃ Uniform post
+  uniform-before post = isoToEquiv (iso (observe post) (issue post) (λ _ → refl)
+                                      (λ { (pre , p) → recover pre p }))
+
+open import Cubical.Data.Bool using (Bool; false; true; true≢false)
+open import Cubical.Data.Unit.Base using (Unit; tt)
+
+-- A disjoint arrival exposes the quantifier order. The old callback has
+-- a valid ticket. Every reply in the grown chart still has a valid ticket.
+-- No ticket can be issued for this chart before the resident receives a reply.
+module NewAddress where
+  nowhere : ⊥ → Unit
+  nowhere ()
+  Reply = Pushout nowhere nowhere
+
+  required : Reply → Bool
+  required (inl _) = false
+  required (inr _) = true
+  required (push () i)
+
+  module Ticket = Issuance Reply Bool (λ z t → t ≡ required z)
+  module Former = Issuance Unit Bool (λ x t → t ≡ required (inl x))
+
+  old-warrant : Former.Before
+  old-warrant = false , (λ _ → refl)
+
+  reply-local : Ticket.After
+  reply-local z = required z , refl
+
+  cannot-preissue : Ticket.Before → ⊥
+  cannot-preissue (w , cert) = true≢false (sym (cert (inr tt)) ∙ cert (inl tt))
+
+  cannot-uniformize : Ticket.Uniform reply-local → ⊥
+  cannot-uniformize same = cannot-preissue (Ticket.issue reply-local same .fst)
