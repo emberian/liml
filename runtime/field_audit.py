@@ -1,4 +1,5 @@
 """Replay the field turns accepted by this custodian at their recorded cuts."""
+from calculus.check import check
 from calculus.notation import fields, nat
 from . import field_provenance, field_store, growing_requests, json_words, observed_run
 from .capsule_store import first_event, packed
@@ -35,9 +36,9 @@ def initial(store, state, birth):
     return result["revision"], decision.get("archive"), result if decision["status"] == "returned" else None
 
 
-def audit(store, branch, state, req):
-    fields(req, ["op", "branch"])
+def replay(store, branch, state, *, at_revision=None):
     start, archive, completed = initial(store, state, first_event(store, branch))
+    pinned = archive if start == at_revision else None
     revision = start
     turns = []
     runs = {entry["index"]: entry["run"] for entry in state.get("input_runs", [])}
@@ -70,6 +71,10 @@ def audit(store, branch, state, req):
         if value != event["value"]:
             raise ValueError("submitted field differs from the observed value")
         cut = growing_requests.current_cut(store, event["cut_version"])
+        asked = field_store.judge(store, cut, [], archive=archive)
+        if asked["status"] != "awaiting-field":
+            raise ValueError("accepted field had no open question at its recorded cut")
+        field_store.check_receipt(state["base"], asked)
         decision = field_store.judge(store, cut, [value], archive=archive)
         if decision["status"] not in ("awaiting-field", "returned"):
             raise ValueError("field was refused at its recorded cut")
@@ -78,13 +83,44 @@ def audit(store, branch, state, req):
         if packed(outcome) != packed(json_words.loads(slot[1])):
             raise ValueError("field retry receipt differs from the worker at its original cut")
         turns.append(dict(revision=revision, submission=intent, value=value,
-                          cut_version=cut["version"], address=decision["address"]))
+                          cut_version=cut["version"], input_address=asked["address"],
+                          address=decision["address"]))
         revision += 1
         archive = decision.get("archive")
+        if revision == at_revision:
+            pinned = archive
         completed = outcome if decision["status"] == "returned" else None
     count, = store.db.execute("SELECT count(*) FROM field_inputs WHERE branch=?", (branch,)).fetchone()
     if (count != len(turns) or revision != state["revision"] or archive != state["archive"]
             or packed(completed) != packed(state["completed"])):
         raise ValueError("the persisted field branch differs from its replay")
-    return dict(op="field-history", inherited_revision=start, revision=revision,
-                turns=turns, completed=completed)
+    history = dict(op="field-history", inherited_revision=start, revision=revision,
+                   turns=turns, completed=completed)
+    return history, pinned
+
+
+def audit(store, branch, state, req):
+    fields(req, ["op", "branch"])
+    history, _ = replay(store, branch, state)
+    return history
+
+
+def future(store, req):
+    """Check an archived forecast or author one at an open, journaled revision."""
+    cut = growing_requests.current_cut(store)
+    if "archive" in req:
+        fields(req, ["op", "archive"])
+        outcome = check(dict(req, facts=cut["facts"]), kernel=store.kernel)
+        return dict(outcome, cut_version=cut["version"])
+    fields(req, ["op", "branch", "revision", "arity", "slots", "certificate"])
+    branch, revision = nat(req["branch"]), nat(req["revision"])
+    state = store.state(decimal_text(branch))
+    if state.get("kind") != "fields":
+        raise ValueError("framed futures require a field branch")
+    _, archive = replay(store, decimal_text(branch), state, at_revision=revision)
+    if archive is None:
+        raise ValueError("the branch has no open field checkpoint at that revision")
+    claim = {k: req[k] for k in ("op", "arity", "slots", "certificate")}
+    outcome = check(dict(claim, facts=cut["facts"], field=archive), kernel=store.kernel)
+    return dict(outcome, cut_version=cut["version"],
+                pin=dict(world=store.world, branch=branch, revision=revision))
