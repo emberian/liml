@@ -92,9 +92,9 @@ class ChartSafetyWorker(WordWorker):
     def solve(self, states, charts):
         return _read_certificate(self.exchange(_game(1, states, charts)))
 
-    def check(self, states, charts, certificate):
+    def _check(self, opcode, states, charts, certificate):
         try:
-            words = _game(2, states, charts)
+            words = _game(opcode, states, charts)
             _write_certificate(words, certificate)
         except ValueError:
             return False
@@ -102,6 +102,14 @@ class ChartSafetyWorker(WordWorker):
         if reply not in ([1], [0]):
             raise RuntimeError("invalid result from the chart safety certificate checker")
         return reply == [1]
+
+    def check(self, states, charts, certificate):
+        """Audit regions, local strategies, chart coherence and decreasing loss ranks."""
+        return self._check(3, states, charts, certificate)
+
+    def verify_canonical(self, states, charts, certificate):
+        """Compare against the solver's deterministic choice and least ranks."""
+        return self._check(2, states, charts, certificate)
 
 
 def solve_native(states, charts):
@@ -112,3 +120,8 @@ def solve_native(states, charts):
 def check_native(states, charts, certificate):
     with ChartSafetyWorker() as worker:
         return worker.check(states, charts, certificate)
+
+
+def verify_canonical(states, charts, certificate):
+    with ChartSafetyWorker() as worker:
+        return worker.verify_canonical(states, charts, certificate)
