@@ -1,0 +1,5 @@
+.hol/
+*Theory.*
+*.uo
+*.ui
+dev/*.sml
