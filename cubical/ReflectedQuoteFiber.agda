@@ -56,6 +56,35 @@ module For {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
     (Σ[ p ∈ Q.requote z ≡ z ] cong Q.reopen p ≡ Q.reopen-emit (Q.reopen z))
   quotation-fiber {Γ} {a} = Split.classify (Q.emit {Γ} {a}) Q.reopen Q.reopen-emit
 
+  module Splices {Γ : Q.S.Con} (a : Q.S.Ty Γ) where
+    private module S = Q.S
+
+    Probe : Type ℓ
+    Probe = (Δ : S.Con) (σ : S.Sub Δ Γ) → S.Tm Δ (S.pull a σ)
+
+    quote-all : S.Tm Γ a → Probe
+    quote-all t Δ σ = S.splice (S.box Γ t) σ
+
+    read : Probe → S.Tm Γ a
+    read F = subst (S.Tm Γ) (S.ty-id a) (F Γ S.ident)
+
+    Agreement : Probe → Type ℓ
+    Agreement F = (Δ : S.Con) (σ : S.Sub Δ Γ) → quote-all (read F) Δ σ ≡ F Δ σ
+
+    -- All substitutions test the proposed family. Only the identity
+    -- experiment enters the higher equation, after correcting its type.
+    Normalized : (F : Probe) → Agreement F → Type ℓ
+    Normalized F p = cong (subst (S.Tm Γ) (S.ty-id a)) (p Γ S.ident)
+                   ≡ Q.reopen-emit (read F)
+
+    all-context-splice-fiber : (F : Probe) →
+      fiber quote-all F ≃ Σ (Agreement F) (Normalized F)
+    all-context-splice-fiber F = Split.classify quote-all read Q.reopen-emit F ∙ₑ
+      isoToEquiv (iso
+        (λ v → (λ Δ σ i → v .fst i Δ σ) , v .snd)
+        (λ v → (λ i Δ σ → v .fst Δ σ i) , v .snd)
+        (λ _ → refl) (λ _ → refl))
+
 -- For the identity retraction of the circle the loop is a candidate path.
 -- Its winding prevents it from having the coherence required of a presentation.
 module CircleExample where
