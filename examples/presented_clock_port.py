@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from calculus.clock_predicate import declaration
 from examples.scoped_family import WEST_FACT, policy
-from examples.scoped_itinerary import DONOR, MID, members
+from examples.scoped_itinerary import DONOR, MID, PORT, members
 from examples.scoped_observation_factor import DESK, ROOTS, prepare
 from examples.scoped_operation import call, var
 from runtime import clock_port, json_words
@@ -44,12 +44,12 @@ def source():
                                            ["explain", explains.source()]]}
 
 
-def fund(directory):
-    first, second, old = prepare(directory, middle=MIDDLE)
+def fund(directory, *, station=MID, end=PORT):
+    first, second, old = prepare(directory, middle=MIDDLE, middle_station=station, end_station=end)
     facts = ([[401, 0, k] for k in range(2)] + [[402, 0, j] for j in range(6)]
              + [[403, j, k] for j in range(6) for k in range(2)])
-    with Mesh({MID: members(directory)[MID]}) as mesh:
-        head = mesh.invoke(MID, {"op": "set-scoped-authority", "branch": DESK, "ticket": old,
+    with Mesh({station: members(directory)[station]}) as mesh:
+        head = mesh.invoke(station, {"op": "set-scoped-authority", "branch": DESK, "ticket": old,
                                 "replay_policy": policy(WEST_FACT), "live_policy": policy(*facts)})["ticket"]
     return {"first": first, "second": second, "owner": {"branch": DESK, "ticket": head, "roots": ROOTS}, "origin": 0}
 

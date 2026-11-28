@@ -43,28 +43,28 @@ def publish(mesh, world, branch, head, receipt, root):
                                "source": CASE, "origin": receipt, "before": reader, "after": reader})
 
 
-def prepare(directory, *, middle=B):
+def prepare(directory, *, middle=B, middle_station=MID, end_station=PORT):
     desks = members(directory)
     replay = policy(WEST_FACT)
     home = {"world": HOME, "branch": 1, "root": 61}
-    first_seal = {"world": MID, "branch": 3, "root": 62}
-    second_seal = {"world": PORT, "branch": 5, "root": 64}
+    first_seal = {"world": middle_station, "branch": 3, "root": 62}
+    second_seal = {"world": end_station, "branch": 5, "root": 64}
     with Mesh(desks) as mesh:
         mesh.invoke(DONOR, {"op": "publish-witnesses", "root": CATALOG, "candidates": [WEST_FACT[-1]]})
         # Both stations start from exactly the same settled B receipt.
         # A fresh purchase would create a distinct paid ticket at the seam.
         b = survey_return(mesh, HOME, 1, 0, grants([CASE, middle]))
         event = mint(mesh, HOME, 1, b, middle)
-        a = mesh.carry_scoped(HOME, 1, home["root"], MID, 3, replay_policy=replay, live_policy=grants([CASE, A]))
-        c = mesh.carry_scoped(HOME, 1, home["root"], PORT, 5, replay_policy=replay, live_policy=grants([CASE, C]))
+        a = mesh.carry_scoped(HOME, 1, home["root"], middle_station, 3, replay_policy=replay, live_policy=grants([CASE, A]))
+        c = mesh.carry_scoped(HOME, 1, home["root"], end_station, 5, replay_policy=replay, live_policy=grants([CASE, C]))
         paid = origin(mesh, home, event)
-        first = publish(mesh, MID, 3, a, paid, 91)
-        second = publish(mesh, PORT, 5, c, paid, 92)
+        first = publish(mesh, middle_station, 3, a, paid, 91)
+        second = publish(mesh, end_station, 5, c, paid, 92)
         if first["source_ticket"] != second["source_ticket"] or first["old_pairs"] != second["old_pairs"]:
             raise ValueError("the publications do not share the paid middle occurrence table")
 
-        mesh.carry_scoped(MID, 3, first_seal["root"], PORT, 4, replay_policy=replay, live_policy=grants([CASE, middle]))
-        owner = mesh.carry_scoped(PORT, 5, second_seal["root"], MID, DESK,
+        mesh.carry_scoped(middle_station, 3, first_seal["root"], end_station, 4, replay_policy=replay, live_policy=grants([CASE, middle]))
+        owner = mesh.carry_scoped(end_station, 5, second_seal["root"], middle_station, DESK,
                                   replay_policy=replay, live_policy=policy(*BASE))
 
     return ({"seal": first_seal, "observation": first, "reverse": True}, {"seal": second_seal, "observation": second},
