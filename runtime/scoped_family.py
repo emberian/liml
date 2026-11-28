@@ -234,7 +234,8 @@ def _family_subject(kernel, family, row, journal):
     return slots, words
 
 
-def _family_admission(kernel, slots, words, facts):
+def current_grounds(kernel, slots, facts):
+    """Return distinct required and unpaid triples, in their first active site order."""
     # Resolve the runtime dependency after the vat and its source forms load.
     from calculus.check import check
 
@@ -244,14 +245,20 @@ def _family_admission(kernel, slots, words, facts):
             raise Refused("family evidence requires ground fact triples")
         cut.append([_nat(n) for n in triple])
 
+    required = tuple(dict.fromkeys(tuple(slot[1:]) for slot in slots))
     missing = []
-    for root, question, witness in dict.fromkeys(slot[1:] for slot in slots):
+    for root, question, witness in required:
         fact = [root, question, witness]
         judgment = {"op": "check", "context": [], "facts": cut, "term": {"known": fact},
                     "type": {"ground": [{"lit": root}, {"lit": question}]}}
         if not check(judgment, kernel=kernel)["accepted"]:
             missing.append((root, question, witness))
-    return FamilyCheck(slots, tuple(missing), None if missing else words)
+    return required, tuple(missing)
+
+
+def _family_admission(kernel, slots, words, facts):
+    _, missing = current_grounds(kernel, slots, facts)
+    return FamilyCheck(slots, missing, None if missing else words)
 
 
 def assess(kernel, family, row, journal, facts):

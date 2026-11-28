@@ -284,8 +284,18 @@ def handle(store, branch, state, req):
         fields(req, ["op", "branch", "root"])
         return seal(store, branch, state, req["root"])
     if op in ("inspect-scoped", "reopen-scoped"):
-        fields(req, ["op", "branch"])
+        fields(req, ["op", "branch"], ["residual"] if op == "reopen-scoped" else [])
+        if type(req.get("residual", False)) is not bool:
+            raise Refused("residual must be a Boolean")
         if op == "reopen-scoped":
             scoped_lineage.verify(store, state["image"], state.get("lineage", []), state["replay_policy"])
-        return observation(store, branch, state)
+        head = observation(store, branch, state)
+        if req.get("residual"):
+            from .scoped_family import current_grounds
+            head["residual"] = None
+            if head["status"] == "family-wait":
+                cut = [*state["live_policy"].get("grounds", []), *state.get("ground_payments", [])]
+                required, missing = current_grounds(store.kernel, head["event"]["claims"], cut)
+                head["residual"] = {"required": list(map(list, required)), "missing": list(map(list, missing))}
+        return head
     raise Refused("unknown scoped session operation")
