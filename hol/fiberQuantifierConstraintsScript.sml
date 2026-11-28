@@ -184,3 +184,37 @@ Theorem fql_possible:
 Proof simp[fqg_find_exact,fql_solvable,fqg_ok_def,fqg_true_def] >> metis_tac[]
 QED
 
+(* Count literal occurrences, including duplicates. No witness expansion or
+   products of alternatives occur when constructing the solver instance. *)
+Triviality fql_unit_count:
+  !xs. LENGTH (FLAT (MAP (λx. [(b:bool,x:num)]) xs)) = LENGTH xs
+Proof Induct >> simp[]
+QED
+Triviality fql_row_count:
+  LENGTH (FLAT (fql_rows c)) = LENGTH (fql_members c) /\
+  LENGTH (fql_rows c) <= 1 + LENGTH (fql_members c)
+Proof Cases_on `c` >> rw[fql_rows_def,fql_members_def,fql_unit_count] >> simp[]
+QED
+Triviality fql_support_count:
+  !cs. LENGTH (FLAT (FLAT (MAP fql_rows cs))) = LENGTH (fql_keys cs) /\
+       LENGTH (FLAT (MAP fql_rows cs)) <= LENGTH cs + LENGTH (fql_keys cs)
+Proof
+  Induct >> simp[fql_keys_def,FLAT_APPEND,fql_row_count] >>
+  gen_tac >> mp_tac (Q.INST [`c` |-> `h`] fql_row_count) >>
+  fs[fql_keys_def] >> decide_tac
+QED
+Triviality fql_pin_count:
+  !xs. LENGTH (FLAT (fql_pins xs p)) <= LENGTH xs /\
+       LENGTH (fql_pins xs p) <= LENGTH xs
+Proof
+  Induct >> simp[fql_pins_def] >> gen_tac >> Cases_on `p h` >> simp[] >> decide_tac
+QED
+Theorem fql_solver_size:
+  LENGTH (FLAT (fql_solver claims p)) <= 2 * LENGTH (fql_keys claims) /\
+  LENGTH (fql_solver claims p) <= LENGTH claims + 2 * LENGTH (fql_keys claims)
+Proof
+  simp[fql_solver_def,FLAT_APPEND] >>
+  mp_tac (Q.SPEC `claims` fql_support_count) >>
+  mp_tac (Q.SPEC `fql_keys claims` fql_pin_count) >> decide_tac
+QED
+
