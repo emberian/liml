@@ -114,7 +114,7 @@ For a synchronous return, `resume-conversion` uses the request’s archived repl
 
 ## Receive typed fields after a reply
 
-An issued request can carry a finite program for receiving further fields. In the example, the native conversion pulls the first reply 203 back to 202. The field program asks for a natural named `statement`. If the sender chooses 0, the program returns the original clock code. Otherwise it asks for a witness at `Ground(8, statement)` and returns that witness at the same type. Choosing 42 therefore produces the address `["ground", 8, 42]`; choosing 43 produces a different query from the same source.
+A custodian can attach a finite program for receiving further fields to a completed conversion. The original callback and its result type were fixed at issue. The first field checkpoint seals the new program alongside that issued request and its actual reply. In the example, the native conversion pulls the first reply 203 back to 202. The field program asks for a natural named `statement`. If the sender chooses 0, the program returns the original clock code. Otherwise it asks for a witness at `Ground(8, statement)` and returns that witness at the same type. Choosing 42 therefore produces the address `["ground", 8, 42]`; choosing 43 produces a different query from the same source.
 
 ```sh
 python3 -m calculus.check calculus/examples/capture-conversion.json > /tmp/liml-captured.json
