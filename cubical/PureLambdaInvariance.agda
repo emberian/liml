@@ -59,6 +59,9 @@ weaken-extend r s η a (vs v) = compose-env r s η v
 mutual
   eval-good : (t : Term Γ A) (η : Env Γ Δ) → GoodEnv η → Good A (eval t η)
   eval-good (var v) η gη = gη v
+  eval-good (pairT t u) η gη = eval-good t η gη , eval-good u η gη
+  eval-good (firstT t) η gη = fst (eval-good t η gη)
+  eval-good (secondT t) η gη = snd (eval-good t η gη)
   eval-good (app {A} f a) η gη = goodApp (eval-good f η gη) idR (eval a η) (eval-good a η gη)
   eval-good {Γ = Γ} {Δ = Δ} (lam {A} {B} b) η gη =
     goodFun keep congruent natural
@@ -87,6 +90,10 @@ mutual
   eval-resp : (t : Term Γ A) (η θ : Env Γ Δ) → GoodEnv η → GoodEnv θ → RelEnv η θ →
     Rel A (eval t η) (eval t θ)
   eval-resp (var v) η θ gη gθ e = e v
+  eval-resp (pairT t u) η θ gη gθ e =
+    eval-resp t η θ gη gθ e , eval-resp u η θ gη gθ e
+  eval-resp (firstT t) η θ gη gθ e = fst (eval-resp t η θ gη gθ e)
+  eval-resp (secondT t) η θ gη gθ e = snd (eval-resp t η θ gη gθ e)
   eval-resp (app f a) η θ gη gθ e = app-resp (eval f η) (eval f θ) idR (eval a η) (eval a θ)
     (eval-good f θ gθ) (eval-resp f η θ gη gθ e)
     (eval-good a η gη) (eval-good a θ gθ) (eval-resp a η θ gη gθ e)
@@ -98,6 +105,9 @@ mutual
   eval-natural : (t : Term Γ A) (η : Env Γ Δ) → GoodEnv η → (r : Ren Δ Θ) →
     Rel A (renV {A = A} r (eval t η)) (eval t (weakenEnv r η))
   eval-natural (var v) η gη r = relRefl _ _
+  eval-natural (pairT t u) η gη r = eval-natural t η gη r , eval-natural u η gη r
+  eval-natural (firstT t) η gη r = fst (eval-natural t η gη r)
+  eval-natural (secondT t) η gη r = snd (eval-natural t η gη r)
   eval-natural (lam {A} b) η gη r s a ga = eval-resp b _ _
     (extend-good (weakenEnv (thenR r s) η) (weaken-good (thenR r s) η gη) a ga)
     (extend-good (weakenEnv s (weakenEnv r η)) (weaken-good s (weakenEnv r η) (weaken-good r η gη)) a ga)
@@ -117,6 +127,10 @@ eval-renaming-env : (t : Term Γ A) (r : Ren Γ Δ) (η : Env Δ Θ) (θ : Env �
   GoodEnv η → GoodEnv θ → (∀ {C} (v : Var Γ C) → Rel C (η (r v)) (θ v)) →
   Rel A (eval (rename r t) η) (eval t θ)
 eval-renaming-env (var v) r η θ gη gθ e = e v
+eval-renaming-env (pairT t u) r η θ gη gθ e =
+  eval-renaming-env t r η θ gη gθ e , eval-renaming-env u r η θ gη gθ e
+eval-renaming-env (firstT t) r η θ gη gθ e = fst (eval-renaming-env t r η θ gη gθ e)
+eval-renaming-env (secondT t) r η θ gη gθ e = snd (eval-renaming-env t r η θ gη gθ e)
 eval-renaming-env (app f a) r η θ gη gθ e =
   app-resp (eval (rename r f) η) (eval f θ) idR (eval (rename r a) η) (eval a θ)
     (eval-good f θ gθ) (eval-renaming-env f r η θ gη gθ e)

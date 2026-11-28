@@ -27,6 +27,8 @@ extendedFresh i v = extendedFreshAt v i
 mutual
   neutral-stable : (n : Ne Γ A) → eval (embedNe n) fresh ≡ reflect n
   neutral-stable (head x) = refl
+  neutral-stable (firstN n) = cong fst (neutral-stable n)
+  neutral-stable (secondN n) = cong snd (neutral-stable n)
   neutral-stable {A = B} (_·_ {A} n a) =
     cong (λ h → h idR (eval (embed a) fresh)) (neutral-stable n) ∙
     cong (reflect {A = B}) (cong₂ _·_ (neId n) (normal-stable a))
@@ -34,6 +36,7 @@ mutual
   normal-stable : (a : Nf Γ A) → nf (embed a) ≡ a
   normal-stable (atomK n) = cong atomK (neutral-stable n)
   normal-stable (atomT n) = cong atomT (neutral-stable n)
+  normal-stable (pairN a b) = cong₂ pairN (normal-stable a) (normal-stable b)
   normal-stable {Γ = Γ} (abs {A} {B} b) = cong abs
     ((λ i → quoteV {A = B} (eval (embed b) (extendedFresh {Γ} {A} i))) ∙ normal-stable b)
 

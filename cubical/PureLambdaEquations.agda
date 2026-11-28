@@ -19,6 +19,10 @@ eval-substitution : (t : Term Γ A) (σ : Sub Γ Δ)
   → (∀ {C} (v : Var Γ C) → Rel C (eval (σ v) η) (θ v))
   → Rel A (eval (substT σ t) η) (eval t θ)
 eval-substitution (var v) σ η θ gη gθ h = h v
+eval-substitution (pairT t u) σ η θ gη gθ h =
+  eval-substitution t σ η θ gη gθ h , eval-substitution u σ η θ gη gθ h
+eval-substitution (firstT t) σ η θ gη gθ h = fst (eval-substitution t σ η θ gη gθ h)
+eval-substitution (secondT t) σ η θ gη gθ h = snd (eval-substitution t σ η θ gη gθ h)
 eval-substitution (app f a) σ η θ gη gθ h =
   app-resp (eval (substT σ f) η) (eval f θ) idR (eval (substT σ a) η) (eval a θ)
     (eval-good f θ gθ) (eval-substitution f σ η θ gη gθ h)
@@ -46,6 +50,13 @@ equations-valid {A = A} {t = t} eq-refl η gη = relRefl A (eval t η)
 equations-valid {A = A} (eq-sym e) η gη = relSym A _ _ (equations-valid e η gη)
 equations-valid {A = A} (eq-trans e d) η gη =
   relTrans A _ _ _ (equations-valid e η gη) (equations-valid d η gη)
+equations-valid (eq-pair e d) η gη = equations-valid e η gη , equations-valid d η gη
+equations-valid (eq-first e) η gη = fst (equations-valid e η gη)
+equations-valid (eq-second e) η gη = snd (equations-valid e η gη)
+equations-valid {A = A} (eq-beta-first t u) η gη = relRefl A (eval t η)
+equations-valid {A = B} (eq-beta-second t u) η gη = relRefl B (eval u η)
+equations-valid (eq-eta-pair {A} {B} t) η gη =
+  relRefl A (fst (eval t η)) , relRefl B (snd (eval t η))
 equations-valid (eq-lam e) η gη r a ga =
   equations-valid e (extend (weakenEnv r η) a)
     (extend-good (weakenEnv r η) (weaken-good r η gη) a ga)
@@ -69,6 +80,12 @@ equations-valid (eq-eta {A} {B} f) η gη r a ga =
   where
     η' = extend (weakenEnv r η) a
     gη' = extend-good (weakenEnv r η) (weaken-good r η gη) a ga
+
+-- Two observations suffice even for open products with function components.
+pair-extensionality : {t u : Term Γ (A ⊗ B)} →
+  firstT t ≈ firstT u → secondT t ≈ secondT u → t ≈ u
+pair-extensionality {t = t} {u = u} first second =
+  eq-trans (eq-eta-pair t) (eq-trans (eq-pair first second) (eq-sym (eq-eta-pair u)))
 
 nf-invariant : {t u : Term Γ A} → t ≈ u → nf t ≡ nf u
 nf-invariant {A = A} {t = t} {u = u} e =
