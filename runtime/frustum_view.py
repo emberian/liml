@@ -268,6 +268,13 @@ class NeedBaseline:
         return (2, self.stream, self.revision)
 
 
+@dataclass(frozen=True)
+class RejectedInput:
+    """The transport delivered an occurrence whose body was invalid."""
+    def words(self):
+        return (3,)
+
+
 def decode_patch(packet):
     ws = _words(packet)
     if len(ws) >= 4 and ws[0] == 0 and len(ws) == 4 + ws[3]:
@@ -278,6 +285,8 @@ def decode_patch(packet):
             return ScreenSplice(ws[1], ws[2], ws[3], ws[5:end], ws[end + 1:])
     if len(ws) == 3 and ws[0] == 2:
         return NeedBaseline(ws[1], ws[2])
+    if ws == (3,):
+        return RejectedInput()
     raise Refused("invalid screen receipt")
 
 

@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 from runtime import frustum_view
 from runtime.frustum_view import (
-    NeedBaseline, RankedViewport, SceneAuthority, ScreenFrame, ScreenSplice,
+    NeedBaseline, RankedViewport, RejectedInput, SceneAuthority, ScreenFrame, ScreenSplice,
     decode_patch, mesh, outside,
 )
 from runtime.vat import Refused
@@ -96,6 +96,18 @@ class RankedFrustumTests(unittest.TestCase):
         before["chunks"] = [[1], [1]]  # same screen and source object count
         with self.assertRaises(Refused):
             RankedViewport.restore(before)
+
+    def test_rejected_body_is_a_display_status_and_never_a_source_edit(self):
+        status = RejectedInput()
+        self.assertEqual(status.words(), (3,))
+        self.assertEqual(decode_patch(status.words()), status)
+        with self.assertRaises(Refused):
+            decode_patch((3, 1))
+        view = RankedViewport()
+        before = view.snapshot()
+        with self.assertRaises(Refused):
+            view.apply(status.words())
+        self.assertEqual(view.snapshot(), before)
 
     def test_only_the_changed_subtrees_are_shaded_or_materialized(self):
         source = SceneAuthority(1, [mesh(2)] * 4096 + [outside(*range(2000))])
