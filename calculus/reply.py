@@ -77,7 +77,9 @@ def field_verdict(doc, reply):
     if reply[:1] == [10]:
         reason = conversion_verdict({"op": "return-conversion"}, reply[1:])
         return dict(status="conversion-blocked", accepted=False, cause=reason)
-    if reply[:1] in ([0], [2], [6]):
+    if reply == [0]:
+        return dict(status="invalid-stream", accepted=False)
+    if reply[:1] in ([2], [6]):
         return conversion_verdict({"op": "return-conversion"}, reply)
     if len(reply) < 13 or reply[0] not in (8, 9) or reply[1] != 1:
         raise RuntimeError("unexpected dependent field result; build the current worker")
