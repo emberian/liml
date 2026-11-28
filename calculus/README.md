@@ -157,6 +157,40 @@ The compiler emits forward jumps between ordinary opcode 33 rows. Fuel pays for 
 
 The two-vat example transfers the suspended program at PC 2. The receiver issues from an older frame, withdraws a warrant, and receives the missing-fact result at PC 5. A restarted receiver restores the warrant and finishes without contacting the sender. Run `python3 examples/historical_conversion.py --capture DIRECTORY` followed by `--resume DIRECTORY` to separate the two sessions. A retry of the same journal revision returns its recorded result. The next revision uses the receiver's current facts. [Two-vat example](../examples/historical_conversion.py)
 
+## Publish a partially applied conversion function
+
+```sh
+python3 examples/portable_conversion_function.py
+```
+
+The example publishes a function that chooses between two scripts by reading field 4 of the receiving vat’s live offer. Its author supplies the first script, which returns 21 against a captured swap offer. The remaining value has type `Script → Script`. A second author supplies the other script, which returns 30 against a captured idle offer. Each author calls their own capture `{"cap":0}`. Applying the function relocates those references into the combined capture pool. The returned script runs against the receiver’s current facts through opcode 33. [Executable example](../examples/portable_conversion_function.py)
+
+| Receiver’s live clock | Selected offer | Result without the swap warrant |
+| --- | --- | --- |
+| Idle (2) | Swap offer captured by the function’s author | The return reports missing fact `[1,7,13]`. Restoring it lets reply 21 return 20 at its source. |
+| Swap (3) | Idle offer captured by the argument’s author | Reply 30 returns 30 under the same revoked cut. |
+
+The outer lambda in the example binds the saved script and the inner lambda binds the argument. Inside the inner body, `{"var":1}` selects the outer binding and `{"var":0}` selects the inner one. The guard’s `{"addr":"now"}` reads the application’s live history. A `{"do":[{"addr":{"cap":0}},{"return":21}]}` action selects the captured frame even when the receiver has its own offer at the head of that history.
+
+To work with the same two values as files, capture the swapped and idle frames from the historical conversion script. The two authored expressions can be edited independently. [Partial application](examples/clock-chooser.json) · [Script argument](examples/idle-return-function.json)
+
+```sh
+sources=calculus/examples
+python3 -m calculus.script "$sources/historical-conversion.json" --fuel 3 > swap.json
+python3 -m calculus.script "$sources/historical-conversion.json" --fuel 2 > idle.json
+python3 -m calculus.conversion_functions form "$sources/clock-chooser.json" --capture swap.json 0 > choose.json
+python3 -m calculus.conversion_functions form "$sources/idle-return-function.json" --capture idle.json 0 > argument.json
+python3 -m calculus.conversion_functions inspect choose.json
+python3 -m calculus.conversion_functions apply choose.json argument.json > application.json
+python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["facts"]))' < "$sources/historical-conversion.json" > current.json
+python3 -m calculus.conversion_functions run application.json --live idle.json --facts current.json
+python3 -m calculus.conversion_functions run application.json --live swap.json --facts current.json
+```
+
+`form` numbers its captured frames in command-line order. Depth zero selects the checkpoint’s most recent frame. `inspect` recovers the body and lexical environment from the saved word list. Both `run` commands use the same application file. Changing only the live history changes the selected reply from 21 to 30.
+
+Use `--publish DIRECTORY` to stop after both applications have received a decision. Run `--restore DIRECTORY` to restore the warrant and settle the paused receiver with its own journal. Use `start-function` to form a value, `carry_function` to transfer it and `apply-function` to create a new value. Then `instantiate-function` links a script value to a pinned live history for `run-script`.
+
 ## Synthesize a policy from what the resident can observe
 
 ```sh
