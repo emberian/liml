@@ -22,13 +22,15 @@ def _hash(word):
 
 def _ticket(value, prefix):
     required = ["format", "world", "branch", "revision", "epoch", "origin", "authority", "image"]
-    fields(value, required + (["lineage"] if prefix else []))
+    fields(value, required + (["lineage"] if prefix else []), ["ground_payments"])
     if value["format"] != "scoped-ticket/1":
         raise Refused("unknown scoped lineage ticket")
     for key in ("world", "branch", "revision", "epoch"):
         nat(value[key])
     for key in ("authority", "image"):
         _hash(value[key])
+    if "ground_payments" in value:
+        _hash(value["ground_payments"])
     if prefix and value["lineage"] != digest(prefix):
         raise Refused("scoped parent ticket differs from its edit history")
 

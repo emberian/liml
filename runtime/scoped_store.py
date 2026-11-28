@@ -1,7 +1,7 @@
 """Durable custody of a replayable lexical operation session."""
 
 from calculus.notation import fields, nat
-from . import json_words, scoped_checkpoint, scoped_lineage
+from . import json_words, scoped_checkpoint, scoped_ground_origins, scoped_lineage
 from .capsule_store import digest, first_event, packed
 from .language import decimal_integer, decimal_text
 from .vat import Refused
@@ -99,6 +99,9 @@ def seal(store, branch, state, root):
                "revision": len(state["image"]["turns"]), "image": state["image"], "parent": state["origin"]}
     if state.get("lineage"):
         archive["lineage"] = state["lineage"]
+    origins = scoped_ground_origins.export(store, branch, state, root)
+    if origins:
+        archive["ground_origins"] = origins
     store.db.execute("INSERT INTO roots VALUES (?,?)", (key, packed({"kind": "scoped", "archive": archive})))
     store.event(branch, op="seal-scoped", root=root, revision=archive["revision"])
     return archive
@@ -133,7 +136,8 @@ def check_parent(store, archive):
 def install(store, branch, req):
     fields(req, ["op", "branch", "archive", "live_policy", "replay_policy"])
     selected = policies(req)
-    archive = fields(req["archive"], ["format", "world", "branch", "root", "revision", "image", "parent"], ["lineage"])
+    archive = fields(req["archive"], ["format", "world", "branch", "root", "revision", "image", "parent"],
+                     ["lineage", "ground_origins"])
     origin = pin(archive)
     if archive["format"] != "scoped-seal/1" or origin["world"] == store.world:
         raise Refused("expected a scoped seal from another custodian")
@@ -154,6 +158,7 @@ def install(store, branch, req):
     # Each occupant pays its own replay policy, including on an existing pin.
     lineage = archive.get("lineage", [])
     scoped_lineage.verify(store, image, lineage, selected["replay_policy"], archive=archive)
+    scoped_ground_origins.validate(archive, store)
     if stored is None:
         store.db.execute("INSERT INTO scoped_imports VALUES (?,?,?)", (*key, encoded))
     return register(store, branch, registration, image, origin, selected, lineage)

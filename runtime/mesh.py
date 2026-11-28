@@ -10,6 +10,7 @@ if __name__ == "__main__":
 from cluster.host import Worker
 from runtime import json_words, scoped_checkpoint
 from runtime.membrane_router import MembraneRoutes
+from runtime.scoped_transport_routes import ScopedTransportRoutes
 from runtime.language import decimal_integer, decimal_text
 
 _INHERIT_SELECTION = object()
@@ -20,7 +21,7 @@ def local_member(world, database):
     return {"argv": [sys.executable, str(vat), "--store", str(database), "--world", decimal_text(world)]}
 
 
-class Mesh(MembraneRoutes):
+class Mesh(MembraneRoutes, ScopedTransportRoutes):
     """Member journals own pending calls and outcomes. The router can be restarted."""
 
     def __init__(self, members):
@@ -53,7 +54,7 @@ class Mesh(MembraneRoutes):
                 and ("generation" in request or "delegate" in request)):
             raise ValueError("route a membrane writer turn from its addressed custodian")
         if not isinstance(request, dict) or request.get("op") in (
-                "deliver-scoped-ground", "install-circle-warrant", "install-membrane", "seal-membrane",
+                "deliver-scoped-ground", "settle-scoped-transport", "install-circle-warrant", "install-membrane", "seal-membrane",
                 "import-membrane-proposal", "membrane-question",
                 "deliver-membrane", "read-channel", "recall-channel",
                 "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness",

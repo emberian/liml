@@ -1,7 +1,7 @@
 """Address a Candle membership proof to one missing ground of a parked scoped call."""
 from candle import common
 from calculus.notation import fields, nat
-from . import json_words, scoped_store
+from . import json_words, scoped_ground_origins, scoped_store
 from .capsule_store import digest, packed
 from .language import decimal_integer, decimal_text
 from .vat import Refused
@@ -43,7 +43,7 @@ def deposit(state, fact):
     state["ground_payments"] = sorted([*state.get("ground_payments", []), fact])
 
 
-def _subject(store, branch, state, fact):
+def _subject(store, branch, state, fact, *, remember=False):
     if state.get("kind") != "scoped" or not isinstance(fact, list) or len(fact) != 3:
         raise Refused("expected a scoped call and a ground triple")
     root, key, value = map(nat, fact)
@@ -71,27 +71,39 @@ def _subject(store, branch, state, fact):
     scope = [54, 1, store.world, owner, state["epoch"], provider["world"], provider["root"],
              *fact, *_digest_words([state["origin"], state.get("lineage", []), state["image"]]), *_digest_words(rule)]
     common.validate_claim(scope, cases)
+    if remember:
+        scoped_ground_origins.remember_rule(store, branch, rule)
     return {"caller": store.world, "branch": owner, "world": provider["world"],
             "root": provider["root"], "candidate": value, "claim": {"scope": scope, "cases": cases}}
 
 
-def question(store, req):
-    fields(req, ["op", "branch", "ticket", "fact"])
-    branch = decimal_text(nat(req["branch"]))
-    state = store.state(branch)
-    if state.get("kind") != "scoped" or packed(scoped_store.ticket(store, branch, state)) != packed(req["ticket"]):
+def issued_subject(store, branch, state, ticket, fact):
+    if state.get("kind") != "scoped" or packed(scoped_store.ticket(store, branch, state)) != packed(ticket):
         raise Refused("stale or foreign scoped ground ticket")
-    body = _subject(store, branch, state, req["fact"])
+    return _subject(store, branch, state, fact, remember=True)
+
+
+def reserve(store, branch, body):
+    """Direct and residual offers share the donor's (owner, branch, slot) address space."""
     subject = packed(body)
     prior = store.one("SELECT question FROM scoped_ground_offers WHERE branch=? AND subject=?", branch, subject)
     if prior is not None:
-        return prior
+        return prior, False
     slot, = store.db.execute("SELECT COALESCE(MAX(slot)+1,0) FROM scoped_ground_offers WHERE branch=?",
                              (branch,)).fetchone()
     q = dict(body, slot=slot)
     store.db.execute("INSERT INTO scoped_ground_offers(branch,slot,subject,question) VALUES (?,?,?,?)",
                      (branch, slot, subject, packed(q)))
-    store.event(branch, op=req["op"], ground=req["fact"], question=q)
+    return q, True
+
+
+def question(store, req):
+    fields(req, ["op", "branch", "ticket", "fact"])
+    branch = decimal_text(nat(req["branch"]))
+    body = issued_subject(store, branch, store.state(branch), req["ticket"], req["fact"])
+    q, fresh = reserve(store, branch, body)
+    if fresh:
+        store.event(branch, op=req["op"], ground=req["fact"], question=q)
     return q
 
 
