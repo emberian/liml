@@ -21,6 +21,47 @@ from runtime.mesh import Mesh
 BRANCH = BRANCHES[-1]
 
 
+def receiving_policy(alternatives, approved=None):
+    live = grants(OLD, [53, alternatives])
+    if approved is not None:
+        live["proof_rules"][0]["row_maps"] = [dict(target=41, source=41, origin=approved, positions=[0])]
+    return live
+
+
+def port_strategy(desks, selected, receipt, alternatives):
+    child = BRANCH + 10
+    with Mesh({w: desks[w] for w in (MID, PORT)}) as mesh:
+        # PORT offers another unobserved alternative for 53 and admits the
+        # historical receipt by its original theorem. No purchase has occurred.
+        parked = mesh.carry_scoped(MID, BRANCH, 67, PORT, child, replay_policy=policy(WEST_FACT),
+                                   live_policy=receiving_policy([*alternatives, 101], receipt["event"]))
+    with Mesh({PORT: desks[PORT]}) as mesh:
+        local = mesh.rebase_scoped_strategy(PORT, child, parked["ticket"], WEST_FACT, selected["archive"])
+        trail = local["transport"]
+        assert trail["prior_recorded_here"] is False and trail["from_id"] == selected["id"]
+        assert trail["to_id"] == local["id"] != selected["id"] and trail["frontier"] is None
+        assert local["archive"]["menu"]["claim"]["cases"][-1] == [53, [*alternatives, 101]]
+        assert local["archive"]["past"] == selected["archive"]["past"]
+        identities = [["origin", receipt["id"]], *[["fresh", DONOR, CATALOG, *WEST_FACT, i] for i in (41, 53)]]
+        assert [r["option"] for r in trail["retained"]] == [name for name in identities for _ in range(2)]
+    with Mesh({PORT: desks[PORT]}) as mesh:
+        head = mesh.invoke(PORT, {"op": "reopen-scoped", "branch": child})
+        cold = mesh.scoped_strategy(PORT, child, head["ticket"], WEST_FACT, resume=local["id"])
+        assert cold["status"] == "complete" and cold["bank"] == local["bank"] == selected["bank"]
+        assert cold["id"] == local["id"] and cold["archive"] == local["archive"]
+        revoked = set_cut(mesh, PORT, child, head, policy(WEST_FACT), policy())
+        try:
+            mesh.rebase_scoped_strategy(PORT, child, revoked["ticket"], WEST_FACT, selected["archive"])
+        except ValueError as error:
+            if "no remote proof donor admitted" not in str(error):
+                raise
+        else:
+            raise AssertionError("PORT admitted a strategy after withdrawing its donor rule")
+    return {"prior_vat": MID, "receiver": PORT, "prior_recorded_here": trail["prior_recorded_here"],
+            "old_checkpoint": selected["id"], "local_checkpoint": cold["id"], "retained_reads": len(trail["retained"]),
+            "bank_after_restart": cold["bank"], "refused_after_revocation": True}
+
+
 def rebase_example(directory):
     desks = members(directory)
     program = strategy("descending")
@@ -51,10 +92,7 @@ def rebase_example(directory):
             return current
 
         def recut(head, alternatives, approved=None):
-            live = grants(OLD, [53, alternatives])
-            if approved is not None:
-                live["proof_rules"][0]["row_maps"] = [dict(target=41, source=41, origin=approved, positions=[0])]
-            return set_cut(mesh, MID, BRANCH, head, policy(WEST_FACT), live)
+            return set_cut(mesh, MID, BRANCH, head, policy(WEST_FACT), receiving_policy(alternatives, approved))
 
         base = mesh.invoke(MID, {"op": "reopen-scoped", "branch": BRANCH})
         old = observe(base)
@@ -108,6 +146,7 @@ def rebase_example(directory):
         chosen = observe(restored_cut, resume=retry["id"])
         assert chosen["status"] == "complete" and chosen["bank"] == bank
 
+    foreign = port_strategy(desks, chosen, newest, expanded)
     with Mesh({w: desks[w] for w in (MID, DONOR)}) as mesh:
         token = mesh.send_scoped_strategy(MID, BRANCH, restored_cut["ticket"], WEST_FACT, program, resume=chosen["id"])
         paid = mesh.receive_scoped_transport(token)
@@ -125,7 +164,7 @@ def rebase_example(directory):
         reading = step(mesh, PORT, BRANCH, asked)
         done = step(mesh, PORT, BRANCH, reading)
         assert done["event"]["value"] == [[HOME, 2], 91] and asked["event"]["question"][-1] == 90
-    return {"changes": changes, "blocked_cases": failed["remaining"], "donor_cases": paid["requested"],
+    return {"changes": changes, "foreign_strategy": foreign, "blocked_cases": failed["remaining"], "donor_cases": paid["requested"],
             "proof_origin": newest["id"], "next_tile": 90, "client_result": done["event"]["value"]}
 
 
