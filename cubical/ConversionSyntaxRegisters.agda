@@ -51,6 +51,8 @@ module Over {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) (m : Lev
   mutual
     data Env : (Ω : Scope) (Γ : S.Con) → Val (Frame Ω Γ) → Type universe where
       entry : (Γ : S.Con) → Env (Root Γ) Γ idM
+      project : ∀ {Ω Γ Δ γ} → (σ : S.Sub Γ Δ) → Env Ω Γ γ
+        → Env Ω Δ (λ G row → O.Sem.env G σ (γ G row))
       save : ∀ {Ω A Γ γ} → Env Ω Γ γ → Env (Extend Ω A) Γ (γ ∘m pop)
       named : ∀ {Ω Γ γ x} → Env Ω Γ γ → Register Ω (Clock Ω) x
         → Env Ω (S.names Γ) (λ G row → γ G row , x G row)
