@@ -403,3 +403,72 @@ Proof
     simp[interp_Dffi] >> disj1_tac >>
     qexistsl_tac [`envR'`,`st2`,`n + 1`,`dst2`,`cs`] >> simp[])
 QED
+
+Theorem loop_vat_tree_gen:
+  X = at_loop envR stv n dst cs locs p dcs ∧
+  nsLookup envR.v (Short «buf») = SOME (Loc T lb) ∧
+  nsLookup envR.v (Short «nil») = SOME (Loc T ln) ∧
+  nsLookup envR.v (Short «out») = SOME (Loc T lo) ∧
+  nsLookup envR.v (Short «input») = SOME (Closure envI «u» input_body) ∧
+  nsLookup envI.v (Short «buf») = SOME (Loc T lb) ∧
+  nsLookup envI.v (Short «nil») = SOME (Loc T ln) ∧
+  nsLookup envR.v (Short «show») =
+    SOME (Closure envS «st» (Fun «n» show_body)) ∧
+  nsLookup envS.v (Short «out») = SOME (Loc T lo) ∧
+  nsLookup envS.v (Short «nil») = SOME (Loc T ln) ∧
+  store_ok dst lb ln lo ∧ good stv ⇒
+  vat_tree (interp benv X)
+Proof
+  rw[] >> irule loop_vat_tree >> simp[base_ok_def] >> metis_tac[]
+QED
+
+(* ---------- the whole program ---------- *)
+
+(* The declarations of vat_prog run, by evaluation of CakeML's small-step
+   function, to the first entry of the event loop. *)
+val init_tm = ``Dstep start_dstate (Decl (Dlocal [] vat_prog)) []``;
+val prog_enters_loop =
+  EVAL ``step_n start_env 48 ^init_tm``;
+val state_tm = rhs (concl prog_enters_loop);
+val (dst_tm, ev_tm, dcs_tm) =
+  case snd (strip_comb state_tm) of [a,b,c] => (a,b,c) | _ => fail();
+val (cs_tm, locs_tm, p_tm) =
+  case snd (strip_comb ev_tm) of [_,_,c,l,p] => (c,l,p) | _ => fail();
+fun env_of pat = hd (snd (strip_comb (find_term (can (match_term pat)) state_tm)));
+val envR_tm = env_of ``Recclosure e f «loop»``;
+val envI_tm = env_of ``Closure e «u» b``;
+val envS_tm = env_of ``Closure e «st» b``;
+val stv_tm = find_term (can (match_term ``Closure e «x» b``)) state_tm;
+
+val entry_thm =
+  REWRITE_RULE [prog_enters_loop]
+    (INST [``benv:v sem_env`` |-> ``start_env``, ``k:num`` |-> ``48:num``,
+           ``X:dstep_result`` |-> init_tm] interp_step_n);
+
+Theorem vat_prog_vat_tree:
+  vat_tree (itree_semantics vat_prog)
+Proof
+  REWRITE_TAC [itree_semantics_def, GSYM entry_thm] >>
+  MATCH_MP_TAC
+    (INST [``X:dstep_result`` |-> state_tm, ``benv:v sem_env`` |-> ``start_env``,
+           ``envR:v sem_env`` |-> envR_tm, ``envI:v sem_env`` |-> envI_tm,
+           ``envS:v sem_env`` |-> envS_tm, ``stv:v`` |-> stv_tm,
+           ``n:int`` |-> ``0:int``, ``dst:dstate`` |-> dst_tm,
+           ``cs:ctxt list`` |-> cs_tm, ``locs:locs`` |-> locs_tm,
+           ``p:pat`` |-> p_tm, ``dcs:decl_ctxt`` |-> dcs_tm,
+           ``lb:num`` |-> ``0:num``, ``ln:num`` |-> ``1:num``,
+           ``lo:num`` |-> ``2:num``] loop_vat_tree_gen) >>
+  rpt conj_tac >> TRY (EVAL_TAC >> NO_TAC)
+  >- (simp[store_ok_def] >> EVAL_TAC)
+  >- simp[good_id]
+QED
+
+(* The single-node crash refinement, for the program that runs. *)
+Theorem vat_prog_crash_refinement:
+  (nstep (itree_semantics vat_prog))^* (node_init (itree_semantics vat_prog)) s ⇒
+  EVERY rec_ok s.journal ∧
+  m_output (itree_semantics vat_prog) s.journal s.seg ∧
+  EVERY (m_output (itree_semantics vat_prog) s.journal) s.past
+Proof
+  strip_tac >> irule crash_refinement >> simp[vat_prog_vat_tree]
+QED

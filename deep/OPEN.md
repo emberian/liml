@@ -9,13 +9,14 @@ Hard items still open, in programme order. A milestone counts only if it closes 
    `migration_prunes_source`, `resume_image_is_state`) and `vatResume` (`vat_resume`) need upstream
    `backend_itreeProofTheory`, which needs the whole backend proof rebuilt (in progress; one run was terminated by
    memory pressure from other tenants). Until it builds, T1 is a statement with a proof script, not a theorem.
-2. **The whole vat program is not yet shown to follow the journaling discipline.** Built: `shim_tree`,
-   `shim_replay`, `replays_follow` (`hol/vat`) and `shim_vat_tree` (`hol/node`): the shim code, inside any
-   surrounding program, journals a live input before continuing and continues identically from the record. Open:
-   `vat_tree (itree_semantics vat_prog)` and the matching `replays` fact. That is a coinduction over the event
-   loop with an invariant on the resident's state, which is a CakeML closure built up by earlier inputs (each call
-   of it must be shown to terminate without FFI). Without it, `vat_resume` and `crash_refinement` apply to
-   `vat_prog` only under that hypothesis.
+2. **Closed for the source tree; open at machine level.** Built (`hol/node/vatLoop`):
+   `vat_prog_vat_tree: vat_tree (itree_semantics vat_prog)` and `vat_prog_crash_refinement`. The proof runs the
+   declarations by evaluating CakeML's small-step function to the first loop entry (48 steps), then a coinduction
+   over the event loop whose invariant says the resident state, a CakeML closure built by the inputs so far, is a
+   total pure function on bytes (`good`). Still open: (a) `nstep` runs the *source* tree; the node that runs the
+   *machine* tree `machine_sem_itree (mc,ms)` is not connected to it (needs T1's `prune`, and a version of
+   `crash_refinement` that tolerates `OutOfMemory`); (b) `vat_resume` takes the relation `replays` between the live
+   and the replayed answer lists as a hypothesis; it should be derived from `vat_tree` and the journal contents.
 3. **`safe_itree` for `vat_prog`** (the program never reaches a type error) is a hypothesis. Upstream gets it from
    type inference plus type soundness; the instantiation for `vat_prog` is in `hol/compile` (see `vat/DEMO.md` for
    what is proved there).
