@@ -14,7 +14,7 @@ import GenerativeRequestSource as Source
 import GenerativeTelescope as G
 import PureLambdaNormal as L
 
--- Tickets have a serializable arity value and key-specific evidence. The
+-- Each ticket has an arity value and key-specific evidence. The
 -- actual resident can represent its reply type by any equivalent family.
 module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ)
   (F : K → Type ℓ) (receipt : (k : K) → (Σ Ticket (Answers k)) ≃ F k) where

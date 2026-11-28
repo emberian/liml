@@ -14,7 +14,7 @@ import GenerativeRequestSource as Source
 import GenerativeTelescope as G
 import PureLambdaNormal as L
 
--- Tickets have a serializable arity value and key-specific evidence. The
+-- Each ticket has an arity value and key-specific evidence. The
 -- actual resident can represent its reply type by any equivalent family.
 module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ)
   (F : K → Type ℓ) (receipt : (k : K) → (Σ Ticket (Answers k)) ≃ F k) where
@@ -52,7 +52,7 @@ module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ)
       key : K
       key = D.eval S.key ρ
       key-path : key ≡ D.eval (Source.Request.key normalized) ρ
-      key-path = D.normalization S.key ρ
+      key-path = Law.route S.key ρ
 
       abstract
         grant : Answers key (D.eval S.permit ρ)
@@ -63,13 +63,13 @@ module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ)
 
       loc : (u : Ticket) → Path K (D.eval S.destination (D.extend ρ u))
         (D.eval (Source.Request.destination normalized) (D.extend ρ u))
-      loc u = D.normalization S.destination (D.extend ρ u)
+      loc u = Law.route S.destination (D.extend ρ u)
 
       abstract
-        key-derivation : key-path ≡ Law.route S.key ρ
+        key-derivation : D.normalization S.key ρ ≡ key-path
         key-derivation = Law.agrees S.key ρ
 
-        destination-derivation : (u : Ticket) → loc u ≡ Law.route S.destination (D.extend ρ u)
+        destination-derivation : (u : Ticket) → D.normalization S.destination (D.extend ρ u) ≡ loc u
         destination-derivation u = Law.agrees S.destination (D.extend ρ u)
 
       result-token : (u : Ticket) → Path Ticket (D.eval S.callback (D.extend ρ u))
