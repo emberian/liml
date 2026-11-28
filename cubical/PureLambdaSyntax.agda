@@ -2,6 +2,7 @@
 module PureLambdaSyntax where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
+open import Cubical.Data.Sigma.Base using (_×_)
 
 infixr 20 _⇒_
 infixr 24 _⊗_
@@ -107,6 +108,33 @@ mutual
     atomT : Ne Γ ticket → Nf Γ ticket
     abs : ∀ {A B} → Nf (Γ ▻ A) B → Nf Γ (A ⇒ B)
     pairN : ∀ {A B} → Nf Γ A → Nf Γ B → Nf Γ (A ⊗ B)
+
+-- An eta-long form exposes the introduction determined by its arity.
+-- Keeping the index free in unrollNf gives open terms a common view
+-- without matching an indexed constructor against a fixed product.
+NfBody : Ctx → Ty → Type
+NfBody Γ key = Ne Γ key
+NfBody Γ ticket = Ne Γ ticket
+NfBody Γ (A ⇒ B) = Nf (Γ ▻ A) B
+NfBody Γ (A ⊗ B) = Nf Γ A × Nf Γ B
+
+unrollNf : ∀ {Γ A} → Nf Γ A → NfBody Γ A
+unrollNf (atomK n) = n
+unrollNf (atomT n) = n
+unrollNf (abs b) = b
+unrollNf (pairN a b) = a , b
+
+rollNf : ∀ {Γ A} → NfBody Γ A → Nf Γ A
+rollNf {A = key} = atomK
+rollNf {A = ticket} = atomT
+rollNf {A = A ⇒ B} = abs
+rollNf {A = A ⊗ B} p = pairN (fst p) (snd p)
+
+roll-unroll : ∀ {Γ A} (n : Nf Γ A) → rollNf (unrollNf n) ≡ n
+roll-unroll (atomK n) = refl
+roll-unroll (atomT n) = refl
+roll-unroll (abs b) = refl
+roll-unroll (pairN a b) = refl
 
 mutual
   renNe : ∀ {Γ Δ A} → Ren Γ Δ → Ne Γ A → Ne Δ A

@@ -43,8 +43,7 @@ canonical-equivalence = isoToEquiv canonical-iso
 -- Product eta exposes both observations of any presented pair, even an
 -- open pair whose raw syntax is neutral.
 normal-product : ∀ {Γ A B} → Iso (Nf Γ (A ⊗ B)) (Nf Γ A × Nf Γ B)
-normal-product = iso (λ { (pairN a b) → a , b }) (λ { (a , b) → pairN a b })
-  (λ { (a , b) → refl }) (λ { (pairN a b) → refl })
+normal-product = iso unrollNf rollNf (λ _ → refl) roll-unroll
 
 presented-product : ∀ {Γ A B} → Presented Γ (A ⊗ B) ≃ (Presented Γ A × Presented Γ B)
 presented-product = isoToEquiv
