@@ -41,3 +41,9 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
       {x = Applied.Left.dispatch i0} {y = Applied.Left.dispatch i1} (λ i → Applied.Left.dispatch i))
       ∙ fromPathP Applied.dispatch
 
+    -- A screenshot parked partway through the sender's conversion can
+    -- replay only its remaining segment and hand off to the fresh receiver.
+    resume : (parked : I) → PathP (λ i → M.R.Payload anchor A (Applied.key-path (parked ∨ i)))
+      (Applied.Left.dispatch parked) (Applied.Right.dispatch i0)
+    resume parked = (λ i → Applied.Left.dispatch (parked ∨ i)) ▷ reopened
+
