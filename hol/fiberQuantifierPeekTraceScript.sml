@@ -81,11 +81,6 @@ Proof
   rw[] >> gvs[fqp_encode_def,fqs_word_def]
 QED
 
-Triviality fqpt_delay_bind:
-  !es. fqc_bind (fqc_gate ok es w) k = fqc_delay ok es (k w)
-Proof simp[fqc_gate_bind]
-QED
-
 Triviality fqpt_delay_cat:
   !es. fqc_delay ok es (fqc_delay ok fs z) = fqc_delay ok (es ++ fs) z
 Proof Induct >> simp[fqc_delay_def]
@@ -247,4 +242,84 @@ Proof
   strip_tac >> PURE_REWRITE_TAC[LET_THM] >> BETA_TAC >> conj_tac
   >- (qpat_assum `ALL_DISTINCT _` (fn th => irule (Q.SPECL [`xs`,`i`,`n`] (MATCH_MP fqpt_run th))) >> simp[]) >>
   fs[EVERY_MEM,ek_run_def,LET_THM]
+QED
+
+Definition fqpt_rank_def:
+  fqpt_rank a p [] = 1n /\
+  fqpt_rank a p (x::xs) = if p x = SOME a then 1 else SUC (fqpt_rank a p xs)
+End
+
+Triviality fqpt_rank_nz[simp]:
+  fqpt_rank a p xs <> 0
+Proof Cases_on `xs` >> rw[fqpt_rank_def]
+QED
+
+val source_three = SIMP_RULE (srw_ss()) [] (Q.INST [`k` |-> `0`] fqp_source_run);
+
+(* Even fully authorized primitives cannot produce a reply after a recursive
+   import runs off the panel. A decisive occurrence uses exactly its own
+   row's rank, while a suffix with no absorber also needs the closing row. *)
+Theorem fqpt_rank_word:
+  ALL_DISTINCT [reader;peek;self] ==>
+  !xs i n. EVERY (so_value A) xs /\ fq_rows read view i xs ==>
+  SND (fqpt_stage A a view reader peek self ok read p n i) =
+  if fqpt_rank a p xs <= n /\ EVERY ok (fqpt_scans a p view i xs)
+  then SOME (fqp_encode (fqev_decide a xs p)) else NONE
+Proof
+  strip_tac >> Induct >> gen_tac >> Cases_on `n` >>
+  simp[fqpt_stage_def] >> rpt strip_tac
+  >- (`read view i = NONE` by
+      (fs[fq_rows_def] >> first_x_assum (qspec_then `0` mp_tac) >> simp[oEL_def]) >>
+      Cases_on `ok (FQRow view i)` >>
+      simp[fqpt_rank_def,fqpt_scans_def,fqpt_shadow,LET_THM,source_three,
+        fqp_dialog_def,fqp_ask_def,fqpt_route_def,fqpt_gate_word,fqc_row_def,
+        fqp_result_def,fqp_publish_def,so_value_def,fqev_decide_def]) >>
+  `read view i = SOME h /\ fq_rows read view (SUC i) xs` by
+    (fs[fq_rows_def] >> conj_tac
+     >- (qpat_x_assum `!j. read _ _ = _` (qspec_then `0` mp_tac) >> simp[oEL_def]) >>
+     gen_tac >> qpat_x_assum `!j. read _ _ = _` (qspec_then `SUC j` mp_tac) >>
+     simp[oEL_def,ADD_CLAUSES]) >>
+  qpat_x_assum `!i n. _` (qspecl_then [`SUC i`,`n'`] mp_tac) >>
+  impl_tac >- fs[] >> strip_tac >> fs[] >>
+  Cases_on `ok (FQRow view i)` >> Cases_on `ok (FQProperty h)` >>
+  Cases_on `p h = SOME a` >>
+  Cases_on `fqpt_rank a p xs <= n' /\ EVERY ok (fqpt_scans a p view (SUC i) xs)` >>
+  simp[fqpt_rank_def,fqpt_scans_def,fqpt_cons,fqpt_shadow,LET_THM,source_three,
+    fqp_dialog_def,fqp_ask_def,fqpt_route_def,fqpt_gate_word,fqc_row_def,GSYM ADD1,
+    fqp_result_def,fqp_publish_def,so_value_def,fqpt_hit,fqpt_merge,fqpt_absorb_join,
+    fqpt_merge_typed] >>
+  metis_tac[]
+QED
+
+Theorem fqpt_network_rank:
+  fqpt_environment A a view reader peek self prim facts methods ok read p /\
+  EVERY (so_value A) xs /\ fq_rows read view i xs ==>
+  dqr_lookup (dqq_panels so_terms prim facts methods dqq_admit n d) d
+             (self,SONat,fqp_status,i) =
+  if fqpt_rank a p xs <= n /\ EVERY ok (fqpt_scans a p view i xs)
+  then SOME (fqp_encode (fqev_decide a xs p)) else NONE
+Proof
+  strip_tac >>
+  `ALL_DISTINCT [reader;peek;self]` by metis_tac[fqpt_environment_def] >>
+  drule fqpt_panels >> disch_then (qspecl_then [`n`,`d`,`i`] SUBST1_TAC) >>
+  qpat_assum `ALL_DISTINCT _` (fn th => irule (Q.SPECL [`xs`,`i`,`n`] (MATCH_MP fqpt_rank_word th))) >>
+  simp[]
+QED
+
+Triviality fqpt_encode_inj[simp]:
+  !u v. fqp_encode u = fqp_encode v <=> u = v
+Proof Cases >> Cases >> simp[fqp_encode_def,fqs_word_def] >> rw[] >> gvs[]
+QED
+
+Theorem fqpt_network_forced:
+  fqpt_environment A a view reader peek self prim facts methods ok read p /\
+  EVERY (so_value A) xs /\ fq_rows read view i xs ==>
+  (dqr_lookup (dqq_panels so_terms prim facts methods dqq_admit n d) d
+              (self,SONat,fqp_status,i) = SOME (fqp_encode (SOME b)) <=>
+   fqpt_rank a p xs <= n /\ EVERY ok (fqpt_scans a p view i xs) /\
+   !v. fqev_extends p v ==> fqev_eval a xs v = b)
+Proof
+  strip_tac >> drule_all fqpt_network_rank >>
+  disch_then (qspecl_then [`n`,`d`] SUBST1_TAC) >>
+  rw[] >> gvs[fqev_exact,CONJ_ASSOC]
 QED
