@@ -1,0 +1,92 @@
+"""Replay the typed field checkpoints and every transport in a regraft ancestry."""
+
+from itertools import zip_longest
+
+from calculus.check import check
+from calculus.notation import fields, nat
+from . import growing_requests as growth
+from .capsule_store import packed
+from .language import decimal_text
+
+
+def admit(store, source, base, schema, program, cut):
+    return check({"op": "regraft-fields", "archive": source["archive"],
+                  "historical_facts": source["last_cut"]["facts"], "facts": cut["facts"],
+                  "target": {"issued": base["issued"], "reply": base["answer"]["reply"], "schema": schema},
+                  "transport": program}, kernel=store.kernel)
+
+
+def _links(image):
+    """Walk the unique predecessor chain; each sealed world/root appears at most once."""
+    seen = set()
+    while True:
+        fields(image, ["world", "branch", "root", "base", "schema", "revision", "archive", "last_cut"],
+               ["input_runs", "regraft", "origin"])
+        address = nat(image["world"]), nat(image["root"])
+        nat(image["branch"])
+        if address in seen:
+            raise ValueError("field ancestry contains a repeated source pin")
+        seen.add(address)
+        yield image
+        if "regraft" not in image:
+            break
+        edge = fields(image["regraft"], ["source", "program", "cut"])
+        image = edge["source"]
+
+
+def _contents(image):
+    # Serialize each link separately so comparing a source against its known
+    # pin does not recurse through the ancestry or coerce JSON booleans to ints.
+    for link in _links(image):
+        content = {k: v for k, v in link.items() if k != "regraft"}
+        if "regraft" in link:
+            content["regraft"] = {k: v for k, v in link["regraft"].items() if k != "source"}
+        yield packed(content)
+
+
+def _check_pin(store, image):
+    world, root = image["world"], decimal_text(image["root"])
+    if world == store.world:
+        pin = store.one("SELECT content FROM roots WHERE id=?", root)
+        if pin is None or pin["kind"] != "fields":
+            raise ValueError("field ancestor has no matching local publication")
+        known = pin["archive"]
+    else:
+        known = store.one("SELECT image FROM field_imports WHERE world=? AND root=?", decimal_text(world), root)
+    if known is not None and any(a != b for a, b in zip_longest(_contents(known), _contents(image))):
+        raise ValueError("field ancestor differs from its pinned publication")
+
+
+def _check_cut(store, cut):
+    fields(cut, ["world", "version", "facts"])
+    world, version = nat(cut["world"]), nat(cut["version"])
+    if world == store.world and packed(growth.current_cut(store, version)["facts"]) != packed(cut["facts"]):
+        raise ValueError("field cut differs from the custodian's recorded version")
+
+
+def verify(store, image):
+    """Verify each source before its successor, returning the tip's native checkpoint."""
+    from .field_store import check_receipt, verify_checkpoint
+
+    chain = list(_links(image))
+    for node in reversed(chain):
+        if node is not image:
+            _check_pin(store, node)
+        _check_cut(store, node["last_cut"])
+        historical = verify_checkpoint(store, node)
+        if "regraft" not in node:
+            continue
+        edge = node["regraft"]
+        _check_cut(store, edge["cut"])
+        if edge["cut"]["world"] != node["base"]["world"]:
+            raise ValueError("regraft cut belongs to another target custodian")
+        moved = admit(store, edge["source"], node["base"], node["schema"], edge["program"], edge["cut"])
+        if moved["status"] != "awaiting-field":
+            raise ValueError("transport does not reproduce an open target at the regraft cut")
+        check_receipt(node["base"], moved)
+        prefix = moved["mapped_fields"]
+        if len(prefix) != edge["source"]["revision"] or prefix != historical["received_fields"][:len(prefix)]:
+            raise ValueError("transport produces a different inherited field prefix")
+        if any(item["index"] < len(prefix) for item in node.get("input_runs", [])):
+            raise ValueError("a direct field input claims an inherited transport index")
+    return historical
