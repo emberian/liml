@@ -4,6 +4,15 @@ from calculus.notation import nat
 from .vat import Refused
 
 
+class SplitFrustum(Refused):
+    """The strict merge worker supplied opposite visibility in one class."""
+
+    def __init__(self, representative, inside, outside):
+        self.representative, self.inside, self.outside = representative, inside, outside
+        super().__init__(f"the frustum splits class {representative} between visible point {inside} "
+                         f"and hidden point {outside}")
+
+
 def collect(labels, visible, mode, proof_count, rows):
     modes = ("any", "all", "strict")
     if mode not in modes:
@@ -15,8 +24,7 @@ def collect(labels, visible, mode, proof_count, rows):
     with WordWorker("clockMergeWorker", "CLOCK_MERGE_WORKER", [38, 1]) as checker:
         reply = checker.exchange(packet)
     if reply[:1] == [2] and len(reply) == 4:
-        c, inside, outside = reply[1:]
-        raise Refused(f"the frustum splits class {c} between visible point {inside} and hidden point {outside}")
+        raise SplitFrustum(*reply[1:])
     if reply[:1] != [1] or len(reply) < 2:
         raise Refused("CakeML rejected the section labels, visibility or payment table")
     result, offset = [], 2
