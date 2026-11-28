@@ -216,6 +216,23 @@ val _ = map translate [
   conversionScriptWireTheory.csw_wire_def
 ];
 
+(* A stream can inspect earlier field values and the actual returning
+   request. Only its selected, current proof obligations are evaluated. *)
+val _ = map translate [
+  replyProtocolTheory.rp_peek_def, replyProtocolTheory.rp_field_facts_def,
+  replyProtocolTheory.rp_step_def, replyProtocolTheory.rp_walk_def,
+  replyProtocolCutTheory.rp_checks_def, replyProtocolCutTheory.rp_check_code_def,
+  replyProtocolCutTheory.rp_view_def,
+  replyProtocolWordsTheory.rp_rows_def, replyProtocolWordsTheory.rp_assemble_def,
+  replyProtocolWordsTheory.rp_decode_def, replyProtocolWordsTheory.rp_flat_def,
+  replyProtocolWordsTheory.rp_read_rows_def, replyProtocolWordsTheory.rp_encode_def,
+  replyProtocolWordsTheory.rp_parse_def, replyProtocolServiceTheory.rp_archive_def,
+  replyProtocolServiceTheory.rp_address_def,
+  (PURE_REWRITE_RULE [GSYM listTheory.REV_REVERSE_LEM] replyProtocolServiceTheory.rp_present_def),
+  replyProtocolServiceTheory.rp_from_receipt_def, replyProtocolServiceTheory.rp_resume_def,
+  replyProtocolServiceTheory.rp_wire_def
+];
+
 val _ = next_ml_names := ["vat_wire"];
 val wire_cert = translate vatWireTheory.vat_wire_def;
 (* Keep the machine's total calling convention observable here. A translation

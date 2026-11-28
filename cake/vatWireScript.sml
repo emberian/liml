@@ -1,6 +1,6 @@
 Theory vatWire
 Ancestors
-  liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair
+  replyProtocolService liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair
   commonWitness clockClass witnessFrames witnessTransport calculusWire requestConversionWire requestTransport requestTicketMove requestGrowthWire requestGrowth strategyWire strategySearch strategyAdmission dependentFrameService dependentFlightWords capsuleResult residentConvertedTyping natFrames list option
   conversionScriptWire
 
@@ -344,6 +344,7 @@ Definition vat_wire_def:
         else if cmd = 27 then oi_wire args
         else if cmd = 28 then df_wire_with df_serve args
         else if cmd = 29 then df_flight_with df_serve args
+        else if cmd = 32 then rp_wire args
         else if cmd = 33 then csw_wire args
         else image_wire tokens
 End
@@ -448,7 +449,7 @@ Proof
 QED
 
 Theorem wire_image_compatible:
-  (cmd < 7 \/ (29 < cmd /\ cmd <> 33)) ==>
+  (cmd < 7 \/ (29 < cmd /\ cmd <> 32 /\ cmd <> 33)) ==>
   vat_wire (cmd::args) = image_wire (cmd::args)
 Proof
   rw[vat_wire_def] >> fs[]
