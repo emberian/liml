@@ -8,6 +8,7 @@ open import Cubical.Data.Int using (ℤ; pos; _+_; 0≢1-ℤ)
 open import Cubical.Data.Empty.Base using (⊥)
 import Cubical.HITs.S1.Base as C
 import ConversionSyntaxHigherSquare
+import ConversionSyntaxHigherSquareClockLive as LiveClock
 import ConversionSyntaxHigherAdequacy as Adequacy
 
 open Clock using (module H; module T; Frame; Job; module B; module VM; redex; direct)
@@ -115,3 +116,8 @@ module Measured (signed : ℤ → redex T.≈ direct) (trace : (k : ℤ) → liv
     ∙ congS (λ p → subst C.helix p (coordinate redex z)) (trace k ∙ sym (Clock.receipt-clock k))
     ∙ Clock.carry k (coordinate redex z)
     where d = signed k
+
+-- Remove the open identity redex, then follow k full turns in its
+-- argument. The VM path distinguishes every integer in this family.
+open LiveClock public using (routed; live-trace)
+open Measured routed live-trace public
