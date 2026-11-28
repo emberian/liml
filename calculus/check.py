@@ -12,6 +12,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(ROOT))
 
 from runtime.language import NativeKernel, decimal_integer, decimal_text
+from runtime import json_words
 
 
 def load(path):
@@ -23,25 +24,12 @@ def load(path):
             result[key] = value
         return result
 
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique, parse_int=decimal_integer)
+    return json_words.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
 
 
-def result_json(value, depth=0):
+def result_json(value):
     """Render a judgment as JSON, preserving unbounded naturals as number tokens."""
-    if type(value) is int:
-        return decimal_text(value)
-    if isinstance(value, dict):
-        left, right = "{", "}"
-        entries = [json.dumps(k) + ": " + result_json(v, depth + 1) for k, v in value.items()]
-    elif isinstance(value, list):
-        left, right = "[", "]"
-        entries = [result_json(v, depth + 1) for v in value]
-    else:
-        return json.dumps(value)
-    if not entries:
-        return left + right
-    indent = "  " * (depth + 1)
-    return left + "\n" + indent + (",\n" + indent).join(entries) + "\n" + "  " * depth + right
+    return json_words.dumps(value, indent=2)
 
 
 def fields(value, required, optional=()):
@@ -108,8 +96,7 @@ def clock_steps(value, schedule):
     return observed
 
 
-def request_packet(doc, facts, triples):
-    fields(doc, ["op", "environment", "clock", "key", "warrant", "reply", "continuation"], ["facts", "schedule"])
+def request_context(doc, facts, triples):
     env = [nat(v) for v in sequence(doc["environment"], "environment")]
     clock = fields(doc["clock"], ["start", "prefix", "suffix"])
     start = nat(clock["start"])
@@ -121,11 +108,58 @@ def request_packet(doc, facts, triples):
     prefix = clock_steps(clock["prefix"], schedule)
     suffix = clock_steps(clock["suffix"], schedule)
     key = fields(doc["key"], ["from", "to"])
+    return [len(facts), len(env), start, len(prefix), len(suffix),
+            nat(doc["warrant"]), nat(doc["reply"]), *triples, *env, *prefix, *suffix,
+            *term(key["from"]), *term(key["to"])]
+
+
+def request_packet(doc, facts, triples):
+    fields(doc, ["op", "environment", "clock", "key", "warrant", "reply", "continuation"], ["facts", "schedule"])
     body = fields(doc["continuation"], ["term", "type"])
     opcode = 22 if doc["op"] == "transport-request" else 21
-    return [opcode, len(facts), len(env), start, len(prefix), len(suffix),
-            nat(doc["warrant"]), nat(doc["reply"]), *triples, *env, *prefix, *suffix,
-            *term(key["from"]), *term(key["to"]), *term(body["term"]), *ty(body["type"])]
+    return [opcode, *request_context(doc, facts, triples), *term(body["term"]), *ty(body["type"])]
+
+
+def growth_branch(row, schedule):
+    fields(row, ["case", "clock", "term"])
+    steps = clock_steps(row["clock"], schedule)
+    body = term(row["term"])
+    return [nat(row["case"]), len(steps), len(body), *steps, *body]
+
+
+def case_pairs(items, label):
+    return [tuple(nat(v) for v in sequence(pair, label, 2)) for pair in sequence(items, label)]
+
+
+def growth_packet(doc, facts, triples):
+    fields(doc, ["op", "environment", "clock", "key", "warrant", "reply", "type",
+                 "old", "fresh", "donors", "seams"], ["select", "inherit", "facts", "schedule"])
+    context = request_context(doc, facts, triples)
+    mode, case = 0, 0
+    if "select" in doc:
+        selected = doc["select"]
+        if not isinstance(selected, dict) or set(selected) not in ({"old"}, {"fresh"}):
+            raise ValueError("select requires one old or fresh case")
+        side, value = next(iter(selected.items()))
+        mode, case = (1 if side == "old" else 2), nat(value)
+    schedule = doc.get("schedule", "exact")
+    old = [growth_branch(row, schedule) for row in sequence(doc["old"], "old")]
+    fresh = [nat(value) for value in sequence(doc["fresh"], "fresh")]
+    seams = case_pairs(doc["seams"], "seams")
+    incidence = set(seams)
+    old_by_case = {row[0]: row for row in old}
+    donors = []
+    for src, dst in case_pairs(doc.get("inherit", []), "inherit"):
+        if (src, dst) not in incidence or src not in old_by_case:
+            raise ValueError("inherit requires an old callback and its declared seam to the fresh case")
+        # Only the name changes. The worker checks this row and every one of
+        # its incident seams by the same judgment as an explicit donation.
+        donors.append([dst, *old_by_case[src][1:]])
+    donors.extend(growth_branch(row, schedule) for row in sequence(doc["donors"], "donors"))
+    return [23, mode, case, len(old), len(fresh), len(donors), len(seams),
+            *(word for row in old for word in row), *fresh,
+            *(word for row in donors for word in row), *(v for seam in seams for v in seam),
+            *context, *ty(doc["type"])]
 
 
 def packet(doc):
@@ -137,11 +171,13 @@ def packet(doc):
     triples = profile(facts)
     if op in ("convert-request", "transport-request"):
         return request_packet(doc, facts, triples)
+    if op == "grow-request":
+        return growth_packet(doc, facts, triples)
     if op in ("check", "quote", "check-convert"):
         fields(doc, ["op", "context", "term", "type"], ["facts"])
         return [19 if op == "check-convert" else 17, len(facts), *triples, *telescope(doc["context"]), *term(doc["term"]), *ty(doc["type"])]
     if op not in ("instantiate", "run"):
-        raise ValueError("expected op check, check-convert, quote, instantiate, run, convert-request, or transport-request")
+        raise ValueError("unknown calculus operation")
     fields(doc, ["op", "context", "quote", "arguments", "type"], ["facts"])
     q = fields(doc["quote"], ["context", "term", "type"])
     args = sequence(doc["arguments"], "arguments")
@@ -196,7 +232,28 @@ def hol_reply(words):
     return [decimal_integer(n) for n in verdicts[0].split()]
 
 
-def check(doc, *, backend="native", receipt=None, quotation=None):
+def growth_verdict(reply, selected):
+    if reply == [0]:
+        return {"status": "refused"}
+    if reply[:1] == [3] and len(reply) > 1:
+        return {"status": "awaiting", "missing": reply[1:]}
+    if reply[:1] == [4] and len(reply) == 3:
+        return {"status": "conflict", "seam": reply[1:]}
+    if selected is None and reply == [1]:
+        return {"status": "ready"}
+    if selected is not None and len(reply) == 10 and reply[0] == 1:
+        return {"status": "returned", "select": selected}
+    raise RuntimeError("unexpected growth kernel result; build the current worker")
+
+
+def ticket_receipt(reply, result_type):
+    _, key, src, dst, code, old_warrant, new_warrant, old_reply, new_reply, value = reply
+    return dict(key=key, source_port=src, port=dst, clock_code=code,
+                source_warrant=old_warrant, warrant=new_warrant,
+                source_reply=old_reply, reply=new_reply, value=value, type=result_type)
+
+
+def check(doc, *, backend="native", receipt=None, quotation=None, kernel=None):
     if not isinstance(doc, dict):
         raise ValueError("expected a judgment")
     doc = dict(doc)
@@ -214,28 +271,32 @@ def check(doc, *, backend="native", receipt=None, quotation=None):
     words = packet(doc)
     op = doc["op"]
     if backend == "native":
-        reply = NativeKernel().packet(words)
+        reply = (kernel if kernel is not None else NativeKernel()).packet(words)
     elif backend == "hol":
         reply = hol_reply(words)
     else:
         raise ValueError("unknown backend")
+    result = {"op": op, "backend": backend}
+    if op in ("convert-request", "transport-request", "grow-request"):
+        result["schedule"] = doc.get("schedule", "exact")
+    if receipt is not None:
+        result["event_sha256"] = f"{slots['$proof']:064x}"
+    if op == "grow-request":
+        result.update(growth_verdict(reply, doc.get("select")))
+        result["accepted"] = result["status"] in ("ready", "returned")
+        if result["status"] == "returned":
+            result.update(ticket_receipt(reply, doc["type"]))
+        return result
     reply_size = {"run": 2, "convert-request": 5, "transport-request": 10}.get(op, 1)
     accepted = len(reply) == reply_size and reply[0] == 1
     if not accepted and reply != [0]:
         raise RuntimeError(f"unexpected calculus kernel result {reply}; build the current worker")
-    result = {"accepted": accepted, "op": doc["op"], "backend": backend}
-    if op in ("convert-request", "transport-request"):
-        result["schedule"] = doc.get("schedule", "exact")
-    if receipt is not None:
-        result["event_sha256"] = f"{slots['$proof']:064x}"
+    result["accepted"] = accepted
     if accepted and op == "convert-request":
         _, key, port, clock_code, value = reply
         result.update(key=key, port=port, clock_code=clock_code, value=value, type=doc["continuation"]["type"])
     elif accepted and op == "transport-request":
-        _, key, src, dst, code, old_warrant, new_warrant, old_reply, new_reply, value = reply
-        result.update(key=key, source_port=src, port=dst, clock_code=code,
-                      source_warrant=old_warrant, warrant=new_warrant,
-                      source_reply=old_reply, reply=new_reply, value=value, type=doc["continuation"]["type"])
+        result.update(ticket_receipt(reply, doc["continuation"]["type"]))
     elif accepted:
         result["type"] = doc["type"]
         if op == "run":

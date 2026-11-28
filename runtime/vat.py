@@ -198,16 +198,18 @@ class Vat:
 
 
 def main():
+    if not __package__:
+        sys.path.insert(0, str(ROOT))
+    from runtime.language import decimal_integer
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kernel", type=Path, default=os.environ.get("VAT_KERNEL", ROOT / "cake/vat-worker"))
     parser.add_argument("--store", type=Path, help="open a durable query resident at this SQLite path")
-    parser.add_argument("--world", type=int, help="world ID of the durable resident")
+    parser.add_argument("--world", type=decimal_integer, help="world ID of the durable resident")
     args = parser.parse_args()
     if (args.store is None) != (args.world is None):
         parser.error("--store and --world are used together")
     if args.store is not None:
-        if not __package__:
-            sys.path.insert(0, str(ROOT))
         from runtime.language import NativeKernel
         from runtime.resident import serve
         serve(args.store, args.world, NativeKernel(args.kernel.resolve()))

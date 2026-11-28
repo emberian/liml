@@ -137,6 +137,75 @@ class ResidentCalculusTests(unittest.TestCase):
         data["term"] = {"var": 0}
         self.assertFalse(check(data)["accepted"])
 
+    def test_growing_family_checks_gluing_as_open_programs(self):
+        request = load(EXAMPLES / "grow-request.json")
+        self.assertEqual(check(request)["missing"], [7, 9])
+        self.assertEqual(check(dict(request, select={"fresh": 9}))["missing"], [9])
+        old = check(dict(request, select={"old": 2}))
+        self.assertEqual((old["status"], old["value"]), ("returned", 3))
+
+        donor = {"case": 7, "clock": ["swap"], "term": {"add": [{"lit": 0}, {"var": 2}]}}
+        request["donors"] = [donor]
+        self.assertEqual(check(request)["missing"], [9])
+        inherited = check(dict(request, select={"fresh": 7}))
+        self.assertEqual(inherited, dict(old, select={"fresh": 7}))
+
+        # Both return 3 here. A constant fails to extend the old observation
+        # of the clock across the whole telescope. A different word also fails
+        # when the two words have precisely the same action on the tickets.
+        for different in (dict(donor, term={"lit": 3}), dict(donor, clock=["idle", "swap"])):
+            conflict = dict(request, donors=[different])
+            self.assertEqual(check(conflict)["seam"], [2, 7])
+            self.assertEqual(check(dict(conflict, select={"fresh": 7}))["status"], "conflict")
+            self.assertEqual(check(dict(conflict, select={"old": 2})), old)
+
+    def test_ready_family_still_needs_current_ticket_authority(self):
+        request = load(EXAMPLES / "grow-request.json")
+        # The tags on the two shores may share a numeric name.
+        request["fresh"] = [2]
+        request["seams"] = [[2, 2]]
+        request["donors"] = request["old"].copy()
+        self.assertEqual(check(request)["status"], "ready")
+        select = {"fresh": 2}
+        returned = check(dict(request, select=select))
+        self.assertEqual((returned["warrant"], returned["source_reply"]), (101, 200))
+        request["facts"].remove([1, 13, 101])
+        self.assertEqual(check(request)["status"], "ready")
+        self.assertEqual(check(dict(request, select=select))["status"], "refused")
+        duplicate = dict(request, donors=request["donors"] * 2)
+        self.assertEqual(check(duplicate)["status"], "refused")
+
+    def test_donated_ground_result_uses_the_converted_key_and_pulled_reply(self):
+        request = load(EXAMPLES / "grow-request.json")
+        evidence = load(EXAMPLES / "transport-request.json")["continuation"]
+        request["type"] = evidence["type"]
+        request["old"][0]["term"] = evidence["term"]
+        request["donors"] = [dict(request["old"][0], case=7)]
+        request["select"] = {"fresh": 7}
+        result = check(request)
+        self.assertEqual((result["key"], result["reply"], result["value"]), (13, 201, 200))
+        self.assertEqual(result["type"], evidence["type"])
+        request["donors"][0]["term"] = {"lit": 200}
+        self.assertEqual(check(request)["status"], "refused")
+
+    def test_inheritance_copies_the_whole_callback_and_checks_every_incident_seam(self):
+        request = load(EXAMPLES / "grow-request.json")
+        request["old"][0]["clock"] = [["swap"], ["idle"]]
+        request["schedule"] = "exchange"
+        selected = dict(request, select={"fresh": 7})
+        reference = dict(selected, inherit=[[2, 7]])
+        explicit = dict(selected, donors=[dict(selected["old"][0], case=7)])
+        self.assertEqual(packet(reference), packet(explicit))
+        self.assertEqual(check(reference)["value"], 5)
+        self.assertEqual(check(dict(request, inherit=[[2, 7]]))["missing"], [9])
+        self.assertEqual(check(dict(reference, facts=request["facts"][:-1]))["status"], "refused")
+
+        reference["old"].append(dict(reference["old"][0], case=4, term={"lit": 5}))
+        reference["seams"].append([4, 7])
+        self.assertEqual(check(reference)["seam"], [4, 7])
+        with self.assertRaises(ValueError):
+            packet(dict(reference, inherit=[[4, 9]]))
+
     def test_resuming_exchange_keeps_boundaries_in_archived_prefix(self):
         data = load(EXAMPLES / "convert-request.json")
         data["facts"].extend([[1, 13, 41], [3, 13, 23]])

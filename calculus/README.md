@@ -70,3 +70,27 @@ python3 -m calculus.check calculus/examples/transport-request.json
 `transport-request` takes a warrant held at the source and a reply received at the destination. A swap exchanges the two tickets in each adjacent even/odd pair, and an idle preserves each ticket. The kernel carries the warrant along the suffix and pulls the reply back along it. Admission requires the appropriate warrant and reply in the evidence tables at both ports. The continuation runs in the source context with its returned reply, original warrant, full observed clock, source port and ambient values. The optional `schedule` has the same block semantics as `convert-request`.
 
 In the example, statement 13 travels from port 0 to port 1. Warrant 100 arrives as 101. The destination supplies reply 201, which the continuation receives as 200. It seals the source warrant, then returns the source reply as a value of `Ground(2 + source_port, q + 1)`. The receipt reports `source_warrant = 100`, `warrant = 101`, `source_reply = 200`, `reply = 201`, and `value = 200`. The ticket permutation describes this two-port model. [Ticket transport](../hol/requestTicketMoveScript.sml)
+
+## Resume a request whose fiber has grown
+
+```sh
+python3 -m calculus.check calculus/examples/grow-request.json
+python3 examples/growing_request.py
+```
+
+The first command reports `awaiting` with cases `[7, 9]` and exits with status 1. The second parks a request in an owner vat, obtains callback code from an immutable publication in another vat, and reopens both SQLite journals. To stop after the donor answers and resume in another process, run the following with a fresh capture directory.
+
+```sh
+python3 examples/growing_request.py --capture /tmp/liml-growth
+python3 examples/growing_request.py --resume /tmp/liml-growth
+```
+
+In `grow-request`, an old case carries its original open term and clock word. The `fresh` list declares new case names. A donor supplies a term and word for a fresh case. Each pair in `seams` names an old case and a fresh case whose computations must agree. Numeric names belong to their respective sides. A callback runs with the same five groups of arguments as `transport-request` and the common result `type` can depend on them. The branch word runs after the common suffix. The archived schedule acts separately on each block of each word.
+
+Omitting `select` checks the whole family. The kernel typechecks the available bodies, checks seams whose two ends are present, and reports the remaining names in declaration order. `ready` means every declared fresh case has a body and every specified seam agrees. Adding `"select": {"old": 2}` immediately runs the archived continuation. Selecting an absent fresh case asks for just that case. Once it arrives, the kernel checks its body and its incident seams. Execution rechecks the transported warrant and reply against the current cut. Even a ready family can refuse a turn when either ticket has been revoked. [Kernel judgments](../hol/requestGrowthScript.sml)
+
+Old case 2 returns the clock through `var 2`. Its seam to fresh case 7 admits the same word with the body `0 + var 2`. A donor who returns the constant 3 agrees on this particular run and fails the open equation at the seam. The kernel checks agreement for every valuation of the callback variables using the resident affine equational calculus. It also checks equality of the observed words, so two routes to the same port can disagree at a seam. A conflict reports the first failing pair in the declared order. [Open callback equations](../hol/requestGrowthSeamScript.sml)
+
+To supply a candidate from the archive itself, add `"inherit": [[2, 7]]`. This source form copies case 2’s entire callback, including its clock word, to fresh case 7. It compiles to the same packet as explicitly donating that code. Selecting fresh case 7 now returns 3 without contacting a provider, while the family plan still asks for case 9. Each copy must name a declared seam. If a second old case meets case 7, the copied code must also agree with that old case. Execution still requires the source and destination ticket facts at the current cut. HOL4 proves that for a missing case with an old endpoint, some supplied body can keep the family plan valid at a given cut exactly when copying that old row can. This includes plans that still await other cases. [Copy admission and completeness](../hol/requestGrowthCopyScript.sml)
+
+Fresh case 9 has no seam and can supply a different continuation. In the two-vat run its donor sends `var 2 + 10` with the word `["swap", "idle"]`. The exact schedule returns 15, and the exchange schedule returns 16. Both reach port 1 with warrant 101. Between the donor's answer and delivery, the owner removes the fact admitting that warrant. The first delivery records a refusal. Restoring the fact lets a later owner turn execute the retained code. Replaying the first delivery retrieves its original refusal, and the branch journal records one completed return. The evidence in this example is a finite, owner-managed fact table in a trusted mesh. [Two-vat run](../examples/growing_request.py) · [Durable callback protocol](../runtime/growing_requests.py)

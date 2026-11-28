@@ -1,7 +1,6 @@
 """Route addressed reads and checked witness offers through a trusted cluster."""
 
 import argparse
-import json
 from pathlib import Path
 import sys
 from threading import Lock
@@ -9,11 +8,13 @@ from threading import Lock
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cluster.host import Worker
+from runtime import json_words
+from runtime.language import decimal_integer, decimal_text
 
 
 def local_member(world, database):
     vat = Path(__file__).with_name("vat.py")
-    return {"argv": [sys.executable, str(vat), "--store", str(database), "--world", str(world)]}
+    return {"argv": [sys.executable, str(vat), "--store", str(database), "--world", decimal_text(world)]}
 
 
 class Mesh:
@@ -46,46 +47,62 @@ class Mesh:
 
     def invoke(self, world, request):
         if not isinstance(request, dict) or request.get("op") in (
-                "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness"):
+                "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness",
+                "deliver-callback", "answer-callback", "recall-callback"):
             raise ValueError("use advance to answer an outstanding request")
         return self._send(world, request)
 
-    def _obtain_witness(self, world, branch, question):
+    def _obtain(self, world, branch, kind, question):
         if (not isinstance(question, dict)
                 or (question.get("caller"), question.get("branch")) != (world, branch)):
-            raise ValueError("owner emitted a witness question for another branch")
-        offer = self._send(question["world"], {"op": "answer-witness", "question": question})
+            raise ValueError(f"owner emitted a {kind} question for another branch")
+        offer = self._send(question["world"], {"op": f"answer-{kind}", "question": question})
         if not isinstance(offer, dict) or offer.get("question") != question:
-            raise ValueError("producer returned a witness offer for another question")
+            raise ValueError(f"producer returned a {kind} offer for another question")
         return offer
+
+    def _send_offer(self, world, branch, kind):
+        step = self._send(world, {"op": f"{kind}-question", "branch": branch})
+        if step["op"] != f"ask-{kind}":
+            raise ValueError(f"branch did not issue a {kind} question")
+        question = step["question"]
+        self._obtain(world, branch, kind, question)
+        return {key: question[key] for key in ("caller", "branch", "slot", "world")}
+
+    def _receive_offer(self, ticket, kind):
+        if not isinstance(ticket, dict) or set(ticket) != {"caller", "branch", "slot", "world"}:
+            raise ValueError(f"expected a {kind} ticket")
+        if not all(type(n) is int and n >= 0 for n in ticket.values()):
+            raise ValueError(f"invalid {kind} ticket")
+        caller, branch = ticket["caller"], ticket["branch"]
+        offer = self._send(ticket["world"], {"op": f"recall-{kind}", "caller": caller,
+                                             "branch": branch, "slot": ticket["slot"]})
+        if offer is None:
+            raise ValueError(f"producer has no reply for this {kind} ticket")
+        return self._send(caller, {"op": f"deliver-{kind}", "branch": branch, "reply": offer})
 
     def send_witness(self, world, branch):
         """Start the call and retain its reply at the producer for later delivery."""
-        step = self._send(world, {"op": "witness-question", "branch": branch})
-        if step["op"] != "ask-witness":
-            raise ValueError("branch did not issue a witness question")
-        question = step["question"]
-        self._obtain_witness(world, branch, question)
-        return {key: question[key] for key in ("caller", "branch", "slot", "world")}
+        return self._send_offer(world, branch, "witness")
 
     def receive_witness(self, ticket):
         """A ticket addresses an issued reply, even after a router restart."""
-        if not isinstance(ticket, dict) or set(ticket) != {"caller", "branch", "slot", "world"}:
-            raise ValueError("expected a witness ticket")
-        if not all(type(n) is int and n >= 0 for n in ticket.values()):
-            raise ValueError("invalid witness ticket")
-        caller, branch = ticket["caller"], ticket["branch"]
-        offer = self._send(ticket["world"], {"op": "recall-witness", "caller": caller,
-                                             "branch": branch, "slot": ticket["slot"]})
-        if offer is None:
-            raise ValueError("producer has no reply for this witness ticket")
-        return self._send(caller, {"op": "deliver-witness", "branch": branch, "reply": offer})
+        return self._receive_offer(ticket, "witness")
+
+    def send_callback(self, world, branch):
+        """Park the owner's missing case and issue a reply at its pinned donor."""
+        return self._send_offer(world, branch, "callback")
+
+    def receive_callback(self, ticket):
+        """Deliver the pinned callback to its owner for a current-cut decision."""
+        return self._receive_offer(ticket, "callback")
 
     def advance(self, world, branch):
         step = self._send(world, {"op": "tick", "branch": branch})
-        if step["op"] == "ask-witness":
-            offer = self._obtain_witness(world, branch, step["question"])
-            return self._send(world, {"op": "deliver-witness", "branch": branch, "reply": offer})
+        if step["op"] in ("ask-witness", "ask-callback"):
+            kind = step["op"].removeprefix("ask-")
+            offer = self._obtain(world, branch, kind, step["question"])
+            return self._send(world, {"op": f"deliver-{kind}", "branch": branch, "reply": offer})
         if step["op"] != "ask":
             return step
         question = step["question"]
@@ -115,15 +132,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("members", type=Path, help="JSON mapping world IDs to member process specs")
     args = parser.parse_args()
-    with Mesh({int(k): v for k, v in json.loads(args.members.read_text()).items()}) as mesh:
+    with Mesh({decimal_integer(k): v for k, v in json_words.loads(args.members.read_text()).items()}) as mesh:
         for line in sys.stdin:
             try:
-                request = json.loads(line)
+                request = json_words.loads(line)
                 op = request["op"]
                 if op == "advance":
                     value = mesh.advance(request["world"], request["branch"])
                 elif op == "invoke":
                     value = mesh.invoke(request["world"], request["request"])
+                elif op == "send-callback":
+                    value = mesh.send_callback(request["world"], request["branch"])
+                elif op == "receive-callback":
+                    value = mesh.receive_callback(request["ticket"])
                 elif op == "send-witness":
                     value = mesh.send_witness(request["world"], request["branch"])
                 elif op == "receive-witness":
@@ -133,7 +154,7 @@ def main():
                 response = {"ok": True, "value": value}
             except (ValueError, TypeError, KeyError, OSError, RuntimeError) as error:
                 response = {"ok": False, "error": str(error)}
-            print(json.dumps(response, separators=(",", ":")), flush=True)
+            print(json_words.dumps(response), flush=True)
 
 
 if __name__ == "__main__":

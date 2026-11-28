@@ -2,16 +2,15 @@
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
-import json
 import sqlite3
 import subprocess
 import sys
 
-from . import escrow, language, foliation_store, guarded_holes, hole_provider
+from . import escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
 
 
 def packed(value):
-    return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)
+    return json_words.dumps(value, sort_keys=True)
 
 
 def nat(value):
@@ -48,10 +47,11 @@ class Store:
         self.db = sqlite3.connect(path, timeout=20, isolation_level=None)
         try:
             self.db.execute("PRAGMA synchronous=FULL")
-            self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA + escrow.SCHEMA)
+            self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA + escrow.SCHEMA
+                                  + growing_requests.SCHEMA)
             with self.transaction():
-                self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (str(world),))
-                if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != str(world):
+                self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (language.decimal_text(world),))
+                if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != language.decimal_text(world):
                     raise ValueError("store belongs to another world")
         except BaseException:
             self.close()
@@ -72,7 +72,7 @@ class Store:
 
     def one(self, query, *params):
         match = self.db.execute(query, params).fetchone()
-        return None if match is None else json.loads(match[0])
+        return None if match is None else json_words.loads(match[0])
 
     def event(self, branch, **fields):
         self.db.execute("INSERT INTO journal (branch,event) VALUES (?,?)", (branch, packed(fields)))
@@ -108,9 +108,9 @@ class Store:
         content = {"kind": "table", "entries": entries}
         if image is not None:
             content.update(kind="image", image=image)
-        previous = self.one("SELECT content FROM roots WHERE id=?", str(root))
+        previous = self.one("SELECT content FROM roots WHERE id=?", language.decimal_text(root))
         if previous is None:
-            self.db.execute("INSERT INTO roots VALUES (?,?)", (str(root), packed(content)))
+            self.db.execute("INSERT INTO roots VALUES (?,?)", (language.decimal_text(root), packed(content)))
         elif previous != content:
             raise ValueError("immutable root already has different contents")
         return True
@@ -129,7 +129,7 @@ class Store:
             return statement
         if explain:
             return None
-        content = self.one("SELECT content FROM roots WHERE id=?", str(root))
+        content = self.one("SELECT content FROM roots WHERE id=?", language.decimal_text(root))
         if content is None:
             raise ValueError("unknown pinned root")
         for m, a, value in content.get("entries", []):
@@ -195,7 +195,7 @@ class Store:
             return foliation_store.regraft(self, branch, state, step)
         if step["op"] == "ask":
             slot = state.get("next_slot", len(state["rows"]))
-            question = [self.world, int(branch), slot, step["world"], step["root"],
+            question = [self.world, language.decimal_integer(branch), slot, step["world"], step["root"],
                         step["method"], step["arg"]]
             state.update(pending=question, next_slot=slot + 1)
             self.save(branch, state)
@@ -229,7 +229,7 @@ class Store:
     def deliver(self, branch, state, statement):
         # The trusted relay owns this entry point. This binds its observed answer
         # to a ticket. Custody itself is the relay's precondition.
-        if statement[0:2] != [self.world, int(branch)]:
+        if statement[0:2] != [self.world, language.decimal_integer(branch)]:
             raise ValueError("statement belongs to another caller or branch")
         if statement in state["rows"] or statement in state.get("evidence", []):
             return {"accepted": True, "duplicate": True}
@@ -251,16 +251,16 @@ class Store:
 
     def inspect(self, branch, state):
         records = self.db.execute("SELECT record FROM objects WHERE branch=?", (branch,))
-        objects = sorted((json.loads(item[0]) for item in records), key=lambda obj: obj["key"])
+        objects = sorted((json_words.loads(item[0]) for item in records), key=lambda obj: obj["key"])
         events = self.db.execute("SELECT sequence,event FROM journal WHERE branch=? ORDER BY sequence", (branch,))
-        return {**state, "branch": int(branch), "world": self.world, "objects": objects,
-                "events": [dict(json.loads(data), sequence=seq) for seq, data in events]}
+        return {**state, "branch": language.decimal_integer(branch), "world": self.world, "objects": objects,
+                "events": [dict(json_words.loads(data), sequence=seq) for seq, data in events]}
 
     def fork(self, branch, state, child):
         # History and citations copy as facts. A pending local slot is reissued
         # by the child's next tick with its own identity; no authority crosses.
         seq = self.db.execute("SELECT MAX(sequence) FROM journal WHERE branch=?", (branch,)).fetchone()[0]
-        parent = {"branch": int(branch), "sequence": seq}
+        parent = {"branch": language.decimal_integer(branch), "sequence": seq}
         copy = {**state, "pending": None, "evidence_demand": None, "parent": parent}
         if state.get("witness_pending") is not None:
             copy["next_slot"] = state["witness_pending"]["question"]["slot"]
@@ -283,6 +283,14 @@ class Store:
 
     def dispatch(self, req):
         op = req["op"]
+        if op == "growth-cut":
+            return growing_requests.change_cut(self, req)
+        if op == "publish-callbacks":
+            return growing_requests.publish(self, req["root"], req["callbacks"])
+        if op == "answer-callback":
+            return growing_requests.answer(self, req["question"])
+        if op == "recall-callback":
+            return growing_requests.recall(self, req["caller"], req["branch"], req["slot"])
         if op.startswith("escrow-"):
             return escrow.dispatch(self, req)
         if op == "publish-history":
@@ -298,7 +306,7 @@ class Store:
         if op in ("publish", "publish-image", "publish-slice", "trace-slice", "root-info"):
             root = nat(req["root"])
             if op == "root-info":
-                return self.one("SELECT content FROM roots WHERE id=?", str(root))
+                return self.one("SELECT content FROM roots WHERE id=?", language.decimal_text(root))
             if op == "publish":
                 return self.publish(root, req["entries"])
             if __package__:
@@ -308,7 +316,7 @@ class Store:
             if op == "publish-slice":
                 return self.publish(root, observations.read_slice(req["slice"]))
             if op == "trace-slice":
-                content = self.one("SELECT content FROM roots WHERE id=?", str(root))
+                content = self.one("SELECT content FROM roots WHERE id=?", language.decimal_text(root))
                 if content is None or content["kind"] != "image":
                     raise ValueError("expected a published image root")
                 return observations.trace_slice(content["entries"], req["cuts"])
@@ -316,7 +324,9 @@ class Store:
             return self.publish(root, observations.trace_index(image, self.kernel.executable), image)
         if op in ("answer", "explain"):
             return self.answer(vector(req["question"], 7), explain=(op == "explain"))
-        branch = str(nat(req["branch"]))
+        branch = language.decimal_text(nat(req["branch"]))
+        if op == "archive-growth":
+            return growing_requests.archive(self, branch, req["request"], req.get("providers", []))
         if op == "start":
             return self.fresh(branch, req["program"])
         if op in ("quote", "plant", "refine"):
@@ -337,6 +347,21 @@ class Store:
         state = self.state(branch)
         if op == "inspect":
             return self.inspect(branch, state)
+        if state.get("kind") == "grow-request":
+            if op == "output":
+                return state["completed"]
+            if op == "route-callback":
+                return growing_requests.route(self, branch, state, req["provider"])
+            if op == "fork":
+                return growing_requests.fork(self, branch, state, req)
+            if op == "deliver-callback":
+                return growing_requests.deliver(self, branch, state, req["reply"])
+            if op in ("tick", "callback-question"):
+                result = growing_requests.tick(self, branch, state)
+                if op == "callback-question" and result["op"] != "ask-callback":
+                    raise ValueError("resident is not issuing a callback question")
+                return result
+            raise ValueError("unknown growth resident operation")
         if op == "output":
             emission = state.get("emission")
             return None if emission is None else emission["form"]
@@ -355,7 +380,7 @@ class Store:
         if op == "deliver":
             return self.deliver(branch, state, vector(req["statement"], 8))
         if op == "fork":
-            return self.fork(branch, state, str(nat(req["child"])))
+            return self.fork(branch, state, language.decimal_text(nat(req["child"])))
         if op == "fill":
             program = language.instantiate(state["program"], req["bindings"])
             frozen = state["pc"] + int(state["pending"] is not None or state["conflict"] is not None
@@ -379,13 +404,13 @@ class Store:
         if req["op"] == "answer-witness":
             return hole_provider.answer(self, req["question"])
         if req["op"] == "deliver-witness":
-            return guarded_holes.deliver(self, str(nat(req["branch"])), req["reply"])
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "escrow-ledger")):
+            return guarded_holes.deliver(self, language.decimal_text(nat(req["branch"])), req["reply"])
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-callback", "escrow-ledger")):
             result = self.dispatch(req)
         if req["op"] == "tick" and result["op"] == "compose-witness":
             # The issued local job is durable. Replaying a Candle certificate
             # releases the writer lock and checks the route again at admission.
-            return guarded_holes.complete_local(self, str(nat(req["branch"])), result["question"])
+            return guarded_holes.complete_local(self, language.decimal_text(nat(req["branch"])), result["question"])
         return result
 
 
@@ -393,8 +418,8 @@ def serve(db_path, world, kernel=None):
     with closing(Store(db_path, world, kernel or language.NativeKernel())) as store:
         for line in sys.stdin:
             try:
-                result = {"ok": True, "value": store.turn(json.loads(line))}
+                result = {"ok": True, "value": store.turn(json_words.loads(line))}
             except (ValueError, KeyError, TypeError, RecursionError, RuntimeError,
                     sqlite3.Error, OSError, subprocess.SubprocessError) as exc:
                 result = {"ok": False, "error": str(exc)}
-            print(json.dumps(result, separators=(",", ":")), flush=True)
+            print(json_words.dumps(result), flush=True)

@@ -1,0 +1,17 @@
+{
+  "op": "grow-request",
+  "environment": [12],
+  "clock": {"start": 0, "prefix": [], "suffix": []},
+  "key": {
+    "from": {"add": [{"var": 0}, {"lit": 1}]},
+    "to": {"add": [{"lit": 1}, {"var": 0}]}
+  },
+  "warrant": 100,
+  "reply": 201,
+  "facts": [[0, 13, 100], [1, 13, 101], [2, 13, 200], [3, 13, 201]],
+  "type": "Nat",
+  "old": [{"case": 2, "clock": ["swap"], "term": {"var": 2}}],
+  "fresh": [7, 9],
+  "donors": [],
+  "seams": [[2, 7]]
+}

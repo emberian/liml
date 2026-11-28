@@ -36,3 +36,22 @@ To put just `east` in a local Linux container, set `VAT_TEST_DOCKER_IMAGE` to an
 The coordinator serializes calls to each reference, including snapshots and migrations. Threads using `Cluster.turn` can run independent vats concurrently. The JSON-lines CLI serves one request at a time. The source remains authoritative until the destination validates its image and acknowledges installation. The coordinator then swaps the route, increments its generation and closes the old worker. Only the coordinator holds the worker pipes. Member disks can be independent because only the image bytes travel through the coordinator.
 
 This prototype keeps routes and active images in memory. References last for the coordinator session. A failed destination install leaves the existing route usable. A lost reply from an active worker makes that vat unavailable with an unknown turn outcome. The coordinator never automatically replays that turn. A stalled worker can block its vat. The trust model assumes a single coordinator and cooperative members.
+
+## Supply a missing callback to a journaled resident
+
+The resident mesh gives each member a stable world number and a SQLite journal. To run a two-vat capture and resume it after both workers exit, use the [growing request example](../calculus/README.md#resume-a-request-whose-fiber-has-grown). For an existing deployment, `python3 -m runtime.mesh members.json` accepts JSON lines. Its members file maps decimal world IDs to `argv` and optional `cwd`. Each command launches `runtime/vat.py --world N --store FILE` at that member. The owner and donor can keep their journals on different disks.
+
+Use `Mesh.invoke(world, request)` for member turns, or wrap the same request in `{"op":"invoke","world":N,"request":…}` on the router.
+
+| Member turn | Fields | Effect |
+| --- | --- | --- |
+| `growth-cut` | No other fields for the current cut, `version` for a recorded cut, or `version` and `facts` to replace. | Reads the owner’s admitted fact table or records a new version at the expected cut. |
+| `publish-callbacks` | `root`, `callbacks` | Publishes case IDs, open terms and clock words at an immutable donor root. |
+| `archive-growth` | `branch`, `request`, optional `providers` | Archives a growing request with its schedule and optional case selection. Omit inline facts and start with empty donors. Each provider has a fresh `case`, a remote `world` and a publication `root`. |
+| `route-callback` | `branch`, `provider` | Pins a location for an unrouted fresh case. Unrelated cases may stay unrouted. |
+| `fork` | `branch`, `child`, optional `select` or `replace-callback` | Carries archived source and collected bodies to another branch. The child makes its own requests and checks its return at its current cut. |
+| `inspect` | `branch` | Reads the archive, pending question, completed value and branch events. |
+
+A router turn `{"op":"advance","world":1,"branch":20}` runs the owner and handles one callback exchange if needed. To separate production from acceptance, use `{"op":"send-callback","world":1,"branch":20}`, save the returned ticket, and later use `{"op":"receive-callback","ticket":…}`. The ticket addresses the producer's recorded offer by caller, branch, slot and donor world. The full question also binds the fresh case, publication root and a digest of the archived program. The owner checks that exact question, validates the callback using the current cut, and records the delivery in one transaction. Redelivery reproduces the first delivery outcome. If that outcome was a refusal due to a revoked fact, a fresh `advance` can execute the retained callback after the owner restores the fact. [Member implementation](../runtime/growing_requests.py) · [Mesh router](../runtime/mesh.py)
+
+If a delivered program fails an open equation at a seam, its immutable publication can be replaced on a fork. For a conflict ending at fresh case 7, invoke `{"op":"fork","branch":20,"child":21,"replace-callback":{"case":7,"world":2,"root":45}}` at the owner. It rechecks the parent's conflict at the current cut, carries the parent's selection, schedule and other callbacks to the child, and opens case 7 there with the new pinned source. Advancing branch 21 asks the provider for the replacement and checks its incident seams and tickets again at delivery. A second incompatible publication can produce another conflict. Branch 20 keeps the original body and delivery outcome. This repair applies to a callback received from a provider. An `inherit` equation is an explicit part of the source archive.

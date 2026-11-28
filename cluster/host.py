@@ -4,12 +4,15 @@
 import argparse
 from contextlib import suppress
 from dataclasses import dataclass, field
-import json
 from pathlib import Path
 import subprocess
 import sys
 from threading import Lock
 from uuid import uuid4
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from runtime import json_words
 
 
 class Worker:
@@ -19,14 +22,14 @@ class Worker:
                                         text=True, encoding="utf-8")
 
     def turn(self, request):
-        line = json.dumps(request, separators=(",", ":")) + "\n"
+        line = json_words.dumps(request) + "\n"
         try:
             self.process.stdin.write(line)
             self.process.stdin.flush()
             response = self.process.stdout.readline()
             if not response:
                 raise ValueError("worker closed its reply pipe")
-            reply = json.loads(response)
+            reply = json_words.loads(response)
             if not isinstance(reply, dict) or type(reply.get("ok")) is not bool:
                 raise ValueError("invalid worker reply")
             result = reply["value"] if reply["ok"] else reply["error"]
@@ -163,7 +166,7 @@ def main():
     parser.add_argument("members", type=Path, nargs="?", help="JSON object mapping names to {argv, cwd?}")
     args = parser.parse_args()
     if args.members:
-        members = json.loads(args.members.read_text())
+        members = json_words.loads(args.members.read_text())
     else:
         worker = Path(__file__).resolve().parents[1] / "runtime/vat.py"
         members = {name: {"argv": [sys.executable, str(worker)]} for name in ("west", "east")}
@@ -171,10 +174,10 @@ def main():
     try:
         for line in sys.stdin:
             try:
-                reply = {"ok": True, "value": cluster.turn(json.loads(line))}
+                reply = {"ok": True, "value": cluster.turn(json_words.loads(line))}
             except (ValueError, OSError, RuntimeError, RecursionError) as error:
                 reply = {"ok": False, "error": str(error)}
-            print(json.dumps(reply, separators=(",", ":")), flush=True)
+            print(json_words.dumps(reply), flush=True)
     finally:
         cluster.close()
 
