@@ -308,3 +308,45 @@ Theorem round_boundary_resume:
 Proof
   qid_spec_tac `st` >> Induct_on `before` >> simp[]
 QED
+
+(* Some reactions, e.g. selecting a live provider, edit the graph themselves.
+   A host that only uses the kernel's edits to change bindings discharges this
+   premise even when it rebinds many slots during one reaction. *)
+Definition iepoch_safe_def:
+  iepoch_safe f <=> !board app msg board' app' fresh.
+    f (board,app) msg = ((board',app'),fresh) ==>
+    !k. (board k).iepoch <= (board' k).iepoch
+End
+
+Theorem routing_preserves_epoch_safe:
+  iepoch_safe react ==> iepoch_safe (iroute_one mode grant react)
+Proof
+  rw[iepoch_safe_def] >>
+  fs[iroute_one_def,AllCaseEqs()] >> gvs[] >>
+  `(ideliver grant board msg k).iepoch <= (board' k).iepoch` by metis_tac[] >> fs[]
+QED
+
+Theorem draining_window_epochs:
+  !n b app ms out b' app' rest next.
+    iepoch_safe f /\
+    iwindow_run n f (IWindow (b,app) ms out) = IWindow (b',app') rest next ==>
+    !k. (b k).iepoch <= (b' k).iepoch
+Proof
+  Induct >- simp[iwindow_run_def] >> rpt gen_tac >>
+  Cases_on `ms` >- simp[iwindow_run_def,iwindow_step_def] >>
+  Cases_on `f (b,app) h` >> Cases_on `q` >>
+  simp[iwindow_run_def,iwindow_step_def] >>
+  metis_tac[iepoch_safe_def,LESS_EQ_TRANS]
+QED
+
+Theorem obsolete_after_reactive_prefix:
+  iepoch_safe react /\ e < (b (s,k)).iepoch /\
+  iwindow_run ticks (iroute_one mode grant react) (IWindow (b,app) ms out) =
+     IWindow (b',app') (IResponse (IRoute p s k e birth) cursor value :: tail) emitted ==>
+  iwindow_step (iroute_one mode next_grant react)
+     (IWindow (b',app') (IResponse (IRoute p s k e birth) cursor value :: tail) emitted) =
+     IWindow (b',app') tail emitted
+Proof
+  strip_tac >> irule stale_envelope_consumed_without_emitting >>
+  metis_tac[draining_window_epochs,routing_preserves_epoch_safe,LESS_LESS_EQ_TRANS]
+QED
