@@ -106,7 +106,7 @@ def _stops(checkpoints):
 
 
 def _source(data, *, checkpoints=None, occurrence=None, extension=(), regraft=None,
-            projection_facts=None, merge_stops=None):
+            projection_facts=None, merge_branches=None):
     fields(data, ["spine", "declarations", "frame", "values", "home", "clock"], ["capture"])
     origin = sequence(data["spine"], "spine")
     context = _spine(origin)
@@ -145,10 +145,10 @@ def _source(data, *, checkpoints=None, occurrence=None, extension=(), regraft=No
             ground, closure = _receiving(origin, regraft)
         trace = _stops(checkpoints)
         cursor_import = "import GenerativeKeyTrace as C"
-        if merge_stops is not None:
-            left, right = merge_stops
-            cursor_import += "\nimport GenerativeKeyTraceMerge as Merge"
-            program = f"Merge.join-words incoming {trace} {_stop(left)} {_stop(right)}"
+        if merge_branches is not None:
+            left, right = merge_branches
+            cursor_import += "\nimport GenerativeKeyTraceGrid as Merge"
+            program = f"Merge.merge-words incoming {trace} {_stops(left)} {_stops(right)}"
         elif occurrence is not None:
             address = _terms(occurrence, "nat", "occurrence")
             program = f"C.achieve-words incoming {trace} {address}"
@@ -216,10 +216,33 @@ def advance_frame(source, checkpoints, occurrence, **options):
                      occurrence=sequence(occurrence, "occurrence"))
 
 
-def merge_frame(source, common, left, right, **options):
-    """Reopen the common ancestor, verify both children and compute the join in Agda."""
-    return _evaluate(source, "Agda rejected the common trace, recorded intermediate, or independent contractions",
-                     options, checkpoints=common, merge_stops=(left, right))
+def merge_branches(source, common, left, right, **options):
+    """Replay both suffixes and return the checked intermediates added in each order."""
+    words = _evaluate(source, "Agda rejected the common trace, recorded intermediates, or independence of the branches",
+                      options, checkpoints=common, merge_branches=(left, right))
+    if words[0] != 1:
+        raise ValueError("unexpected response from the key trace merge")
+    offset = 1
+
+    def unpack(branch):
+        nonlocal offset
+        stops = []
+        for step in branch:
+            if offset >= len(words):
+                raise ValueError("missing merged checkpoint")
+            length = words[offset]
+            offset += 1
+            end = offset + length
+            if length == 0 or end > len(words):
+                raise ValueError("invalid merged checkpoint length")
+            stops.append({"occurrence": step["occurrence"], "intermediate": words[offset:end]})
+            offset = end
+        return stops
+
+    after_left, after_right = unpack(right), unpack(left)
+    if offset != len(words):
+        raise ValueError("unexpected trailing merged checkpoints")
+    return after_left, after_right
 
 
 def resume_trace_frame(source, checkpoints, *, extension=(), regraft=None, **options):

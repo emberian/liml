@@ -42,12 +42,14 @@ The fork example projects a dependent pair. Two vats can simplify its key and ti
 ```sh
 python3 -m calculus.generative_frame park calculus/examples/generative-fork.json --at 0 0 -o left.json
 python3 -m calculus.generative_frame park calculus/examples/generative-fork.json --at 0 1 -o right.json
-python3 -m calculus.generative_frame merge left.json right.json --order left-first -o joined.json
+python3 -m calculus.generative_frame advance left.json --at 0 0 -o left-twice.json
+python3 -m calculus.generative_frame advance right.json --at 0 1 -o right-twice.json
+python3 -m calculus.generative_frame merge left-twice.json right-twice.json --order left-first -o joined.json
 python3 -m calculus.generative_frame resume joined.json --fact 0 10 4 -o offer.json
 python3 -m calculus.generative_frame deliver offer.json --reply 9 --fact 0 10 4 --fact 0 10 9
 ```
 
-`merge` reopens the exact authored program and its saved world, replays the ordered common history and checks each branch's last intermediate at that ancestor. At the first differing child the two contractions lie in separate subterms. Agda constructs the other contraction on each side of the fork, yielding the same annotated key term in both orders. In this example both orders deliver `[3,10,10,9,9,9,1]`. Use `--order right-first` for the other resumable cursor or `--order both` to inspect both histories in one JSON object. Overlapping occurrences, mismatched ancestry and stale intermediate words fail the join. [Typed commuting square](../cubical/GenerativeConcurrentKeyTrace.agda) · [Checked history merge](../cubical/GenerativeKeyTraceMerge.agda)
+`merge` reopens the exact authored program and its saved world, replays the longest exact common history, then checks every archived intermediate in both suffixes. Each contraction in one branch must address a subterm disjoint from every contraction in the other. Within either branch a later contraction can depend on an earlier one. Agda reconstructs both schedules to the same annotated term and returns newly computed intermediate words after the opposite branch runs. Each completed cursor retains its own archived prefix verbatim. In this example both orders deliver `[3,10,10,9,9,9,1]`. Use `--order right-first` for the other resumable cursor or `--order both` to inspect both histories in one JSON object. Cross-branch overlap, different origins and stale intermediates fail the join. [Typed commuting square](../cubical/GenerativeConcurrentKeyTrace.agda) · [Arbitrary finite branch merge](../cubical/GenerativeKeyTraceGrid.agda)
 
 ### Run a projected copy
 

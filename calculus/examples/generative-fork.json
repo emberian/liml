@@ -3,8 +3,10 @@
   "declarations": [["pi", ["reply", ["slot", 1]], ["reply", ["slot", 2]]], ["reply", ["slot", 0]], "name"],
   "frame": {
     "key": ["first", "ticket", ["pair", ["reply", ["slot", 0]],
-      ["app", "key", ["lam", "name", ["slot", 0]], ["slot", 2]],
-      ["app", "ticket", ["lam", ["reply", ["slot", 2]], ["slot", 0]], ["slot", 1]]]],
+      ["app", "key", ["lam", "name", ["slot", 0]],
+        ["app", "key", ["lam", "name", ["slot", 0]], ["slot", 2]]],
+      ["app", "ticket", ["lam", ["reply", ["slot", 2]], ["slot", 0]],
+        ["app", "ticket", ["lam", ["reply", ["slot", 2]], ["slot", 0]], ["slot", 1]]]]],
     "permit": ["slot", 1],
     "destination": ["slot", 3],
     "callback": ["app", "ticket", ["slot", 1], ["slot", 0]]
