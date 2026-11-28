@@ -4,15 +4,26 @@ from calculus.notation import fields, nat, sequence
 from . import json_words, language
 
 
-def validate_program(program):
-    """A membrane closes over data at emission and asks for rows when opened."""
+def _instructions(program):
     instructions = language._compile(program, {})
     if (not instructions or instructions[-1].kind != "put" or
             any(step.kind != "ask" for step in instructions[:-1])):
         raise ValueError("a membrane program requires zero or more asks and a final put")
     if any(operand.params for step in instructions for operand in step.args.values()):
         raise ValueError("a membrane program has an unbound parameter")
-    return [step.source() for step in instructions]
+    return instructions
+
+
+def validate_program(program):
+    """A membrane closes over data at emission and asks for rows when opened."""
+    return [step.source() for step in _instructions(program)]
+
+
+def program_with_support(program):
+    """Check the source once and return the operand read indices for every turn."""
+    instructions = _instructions(program)
+    return ([step.source() for step in instructions],
+            [sorted(step.reads()) for step in instructions])
 
 
 def read_at(store, program, rows, index):
