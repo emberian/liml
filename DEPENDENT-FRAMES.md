@@ -20,6 +20,8 @@ Once the flight succeeds, the remaining checks come from two places. Each previo
 
 A committed settlement has a cut stamp. Journal retries retrieve that historical outcome. A live judgment requires calling the worker with a fact table. The trusted custodian records which remote vat supplied the original answer. The HOL4 packet theorem starts with a fixed flight and answer. [Custody and replay](runtime/field_store.py) · [Reply journal](runtime/conversion_replies.py)
 
+A field regraft uses a second, independently answered flight. A resident program can inspect both clocks and both field types as it translates the received prefix. The new branch inherits the measurements' provenance and acquires its own remaining obligations. [Regrafting onto another run](FIELD-REGRAFT.md)
+
 ## Repairing a parked return
 
 Run `python3 examples/repair_conversion.py` with a native worker and Candle installed. Use `--directory PATH` to keep the four vat journals. The source archives a partly checked key. At the receiver, a new case follows a swap and needs ground fact `[9,77,501]` to run its callback. The receiver authorizes a third vat to prove that candidate 501 satisfies two local cases. When the outbound warrant `[1,13,101]` is missing, only the receiver can restore it under this rule, even though the donor also holds candidate 101. [Runnable example](examples/repair_conversion.py) · [Candle setup](candle/README.md)

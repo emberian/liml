@@ -1,0 +1,44 @@
+# Regrafting a field protocol onto another run
+
+An open field protocol contains more than a list of previous answers. Each value was received at a particular type, after a particular flight returned. A regraft forks that checkpoint onto a second flight. A resident program translates each consumed field while looking at both runs. The new branch starts at the question reached by the translated prefix. The original branch can still answer its own next question.
+
+The two flights must have the same evaluated key, source port, source warrant and reply pulled back to the source. Their destination ports, destination warrants, remote answers, clock words and callback results can differ. Both flights must pass the original conversion check. Matching those four source quantities identifies the question for this operation. The trusted vat also binds the two actual branches and their producers when authorizing a fork. [Flight reconstruction](cake/fieldRegraftFlightScript.sml)
+
+## What the program sees
+
+The `transport` field contains an ordinary coordinate readout program. For each consumed field the evaluator supplies the following rows, in order.
+
+| Row | Contents |
+| --- | --- |
+| 0 | Old field value and its zero-based index |
+| 1, 2 | Complete old and new return receipts, including both ports, the clock, both warrants and replies, and the callback result |
+| 3, 4 | Closed old and new field addresses. A natural has address `[0]`. A ground field has address `[1, root, key]`. |
+| 5, 6 | Old and new lexical environments just before consuming this field, with earlier fields newest first |
+
+For example, `{"field":[0,0]}` copies the old numeric value, whereas `{"field":[2,4]}` reads the new clock from the actual destination receipt. Earlier transferred values extend the new environment for the next step. A missing program result stops at that field. A destination protocol that returns too early stops at its first unmatched field. After the old prefix has been consumed, the destination may introduce further fields, return a value, or take a different branch. [Field traversal](hol/fieldRegraftWalkScript.sml)
+
+## What survives
+
+The worker rechecks the old open checkpoint against its historical cut. At the new cut, it checks the destination flight, every translated field and the next observable question or result. A copied number at a new ground address owes a new ground fact. A fact shared between old and new manifests is usable while it remains live. Merely appearing in the old receipt confers no current authority.
+
+The missing-facts response carries the ordered target obligations, including any formerly shared fact that has since been revoked. When every old obligation remains live, the worker asks only for the still-unfunded difference. If the new obligations hold, the worker returns the mapped values and the ordinary opcode-32 response for the destination. A waiting response carries an editable checkpoint that can receive the next field through the usual protocol. [Admission and least repair](cake/fieldRegraftServiceScript.sml) · [Portable packet](cake/fieldRegraftWordsScript.sml)
+
+The source command `regraft-fields` takes an open `archive`, its `historical_facts`, the destination's live `facts`, a `target` with an issued flight, answer and schema, and the field `transport`. In the trusted vat, the historical cut and both returns come from the journal. [Executable example](examples/field_regraft.py)
+
+## Forking a checkpoint in a vat
+
+A caller names the open field branch, its consumed revision and an immutable root on the custodian. The target is a local conversion branch whose addressed producer has already replied. The vat recovers the issued flight and the actual delivered answer from that branch. The caller supplies the new schema and a program for translating each old field.
+
+```python
+child = mesh.invoke(owner, {
+    "op": "regraft-fields", "branch": 36,
+    "source": {"branch": 30, "revision": 1, "root": 93},
+    "conversion": 35, "schema": target_schema, "program": map_reading,
+})
+```
+
+On acceptance, one SQLite transaction binds the root to the old checkpoint and registers the sibling branch. A failed first attempt leaves both names available. A retry of the same successful operation returns its recorded result. Another sibling can name the same sealed revision after the original branch has advanced. An open sibling accepts ordinary `supply-field` turns and can itself be transferred or regrafted. [Vat operation](runtime/field_regraft.py) · [Field custody](runtime/field_store.py)
+
+Run `python3 examples/field_regraft_vats.py` for a three-vat example. The first flight returns 203 at clock 3. A separate sensor run supplies 47, so its continuation asks for a witness at `Ground(13,50)`. The second flight receives 202 from vat 3 at clock 7. Both flights pull their replies back to 202. The transport inspects the two clocks, maps 47 to 74 and owes the target fact `[17,7,74]`. The clock-7 schema then asks for a fresh offset. A second sensor run reads 80 and supplies 81, determining the next address `Ground(17,88)`. The original branch accepts 88 under its own warrant. After restart, the sibling requires its revoked target fact again before accepting 99. To run the two phases separately, give `--capture` a fresh directory and then pass the same directory to `--resume`. The second command needs only the receiving journal. [Three-vat program](examples/field_regraft_vats.py)
+
+The transported first field retains the old capsule that produced 47, the program that computed 74, and the cut that admitted 74. The newly supplied offset retains its own producing capsule. When the branch travels again, the recipient replays the ancestry from oldest to newest, checking each archived field protocol, each transport, the current prefix and the addressed evidence available at that vat. Known immutable pins fix the recorded program and runs. The first transfer between members relies on the trusted vat carrying its journal contents faithfully. [Ancestry replay](runtime/field_provenance.py)
