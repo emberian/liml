@@ -1,7 +1,7 @@
 Theory derivedQueryHeightStage
 Ancestors
   derivedQueryHeight derivedQueryCitation derivedQueryFixedPoint frontierObservation
-  frontierPasting frontierReplay derivedQueryLexical scopedOperationProgram list option pair arithmetic
+  frontierContinuity frontierPasting frontierReplay derivedQueryLexical scopedOperationProgram list option pair arithmetic
 
 (* Each resident can project its premises differently. The oracle stores the
    full rank-erased tree even if a particular body reads only its value. *)
@@ -213,4 +213,53 @@ Proof
   rename1 `MAP _ tail` >> Cases_on `tail` >>
   rw[qhs_body_def,qhs_tape_def,fo_certificate_def,af_control_def,af_next_def,qhs_alias_def] >>
   metis_tac[]
+QED
+
+Triviality qhs_support_mono:
+  afc_le d e /\ qhs_supported (qhs_cut prim leaf d) kids ==>
+  qhs_supported (qhs_cut prim leaf e) kids
+Proof
+  rw[qhs_supported_def,EVERY_MEM] >> fs[afc_le_def] >>
+  first_x_assum drule >> rw[qhs_cut_def] >> metis_tac[]
+QED
+
+Triviality qhs_support_limit:
+  afc_directed C ==>
+    (qhs_supported (qhs_cut prim leaf (afc_union C)) kids <=>
+     ?d. C d /\ qhs_supported (qhs_cut prim leaf d) kids)
+Proof
+  strip_tac >> eq_tac >> strip_tac
+  >- (`afc_le (afc_union C) (afc_union C)` by simp[afc_le_def] >>
+      `?d. C d /\ afc_le (afc_restrict (afc_union C) (set (MAP qhs_key kids))) d`
+         by metis_tac[afc_finite_stage,FINITE_LIST_TO_SET] >>
+      qexists_tac `d` >> gvs[qhs_supported_def,EVERY_MEM,afc_restrict_le_iff] >>
+      rpt strip_tac >> qpat_x_assum `!u. MEM u kids ==> _` (qspec_then `t` mp_tac) >>
+      Cases_on `prim (qhs_key t)` >> simp[qhs_cut_def] >> metis_tac[MEM_MAP]) >>
+  metis_tac[afc_upper,qhs_support_mono]
+QED
+
+(* Scott continuity here concerns full finite derivations, including
+   primitive origins. An arbitrary proof-sensitive projection used inside
+   a caller can be discontinuous on raw data; this interface presents a
+   complete premise as one discrete answer at its address. *)
+Theorem qhs_continuous:
+  dq_continuous (qhs_layer prim leaf step entry obs)
+Proof
+  rw[dq_continuous_def] >-
+    (rw[afc_le_def,qhs_layer_def,qhs_choose_some,qhs_emits_def] >>
+     metis_tac[qhs_support_mono]) >>
+  simp[qhs_layer_def,qhs_choose_some,qhs_emits_def,qhs_support_limit] >>
+  metis_tac[]
+QED
+
+Theorem qhs_fix_certificate:
+  ~prim k ==>
+  (dq_fix (qhs_layer prim leaf step entry obs) k = SOME t <=>
+   k = qhs_key t /\ qh_good (λs. prim (FST s)) (qhs_pin leaf) (qhs_body step entry obs) t)
+Proof
+  strip_tac >>
+  simp[dq_finite_unfolding,qhs_continuous] >>
+  `!n. dq_stage (qhs_layer prim leaf step entry obs) n k =
+       qhs_eval prim leaf step entry obs n k` by simp[qhs_eval_def,qhs_cut_def] >>
+  simp[qhs_exact_stage] >> metis_tac[LESS_EQ_REFL]
 QED
