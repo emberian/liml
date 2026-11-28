@@ -131,3 +131,100 @@ Theorem ctm_four_exposes_paid_difference:
     ctm_reader F (CPos 0) a methods [] [] /\ ~ctm_reader F (CPos 0) b methods [] []
 Proof EVAL_TAC
 QED
+
+(* Decode a reachable even offset directly. For a positive old modulus,
+   an odd residue can occur only when that modulus is odd. Adding the
+   modulus then gives an even representative of the same class. *)
+Definition ctm_even_rep_def:
+  ctm_even_rep (m:num) (key:num) : int =
+    if m=0 then ct_value (ctq_signed_key key)
+    else if EVEN key then &key else &(key+m)
+End
+
+Triviality ctm_key_period:
+  cto_period (ctm_key m) (&m)
+Proof simp[cto_period_def,ctm_key_iff,INT_ADD_SUB,INT_DIVIDES_REFL]
+QED
+
+Triviality ctm_representative:
+  m <> 0 ==> ctm_key m (&(ctm_key m z)) = ctm_key m z
+Proof
+  strip_tac >>
+  `&m <> (0:int)` by simp[] >>
+  `&(ctm_key m z) = z % &m` by simp[ctm_key_def,ctw_positive_observation_key,ctm_value_ticket] >>
+  asm_simp_tac bool_ss [ctm_key_iff,ctw_divides_difference,INT_MOD_MOD]
+QED
+
+Theorem ctm_even_rep_same_key:
+  ctm_key m (ctm_even_rep m (ctm_key m z)) = ctm_key m z
+Proof
+  Cases_on `m=0` >- simp[ctm_key_def,ctm_even_rep_def,ctq_exact_ticket,ctm_value_ticket] >>
+  `!v. ctm_key m (v + &m) = ctm_key m v` by metis_tac[ctm_key_period,cto_period_def] >>
+  Cases_on `EVEN (ctm_key m z)` >> asm_simp_tac bool_ss
+    [ctm_even_rep_def,ctm_representative,GSYM INT_ADD]
+QED
+
+Triviality ctm_even_divides:
+  EVEN k <=> (2:int) int_divides &k
+Proof simp[EVEN_ALT,num_divides]
+QED
+
+Theorem ctm_even_rep_reachable:
+  (2:int) int_divides z ==> 2 int_divides ctm_even_rep m (ctm_key m z)
+Proof
+  strip_tac >> Cases_on `m=0`
+  >- simp[ctm_even_rep_def,ctm_key_def,ctq_exact_ticket,ctm_value_ticket] >>
+  simp[ctm_even_rep_def] >> Cases_on `EVEN (ctm_key m z)` >> simp[GSYM ctm_even_divides,EVEN_ADD] >>
+  spose_not_then strip_assume_tac >>
+  `&m int_divides (&(ctm_key m z) - z)` by metis_tac[ctm_key_iff,ctm_representative] >>
+  `2 int_divides (&(ctm_key m z) - z)` by metis_tac[INT_DIVIDES_TRANS,ctm_even_divides] >>
+  metis_tac[ctm_even_divides,INT_DIVIDES_RSUB]
+QED
+
+Definition ctm_recover_def:
+  ctm_recover old fresh key = ctm_key fresh (ctm_even_rep old key)
+End
+
+Theorem ctm_recover_complete:
+  (!past : (ct_int list # 'a) list.
+    ctm_recover m n (ctm_key m (ctg_gap F T past)) = ctm_key n (ctg_gap F T past)) <=>
+  divides n (lcm m 2)
+Proof
+  eq_tac
+  >- (strip_tac >>
+      `!u : (ct_int list # 'a) list. !v : (ct_int list # 'a) list.
+        ctm_key m (ctg_gap F T u) = ctm_key m (ctg_gap F T v) ==>
+        ctm_key n (ctg_gap F T u) = ctm_key n (ctg_gap F T v)` by metis_tac[] >>
+      metis_tac[ctm_new_clock_queries]) >>
+  strip_tac >> gen_tac >>
+  `(2:int) int_divides ctg_gap F T past` by metis_tac[ctm_reachable_gaps] >>
+  mp_tac (Q.INST [`k` |-> `2`,`m` |-> `m`,`n` |-> `n`] ctm_increase_demand) >>
+  simp[ctm_recover_def] >> metis_tac[ctm_even_rep_same_key,ctm_even_rep_reachable]
+QED
+
+(* For an unpaid new modulus the witness is always constructive: the
+   empty itinerary and a single forward leg of half the least common
+   multiple. Their gap keys coincide at the old cut and separate at the
+   new one. *)
+Triviality ctm_single_leg:
+  ctg_gap F T [([CPos h],())] = &(h*2)
+Proof
+  simp[ctg_gap_def,ctg_delta_def,cto_delta_def,ct_degree_def,ct_add_value,ct_value_def] >>
+  pure_rewrite_tac[GSYM INT_MUL] >> Cooper.COOPER_TAC
+QED
+
+Theorem ctm_separating_histories:
+  ~divides n (lcm m 2) ==>
+  let a = [] : (ct_int list # unit) list;
+      b = [([CPos (lcm m 2 DIV 2)],())] in
+    ctm_key m (ctg_gap F T a) = ctm_key m (ctg_gap F T b) /\
+    ctm_key n (ctg_gap F T a) <> ctm_key n (ctg_gap F T b)
+Proof
+  strip_tac >>
+  `divides 2 (lcm m 2)` by simp[LCM_DIVISORS] >>
+  pop_assum (strip_assume_tac o REWRITE_RULE[divides_def]) >>
+  `(lcm m 2 DIV 2)*2 = lcm m 2` by simp[] >>
+  qpat_x_assum `lcm m 2 = q * 2` kall_tac >>
+  pure_rewrite_tac[LET_THM] >> BETA_TAC >> pure_rewrite_tac[ctm_single_leg] >>
+  asm_simp_tac (srw_ss()) [ctg_gap_def,ctm_key_iff,INT_DIVIDES_NEG,GSYM num_divides,LCM_DIVISORS]
+QED
