@@ -18,6 +18,7 @@ private
     Γ : Ctx
     A : Ty
 
+module Shape where
   ind : ∀ {X : Type} {x y : X} → x ≡ y → x ≐ y
   ind {x = x} p = subst (x ≐_) p rfl
 
@@ -101,6 +102,8 @@ private
     tree-inj (abs b) (abs d) (unaryM rfl p) = cong abs (tree-inj b d p)
     tree-inj (pairN a b) (pairN c d) (binaryM rfl p q) =
       cong₂ pairN (tree-inj a c p) (tree-inj b d q)
+
+open Shape
 
 neDiscrete : Discrete (Ne Γ A)
 neDiscrete n m with decide (spine n) (spine m)
