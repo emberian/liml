@@ -50,23 +50,38 @@ module Model {ℓ : Level} (Key Ticket : Type ℓ) where
       (∀ {A} (v : L.Var Γ A) → γ v ≡ δ v) → Path (Env Γ) γ δ
     env-path h i v = h v i
 
+  ren-extend : ∀ {Γ Δ a b} (r : L.Ren Γ Δ) (δ : Env Δ) (x : Val a) (v : L.Var (Γ L.▻ a) b) →
+    renEnv (L.liftR r) (extend δ x) v ≡ extend (renEnv r δ) x v
+  ren-extend r δ x L.vz = refl
+  ren-extend r δ x (L.vs v) = refl
+
   rename-eval : ∀ {Γ Δ A} (r : L.Ren Γ Δ) (t : L.Term Γ A) (δ : Env Δ) →
     eval (L.rename r t) δ ≡ eval t (renEnv r δ)
   rename-eval r (L.var v) δ = refl
   rename-eval r (L.lam b) δ = funExt λ x →
     rename-eval (L.liftR r) b (extend δ x) ∙
-    cong (eval b) (env-path λ { L.vz → refl ; (L.vs v) → refl })
+    cong (eval b) (env-path (ren-extend r δ x))
   rename-eval r (L.app f t) δ i = rename-eval r f δ i (rename-eval r t δ i)
   rename-eval r (L.pairT u v) δ i = rename-eval r u δ i , rename-eval r v δ i
   rename-eval r (L.firstT p) δ = cong fst (rename-eval r p δ)
   rename-eval r (L.secondT p) δ = cong snd (rename-eval r p δ)
+
+  sub-extend : ∀ {Γ Δ a b} (θ : L.Sub Γ Δ) (δ : Env Δ) (x : Val a) (v : L.Var (Γ L.▻ a) b) →
+    subEnv (L.liftS θ) (extend δ x) v ≡ extend (subEnv θ δ) x v
+  sub-extend θ δ x L.vz = refl
+  sub-extend θ δ x (L.vs v) = rename-eval L.wk (θ v) (extend δ x)
+
+  single-extend : ∀ {Γ a b} (t : L.Term Γ a) (γ : Env Γ) (v : L.Var (Γ L.▻ a) b) →
+    extend γ (eval t γ) v ≡ subEnv (L.single t) γ v
+  single-extend t γ L.vz = refl
+  single-extend t γ (L.vs v) = refl
 
   substitution : ∀ {Γ Δ A} (θ : L.Sub Γ Δ) (t : L.Term Γ A) (δ : Env Δ) →
     eval (L.substT θ t) δ ≡ eval t (subEnv θ δ)
   substitution θ (L.var v) δ = refl
   substitution θ (L.lam b) δ = funExt λ x →
     substitution (L.liftS θ) b (extend δ x) ∙
-    cong (eval b) (env-path λ { L.vz → refl ; (L.vs v) → rename-eval L.wk (θ v) (extend δ x) })
+    cong (eval b) (env-path (sub-extend θ δ x))
   substitution θ (L.app f t) δ i = substitution θ f δ i (substitution θ t δ i)
   substitution θ (L.pairT u v) δ i = substitution θ u δ i , substitution θ v δ i
   substitution θ (L.firstT p) δ = cong fst (substitution θ p δ)
@@ -80,7 +95,7 @@ module Model {ℓ : Level} (Key Ticket : Type ℓ) where
   sound (L.eq-lam e) γ = funExt λ x → sound e (extend γ x)
   sound (L.eq-app e d) γ i = sound e γ i (sound d γ i)
   sound (L.eq-beta b t) γ =
-    cong (eval b) (env-path λ { L.vz → refl ; (L.vs v) → refl }) ∙
+    cong (eval b) (env-path (single-extend t γ)) ∙
     sym (substitution (L.single t) b γ)
   sound (L.eq-eta f) γ = funExt λ x →
     cong (λ u → u x) (sym (rename-eval L.wk f (extend γ x)))
