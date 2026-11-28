@@ -15,6 +15,14 @@ private
   module V = GenerativeRegraftUniversality.Family
   module Outcome = GenerativeRegraftObservation.Captures
 
+matching : ∀ {a b c d} {A : Type a} {B : Type b} {C : Type c} {D : Type d}
+  (domain : A ≃ B) (codomain : C ≃ D) (f : A → C) (g : B → D)
+  (square : (u : A) → fst codomain (f u) ≡ g (fst domain u)) (v : C) →
+  fiber f v ≃ fiber g (fst codomain v)
+matching domain codomain f g square v = Σ-cong-equiv-snd (λ u → congEquiv codomain
+  ∙ₑ pathToEquiv (λ i → square u i ≡ fst codomain v))
+  ∙ₑ Σ-cong-equiv-fst {B = λ u → g u ≡ fst codomain v} domain
+
 module Change {ℓ} {X Y : Type ℓ} (f : X → Y) where
   module At (x y : X) where
     Before = V.Merges X x y
@@ -32,9 +40,7 @@ module Change {ℓ} {X Y : Type ℓ} (f : X → Y) where
     -- fibers of the action on paths. Both sides retain equality to the
     -- *chosen* new receipt, including its higher comparison.
     fibers : (m : After) → fiber push m ≃ fiber (cong f) (fst after m)
-    fibers m = Σ-cong-equiv-snd (λ t → congEquiv after
-      ∙ₑ pathToEquiv (λ i → compared t i ≡ fst after m))
-      ∙ₑ Σ-cong-equiv-fst {B = λ p → cong f p ≡ fst after m} before
+    fibers = matching before after push (cong f) compared
 
     lifts : (m : After) → fiber push m ≃
       PathP (λ i → fiber f (fst after m i)) (x , refl) (y , refl)
