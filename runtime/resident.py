@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
-from . import coordinate_instruments, coordinate_store, field_store, function_store, script_store
+from . import coordinate_instruments, coordinate_store, field_regraft, field_store, function_store, script_store
 
 
 def packed(value):
@@ -366,6 +366,8 @@ class Store:
             return coordinate_store.start(self, branch, req)
         if op == "start-fields":
             return field_store.start(self, branch, req)
+        if op == "regraft-fields":
+            return field_regraft.start(self, branch, req)
         if op == "install-fields":
             return field_store.install(self, branch, req)
         if op == "start-conversion":

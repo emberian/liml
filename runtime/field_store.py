@@ -1,7 +1,7 @@
 """Transfer an open dependent reply and admit one field at a time at its current cut."""
 from calculus.check import check
 from calculus.notation import fields, nat, sequence
-from . import conversion_replies, growing_requests as growth, json_words, observed_run
+from . import conversion_replies, field_provenance, growing_requests as growth, json_words, observed_run
 from .capsule_store import digest, packed
 from .conversion_store import previous
 from .language import decimal_integer, decimal_text
@@ -32,6 +32,29 @@ def check_receipt(base, decision):
         raise ValueError("field protocol does not reproduce the pinned conversion return")
 
 
+def completed_conversion(store, conversion):
+    """Recover a target flight from its local, completed request and delivered answer."""
+    branch = decimal_text(conversion)
+    state = store.state(branch)
+    if state.get("kind") != "conversion" or not state["completed"] or not state["answer"]:
+        raise ValueError("dependent fields require a completed local conversion with a pinned actual reply")
+    answer, completed = state["answer"], state["completed"]
+    q = answer["question"]
+    delivered = store.one("SELECT reply FROM conversion_deliveries WHERE branch=? AND slot=?",
+                          branch, decimal_text(nat(q["slot"])))
+    if (packed(delivered) != packed(answer) or packed(q) != packed(completed["ticket"])
+            or (q["caller"], q["branch"]) != (store.world, conversion)
+            or {k: q[k] for k in ("world", "root")} != state["reply_provider"]
+            or q["offer"] != state["offer"] or answer["reply"] != completed["reply"]):
+        raise ValueError("local conversion does not reproduce the delivered flight")
+    return dict(world=store.world, branch=conversion, issued=state["issued"], answer=answer), completed
+
+
+def bind_receipt(base, completed, decision):
+    base["receipt"] = {k: completed[k] for k in decision["receipt"]}
+    check_receipt(base, decision)
+
+
 def result(decision, cut, revision):
     return dict(decision, op="fields-" + decision["status"], revision=revision,
                 cut_version=cut["version"], duplicate=False)
@@ -44,16 +67,12 @@ def start(store, branch, req):
     old = previous(store, branch, registration)
     if old is not None:
         return old
-    parent = store.state(decimal_text(conversion))
-    if parent.get("kind") != "conversion" or not parent["completed"] or not parent["answer"]:
-        raise ValueError("dependent fields require a completed local conversion with a pinned actual reply")
+    base, completed_conversion_result = completed_conversion(store, conversion)
     cut = growth.current_cut(store)
-    base = dict(world=store.world, branch=conversion, issued=parent["issued"], answer=parent["answer"])
     decision = judge(store, cut, [], base=base, schema=req["schema"])
     out = result(decision, cut, 0)
     if decision["status"] in ("returned", "awaiting-field"):
-        base["receipt"] = {k: parent["completed"][k] for k in decision["receipt"]}
-        check_receipt(base, decision)
+        bind_receipt(base, completed_conversion_result, decision)
         completed = out if decision["status"] == "returned" else None
         state = dict(kind="fields", base=base, schema=req["schema"], origin=None, revision=0, input_runs=[],
                      archive=decision.get("archive"), last_cut=dict(cut, world=store.world), completed=completed)
@@ -111,6 +130,18 @@ def advance(store, branch, state, req):
     return out
 
 
+def checkpoint(store, branch, state, root):
+    if state.get("kind") != "fields" or state["completed"] is not None:
+        raise ValueError("only an open field protocol can be sealed")
+    image = {k: state[k] for k in ("base", "schema", "revision", "archive", "last_cut")}
+    image.update(world=store.world, root=root, branch=decimal_integer(branch), input_runs=state.get("input_runs", []))
+    if state.get("origin") is not None:
+        image["origin"] = state["origin"]
+    if "regraft" in state:
+        image["regraft"] = state["regraft"]
+    return image
+
+
 def seal(store, branch, state, root):
     root_id = decimal_text(nat(root))
     known = store.one("SELECT content FROM roots WHERE id=?", root_id)
@@ -118,22 +149,24 @@ def seal(store, branch, state, root):
         if known["kind"] == "fields" and known["archive"]["branch"] == decimal_integer(branch):
             return known["archive"]
         raise ValueError("immutable root already has different contents")
-    if state["completed"] is not None:
-        raise ValueError("only an open field protocol can be sealed")
-    image = {k: state[k] for k in ("base", "schema", "revision", "archive", "last_cut")}
-    image.update(world=store.world, root=root, branch=decimal_integer(branch), input_runs=state.get("input_runs", []))
+    image = checkpoint(store, branch, state, root)
     store.db.execute("INSERT INTO roots VALUES (?,?)", (root_id, packed(dict(kind="fields", archive=image))))
     store.event(branch, op="seal-fields", root=root, revision=state["revision"])
     return image
 
 
-def validate(store, image):
+def verify_checkpoint(store, image):
     base = fields(image["base"], ["world", "branch", "issued", "answer", "receipt"])
     answer = fields(base["answer"], ["question", "reply"])
     nat(answer["reply"])
     q = fields(answer["question"], ["caller", "branch", "slot", "world", "root", "offer", "archive"])
     if (nat(base["world"]), nat(base["branch"])) != (nat(q["caller"]), nat(q["branch"])):
         raise ValueError("pinned answer came from another conversion branch")
+    if base["world"] == store.world:
+        local, completed = completed_conversion(store, base["branch"])
+        if (any(packed(local[k]) != packed(base[k]) for k in local)
+                or any(completed.get(k) != v for k, v in base["receipt"].items())):
+            raise ValueError("field archive differs from the conversion recorded by its custodian")
     world, slot = nat(q["world"]), nat(q["slot"])
     nat(q["root"])
     if world == store.world and conversion_replies.recall(store, q["caller"], q["branch"], slot) != answer:
@@ -159,11 +192,30 @@ def validate(store, image):
         if observed_run.verify(store, item["run"])["value"] != historical["received_fields"][index]:
             raise ValueError("historical capsule produced a different field value")
         seen.add(index)
+    if "origin" in image:
+        origin = fields(image["origin"], ["world", "branch", "root"])
+        for value in origin.values():
+            nat(value)
+        if origin["world"] == image["world"]:
+            raise ValueError("a field handoff must change custody")
+        if image["world"] == store.world and store.state(decimal_text(image["branch"])).get("origin") != origin:
+            raise ValueError("field handoff differs from its local journal")
+        if origin["world"] == store.world:
+            pin = store.one("SELECT content FROM roots WHERE id=?", decimal_text(origin["root"]))
+            if (not pin or pin["kind"] != "fields" or pin["archive"]["branch"] != origin["branch"]
+                    or packed(pin["archive"]["base"]) != packed(base)):
+                raise ValueError("field handoff differs from its local source pin")
+    return historical
+
+
+def validate(store, image):
+    return field_provenance.verify(store, image)
 
 
 def install(store, branch, req):
     fields(req, ["op", "branch", "archive"])
-    image = fields(req["archive"], ["world", "branch", "root", "base", "schema", "revision", "archive", "last_cut"], ["input_runs"])
+    image = fields(req["archive"], ["world", "branch", "root", "base", "schema", "revision", "archive", "last_cut"],
+                   ["input_runs", "origin", "regraft"])
     origin = {k: nat(image[k]) for k in ("world", "branch", "root")}
     if origin["world"] == store.world:
         raise ValueError("field handoff requires a different custodian")
@@ -181,6 +233,8 @@ def install(store, branch, req):
         raise ValueError("a different field checkpoint already occupies the source pin")
     state = {k: image[k] for k in ("base", "schema", "revision", "archive", "last_cut")}
     state.update(kind="fields", completed=None, origin=origin, input_runs=image.get("input_runs", []))
+    if "regraft" in image:
+        state["regraft"] = image["regraft"]
     cut = growth.current_cut(store)
     live = judge(store, cut, [], archive=state["archive"])
     out = dict(op=req["op"], status="installed", origin=origin, revision=state["revision"],
