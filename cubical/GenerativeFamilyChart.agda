@@ -121,3 +121,40 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
     sub (L.liftS σ) C (fresh-env η a x) (fresh-env ε a x) _
       (λ { L.vz → refl ; {z} (L.vs v) → compPathP' {B = G.P (freshWorld w a x) z} (G.ren⁺ L.wk (σ v) (fresh-env η a x))
           (λ j s → h v j (G.thenH (H.includeName w a x) s)) }) i
+
+  tagged : ∀ {w Γ a} (A : Tm.Ty Γ a) {ρ : D.Env Γ} → G.Env⁺ w ρ → Graph w a
+  tagged A {ρ} η = B.El A ρ , chart A η
+
+  -- The family and its input value are independent coordinates. Their
+  -- simultaneous motion induces the actual type in which a warrant travels.
+  Point : World → L.Ty → Type (ℓ-suc ℓ)
+  Point w a = Graph w a × H.Graph w a
+
+  pointSet : ∀ w a → isSet (Point w a)
+  pointSet w a = isSet× (graphSet w a) (H.graphSet w a)
+
+  Warrant : ∀ {w a} → Point w a → Type ℓ
+  Warrant z = fst (fst z) (fst (snd z))
+
+  retag : ∀ {w a} {x y : Point w a} (p q : x ≡ y) (h : Warrant {w} {a} x) →
+    subst (Warrant {w} {a}) p h ≡ subst (Warrant {w} {a}) q h
+  retag {w} {a} p q h = cong (λ r → subst (Warrant {w} {a}) r h) (pointSet w a _ _ p q)
+
+  warrant-square : ∀ {w a} {x y x′ y′ : Point w a}
+    (p : x ≡ y) (q : x′ ≡ y′) (l : x ≡ x′) (r : y ≡ y′) →
+    Square (cong (Warrant {w} {a}) p) (cong (Warrant {w} {a}) q)
+      (cong (Warrant {w} {a}) l) (cong (Warrant {w} {a}) r)
+  warrant-square {w} {a} p q l r i j = Warrant {w} {a} (isSet→SquareP (λ _ _ → pointSet w a) p q l r i j)
+
+  -- An externally supplied family path can retain the same tags exactly
+  -- through a 2-path to a tagged reference. Univalence of the interpreted
+  -- families can supply additional paths outside this classification.
+  classify : ∀ {w a} {x y : Graph w a} (r : x ≡ y) (p : fst x ≡ fst y) →
+    (cong fst r ≡ p) ≃ PathP (λ i → Cert w a (p i)) (snd x) (snd y)
+  classify {w} {a} {x} {y} r = recognizeId over (cong snd r) contraction
+    where
+    over : fst x ≡ fst y → Type (ℓ-suc ℓ)
+    over p = PathP (λ i → Cert w a (p i)) (snd x) (snd y)
+    contraction : isContr (Σ (fst x ≡ fst y) over)
+    fst contraction = PathPΣ r
+    snd contraction z = cong PathPΣ (graphSet w a x y r (ΣPathP z))
