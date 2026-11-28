@@ -1,5 +1,7 @@
 Theory observerFactorExecution
-Ancestors observerFactorRepair observerFactor scopedObservationExecution scopedObservationReader scopedObservationTable
+Ancestors observerFactorRepair observerRepresentativeRepair observerFactor
+          dependentRepairSupport observerRefoliation
+          scopedObservationExecution scopedObservationReader scopedObservationTable
           scopedObservationImage scopedFamilyExecution scopedOperationExecution scopedOperationProgram
           residentSource list alist pair option pred_set arithmetic
 
@@ -50,6 +52,27 @@ Theorem ofe_ground_repairs:
    j IN ofc_middle a b (old ab) i /\
    IMAGE see direct DIFF IMAGE see held SUBSET IMAGE see (ofr_additions direct (set supplied) j))
 Proof simp[LET_THM,ofe_supply_grant,ofr_early_repair,ofr_readout_repair]
+QED
+
+(* An open consumer may fund a list of destination positions at its
+   committed middle. This real grant judgment represents the same
+   acceptance predicate whose minimal inputs are the representatives. *)
+Theorem ofe_representative_contract:
+  ALL_DISTINCT [ac;ab;bc] /\ j IN ofc_middle a b (ofe_grant fs ab) i ==>
+  let old = ofe_grant fs;
+      direct = ofc_direct a c (old ac) i;
+      held = ofc_cover a b c (old ab) (old bc) (old ac) i j in
+  drs_rep direct
+      (λks. let fresh = ofe_grant (ofe_supply fs bc (MAP (λk. (j,k)) ks)) in
+            j IN ofc_observers see a b c (fresh ab) (fresh bc) (fresh ac) i)
+      (orr_covers see direct held) /\
+  (drs_min direct (orr_covers see direct held) chosen <=>
+   chosen SUBSET direct /\ BIJ see chosen (IMAGE see direct DIFF IMAGE see held))
+Proof
+  strip_tac >> fs[] >>
+  simp[LET_THM,drs_rep_def,orr_representatives,oro_new_def,oro_support_def,
+       ofe_supply_grant,ofr_readout_repair,LIST_TO_SET_MAP,GSYM ofr_edges_def,
+       orr_covers_debt] >> rw[] >> simp[ofr_exact_edge_representatives]
 QED
 
 (* Retain the actual direct endpoints and both choice orders. A per-middle
