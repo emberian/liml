@@ -123,3 +123,66 @@ Proof
   `!p b. qdi_eval (qdr_read tag ys g) p ref' b = SOME (qi_tagged tag u p b)` by metis_tac[qdi_projection] >>
   simp[] >> metis_tac[qdi_tagged_faithful,qi_equal_iff]
 QED
+
+Triviality qdi_weaken:
+  !n t i. old SUBSET joined /\ qc_realizes tag old n t i ==> qc_realizes tag joined n t i
+Proof
+  Induct >- simp[qc_realizes_def] >> Cases_on `t` >> simp[qc_realizes_def] >> rpt strip_tac >>
+  qexists_tac `ids` >> fs[qc_held_def,SUBSET_DEF] >>
+  irule LIST_REL_mono >> qexists_tac `λt i. qc_realizes tag old n t i` >> simp[]
+QED
+
+Triviality qdi_registered:
+  IS_SOME (qc_register tag [] (xs ++ ys)) ==> qc_unique tag (set xs UNION set ys)
+Proof
+  `qc_unique tag (set [])` by simp[qc_unique_def] >>
+  `IS_SOME (qc_register tag [] (xs ++ ys)) <=>
+    qc_unique tag (set (xs ++ ys) UNION set [])` by metis_tac[qc_register_exact] >>
+  gvs[]
+QED
+
+Triviality qdi_loaded_held:
+  qd_load tag (set rows) [] seeds = SOME out /\ MEM (t,i) out ==>
+  qc_realizes tag (set rows) (LENGTH seeds) t i
+Proof
+  strip_tac >> `qd_certified tag (set rows) 0 []` by simp[qd_certified_def] >>
+  `qd_certified tag (set rows) (0 + LENGTH seeds) out` by metis_tac[qd_load_sound] >>
+  gvs[qd_certified_def]
+QED
+
+Theorem qdi_reads_iff:
+  qc_unique tag (set xs UNION set ys) /\
+  qc_realizes tag (set xs) n t i /\ qc_realizes tag (set ys) m u j ==>
+  (qdi_eval (qdr_read tag xs f) p i b = qdi_eval (qdr_read tag ys g) p j b <=>
+   qi_observe t p b = qi_observe u p b)
+Proof
+  strip_tac >> imp_res_tac qdi_unique_parts >>
+  `qdi_eval (qdr_read tag xs f) p i b = SOME (qi_tagged tag t p b)` by metis_tac[qdi_projection] >>
+  `qdi_eval (qdr_read tag ys g) p j b = SOME (qi_tagged tag u p b)` by metis_tac[qdi_projection] >>
+  simp[] >> metis_tac[qdi_tagged_faithful]
+QED
+
+(* The two roots may be loaded in different orders and separate images.
+   An accepted cross-image registration suffices to run the selected probe
+   locally and to know every structural probe with fewer navigation hops agrees. *)
+Theorem qdi_registered_witness:
+  IS_SOME (qc_register tag [] (xs ++ ys)) /\
+  qd_load tag (set xs) [] left = SOME outL /\ MEM (t,i) outL /\
+  qd_load tag (set ys) [] right = SOME outR /\ MEM (u,j) outR ==>
+  (i = j <=> qi_choose t u = NONE) /\
+  (i <> j ==>
+    ?p b. qi_choose t u = SOME (p,b) /\
+          qdi_eval (qdr_read tag xs f) p i b <> qdi_eval (qdr_read tag ys g) p j b /\
+          !w c. LENGTH w < LENGTH p ==>
+            qdi_eval (qdr_read tag xs f) w i c = qdi_eval (qdr_read tag ys g) w j c)
+Proof
+  strip_tac >> imp_res_tac qdi_registered >>
+  `qc_realizes tag (set xs) (LENGTH left) t i /\ qc_realizes tag (set ys) (LENGTH right) u j` by
+    metis_tac[qdi_loaded_held] >>
+  `qc_realizes tag (set xs UNION set ys) (LENGTH left) t i /\
+   qc_realizes tag (set xs UNION set ys) (LENGTH right) u j` by metis_tac[qdi_weaken,SUBSET_UNION] >>
+  `i = j <=> t = u` by metis_tac[qc_tree_exact] >>
+  `!p b. qdi_eval (qdr_read tag xs f) p i b = qdi_eval (qdr_read tag ys g) p j b <=>
+         qi_observe t p b = qi_observe u p b` by metis_tac[qdi_reads_iff] >>
+  simp[qi_choose_none] >> metis_tac[qi_choose_shortest]
+QED
