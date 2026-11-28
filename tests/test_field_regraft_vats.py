@@ -1,7 +1,9 @@
 """A regrafted prefix keeps its producing run when the child changes custodian."""
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from threading import Barrier
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,10 +48,23 @@ class FieldRegraftVats(unittest.TestCase):
             # The first owner's current cut is independent of the imported copy.
             resumed = regraft.resume(directory)
             self.assertEqual(resumed["revoked"], [regraft.GROUND_READING])
+            new_branch = dict(regraft.regraft_request(), branch=38)
+            starting = Barrier(2)
+
+            def fork():
+                with Mesh(members(directory, (owner,))) as router:
+                    starting.wait()
+                    return router.invoke(owner, new_branch)
+
+            with ThreadPoolExecutor(2) as pool:
+                attempts = [pool.submit(fork) for _ in range(2)]
+                admissions = [attempt.result() for attempt in attempts]
+            self.assertCountEqual([r["duplicate"] for r in admissions], [False, True])
+            for admission in admissions:
+                self.assertEqual((admission["received_fields"], admission["address"]), ([74], ["nat"]))
             with Mesh(members(directory, (owner,))) as mesh:
-                new_branch = dict(regraft.regraft_request(), branch=38)
-                restored = mesh.invoke(owner, new_branch)
-                self.assertEqual((restored["received_fields"], restored["address"]), ([74], ["nat"]))
+                events = mesh.invoke(owner, {"op": "inspect", "branch": 38})["events"]
+                self.assertEqual(sum(event["op"] == "regraft-fields" for event in events), 1)
                 undefined = mesh.invoke(owner, dict(new_branch, branch=39, program="fail"))
                 self.assertEqual(undefined["status"], "transport-blocked")
                 with self.assertRaises(ValueError):
