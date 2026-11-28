@@ -214,4 +214,3 @@ Proof
      by (simp[rpa_pin_def] >> metis_tac[rac_exposes]) >>
   simp[GSYM rac_minimum_domain] >> metis_tac[]
 QED
-
