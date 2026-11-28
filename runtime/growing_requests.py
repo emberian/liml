@@ -132,10 +132,15 @@ def publish_run(store, req):
 
 
 def check_callback_run(store, reply):
-    if "run" in reply:
-        run, q = reply["run"], reply["question"]
-        if run["world"] != q["world"] or callback_from_run(store, run, q["case"]) != reply["callback"]:
-            raise ValueError("delivered callback does not follow from its donor's run")
+    callback = reply["callback"]
+    if "run" not in reply:
+        return callback
+    run, q = reply["run"], reply["question"]
+    if run["world"] != q["world"] or callback_from_run(store, run, q["case"]) != callback:
+        raise ValueError("delivered callback does not follow from its donor's run")
+    # Each observed answer closed its own step. Authoring a single unordered
+    # block here would let an exchange schedule rewrite a completed history.
+    return dict(callback, clock=[[step] for step in callback["clock"]])
 
 
 def provider_list(store, source, providers):
@@ -325,8 +330,7 @@ def deliver(store, branch, state, reply):
     growth_branch(callback, state["request"].get("schedule", "exact"))
     if callback["case"] != q["case"]:
         raise ValueError("callback supplies the wrong fresh case")
-    check_callback_run(store, reply)
-    state["callbacks"].append(callback)
+    state["callbacks"].append(check_callback_run(store, reply))
     state["pending"] = None
     store.save(branch, state)
     store.event(branch, op="receive-callback", question=q)
