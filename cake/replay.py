@@ -20,7 +20,9 @@ TARGETS = {"arm64": "arm8", "aarch64": "arm8", "x86_64": "x64", "amd64": "x64"}
 # Exported AST, assembly stem, stdio driver and optional driver entry alias.
 PROGRAMS = {
     "vat-worker": ("kernel.sexp", "worker", "harness.cml", None),
-    "function-worker": ("function.sexp", "function", "harness.cml", "fct_service"),
+    "function-worker": ("function.sexp", "function", "harness.cml", "val vat_wire = fct_service;"),
+    "interactionResidentWorker": ("interactionResident.sexp", "interactionResident",
+                                  "interactionNetHarness.cml", "val inet_wire = rrx_wire;"),
     "interactionNetWorker": ("interactionNet.sexp", "interactionNet", "interactionNetHarness.cml", None),
 }
 
@@ -39,7 +41,7 @@ def compile_archives(check, program="vat-worker"):
         if entry is not None:
             original = driver.read_text()
             driver = temp / "stdio.cml"
-            driver.write_text(f"val vat_wire = {entry};\n" + original)
+            driver.write_text(entry + "\n" + original)
         for target in ("arm8", "x64"):
             assembly = temp / f"{prefix}-{target}.S"
             subprocess.run([CAKE / "compile-native.sh", "--assembly", target,
