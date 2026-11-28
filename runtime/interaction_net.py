@@ -12,7 +12,7 @@ from collections import defaultdict
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 
-from . import interaction_machine, json_words
+from . import frustum_view, interaction_machine, json_words
 from .vat import Refused
 
 
@@ -105,6 +105,8 @@ def signature(op, options):
     if op == "word" and set(options) == {"index"} and natural(options["index"]):
         return {"value": protocol("words")}, protocol("nat")
     if not options:
+        if op == "frustum":
+            return {"value": protocol("words", "event")}, protocol("words", "event")
         if op == "view":
             return {"value": protocol("text")}, protocol("text")
         if op == "not":
@@ -192,6 +194,14 @@ class Delivery:
     value: object
 
 
+@dataclass(frozen=True)
+class Registration:
+    action: str
+    route: Route
+    kind: str
+    mode: str
+
+
 class InteractionNet:
     def __init__(self, permit, *, origin="local", admission=host_admission, machine=None):
         if not identifier(origin):
@@ -206,6 +216,8 @@ class InteractionNet:
         self._machine = machine
         self._residents = {}
         self._demands = {}
+        self._registrations = []
+        self._frusta = {}
         self._ticket_origins = {}
         self._ports = {}
         self._folds = {}
@@ -220,7 +232,9 @@ class InteractionNet:
             raise Refused("choose a fresh port name")
         inputs, output = signature(op, options)
         port = Port(op, deepcopy(options), *output, {s: Slot(*t) for s, t in inputs.items()})
-        if op == "demand":
+        if op == "frustum":
+            self._frusta[name] = frustum_view.RankedViewport()
+        elif op == "demand":
             if self.protocol(options["provider"]) != (port.kind, port.mode):
                 raise Refused("demand provider protocol mismatch")
             self._demands[name] = port
@@ -240,6 +254,14 @@ class InteractionNet:
             port.revision = 1
         self._ports[name] = port
         return name
+
+    def frustum_state(self, name):
+        """Read the committed full display on demand, including its source revision."""
+        if name not in self._frusta:
+            raise Refused("unknown viewport")
+        view = self._frusta[name]
+        return {"stream": view.stream, "revision": view.revision,
+                "needs_baseline": view.needs_baseline, "screen": view.screen}
 
     def demand(self, name, provider, *, listeners):
         """A shared, typed boundary. Accepted Boolean interest opens its data route."""
@@ -266,11 +288,28 @@ class InteractionNet:
         port = self._demands[name]
         route = self.route(name)
         if wanted and route is None:
-            self._rebind(port.options["provider"], name, "value")
+            route = self._rebind(port.options["provider"], name, "value")
+            self._registrations.append(Registration("open", route, port.kind, port.mode))
         elif not wanted and route is not None:
             self._rebind(None, name, "value")
+            self._registrations.append(Registration("close", route, port.kind, port.mode))
             if port.mode == "signal":
                 self._emit(name, None)
+
+    def take_registrations(self, provider):
+        """Drain this source's ordered control messages, addressed by data binding."""
+        self._port(provider)
+        own, other = [], []
+        for note in self._registrations:
+            (own if note.route.provider == provider else other).append(note)
+        self._registrations = other
+        return tuple(own)
+
+    def active_registrations(self, provider):
+        """An adapter that lost its registrations can recover the current addresses."""
+        self._port(provider)
+        return tuple(r for r in self._subscribers.get(provider, ())
+                     if r.sink in self._demands and r.slot == "value")
 
     def recheck_interest(self, name):
         """Use after a policy change while idle. Fork and restore also recheck leases."""
@@ -416,7 +455,7 @@ class InteractionNet:
             else:
                 self.recheck_interest(name)
             return
-        if port.op == "resident":
+        if port.op in ("resident", "frustum"):
             # Connecting, withdrawing or changing the input alone never executes
             # the machine. Only an admitted addressed message can advance it.
             return
@@ -478,6 +517,15 @@ class InteractionNet:
                     raise Refused("invalid routing decision")
                 if gate is not None and r.slot != "value" and decision:
                     demand_change = self._wanted(r.sink, (r.slot, event.value))
+                viewport = self._frusta.get(r.sink)
+                patch = None
+                if viewport is not None and decision == 2:
+                    try:
+                        patch = viewport.apply(event.value)
+                    except Refused:
+                        # The typed envelope arrived. The malformed domain packet
+                        # is consumed once and cannot block the next valid frame.
+                        patch = frustum_view.RejectedInput().words()
                 advanced = False
                 machine = self._residents.get(r.sink)
                 if machine is not None and decision == 2:
@@ -494,7 +542,10 @@ class InteractionNet:
                 if demand_change is not None:
                     self._set_interest(r.sink, demand_change)
                 elif decision == 2:
-                    if advanced:
+                    if viewport is not None:
+                        if patch is not None:
+                            self._emit(r.sink, patch)
+                    elif advanced:
                         self._ticket_origins[r.sink] = self.origin
                         self._emit(r.sink, machine.ticket(self.origin))
                     elif machine is None:
@@ -509,7 +560,10 @@ class InteractionNet:
         ports = {name: asdict(port) for name, port in self._ports.items()}
         archives = {n: {"origin": self._ticket_origins[n], "history": m.history}
                     for n, m in self._residents.items()}
-        return json_words.dumps(dict(version=3, machines=archives, origin=self.origin, turn=self.turn, ports=ports,
+        return json_words.dumps(dict(version=5,
+                                     frusta={n: v.snapshot() for n, v in self._frusta.items()},
+                                     registrations=[asdict(n) for n in self._registrations],
+                                     machines=archives, origin=self.origin, turn=self.turn, ports=ports,
                                      subscribers=[asdict(r) for provider in sorted(self._subscribers)
                                                   for r in self._subscribers[provider]],
                                      queue=[asdict(e) for e in self._queue], patches=self._patches))
@@ -535,7 +589,7 @@ class InteractionNet:
             data = json_words.loads(image)
             net = cls(permit, origin=data["origin"] if origin is None else origin, admission=admission, machine=machine)
             version = data["version"]
-            if type(version) is not int or version not in (1, 2, 3) or not natural(data["turn"]):
+            if type(version) is not int or version not in (1, 2, 3, 4, 5) or not natural(data["turn"]):
                 raise Refused("unsupported interaction image")
             net.turn = data["turn"]
             for name, saved in data["ports"].items():
@@ -560,6 +614,13 @@ class InteractionNet:
                         raise Refused("invalid binding origin")
                     binding.origin = record["origin"]
                     binding.cursor, binding.value = record["cursor"], read(binding.kind, record["value"])
+            frusta = data["frusta"] if version >= 5 else {}
+            if set(frusta) != set(net._frusta):
+                raise Refused("missing or unexpected viewport residual")
+            for name, residual in frusta.items():
+                net._frusta[name] = frustum_view.RankedViewport.restore(residual)
+                if net._ports[name].value is not None:
+                    frustum_view.decode_patch(net._ports[name].value)
             archives = data["machines"] if version >= 3 else {}
             if set(archives) != set(net._residents):
                 raise Refused("incomplete machine archive")
@@ -598,6 +659,24 @@ class InteractionNet:
                 if net._port(patch["view"]).op != "view":
                     raise Refused("invalid pending view patch")
                 net._patches.append({"view": patch["view"], "value": read("text", patch["value"])})
+            moved = net.origin != data["origin"]
+            if version >= 4 and not moved:
+                for row in data["registrations"]:
+                    r = Route(**row["route"])
+                    gate = net._demands.get(r.sink)
+                    if (gate is None or r.slot != "value" or gate.options["provider"] != r.provider
+                            or row["action"] not in ("open", "close")
+                            or net.protocol(r.provider) != (row["kind"], row["mode"])):
+                        raise Refused("invalid archived interest registration")
+                    net._registrations.append(Registration(row["action"], r, gate.kind, gate.mode))
+            if moved:
+                # A fork cannot cancel the parent's external subscription. Drop
+                # inherited control notifications and negotiate its own data route.
+                for name, gate in net._demands.items():
+                    if net.route(name) is not None:
+                        net._rebind(None, name, "value")
+                        if gate.mode == "signal":
+                            net._emit(name, None)
             for name in net._demands:
                 net.recheck_interest(name)
         except (KeyError, AttributeError, TypeError) as error:
