@@ -55,3 +55,26 @@ Use `Mesh.invoke(world, request)` for member turns, or wrap the same request in 
 A router turn `{"op":"advance","world":1,"branch":20}` runs the owner and handles one callback exchange if needed. To separate production from acceptance, use `{"op":"send-callback","world":1,"branch":20}`, save the returned ticket, and later use `{"op":"receive-callback","ticket":…}`. The ticket addresses the producer's recorded offer by caller, branch, slot and donor world. The full question also binds the fresh case, publication root and a digest of the archived program. The owner checks that exact question, validates the callback using the current cut, and records the delivery in one transaction. Redelivery reproduces the first delivery outcome. If that outcome was a refusal due to a revoked fact, a fresh `advance` can execute the retained callback after the owner restores the fact. [Member implementation](../runtime/growing_requests.py) · [Mesh router](../runtime/mesh.py)
 
 If a delivered program fails an open equation at a seam, its immutable publication can be replaced on a fork. For a conflict ending at fresh case 7, invoke `{"op":"fork","branch":20,"child":21,"replace-callback":{"case":7,"world":2,"root":45}}` at the owner. It rechecks the parent's conflict at the current cut, carries the parent's selection, schedule and other callbacks to the child, and opens case 7 there with the new pinned source. Advancing branch 21 asks the provider for the replacement and checks its incident seams and tickets again at delivery. A second incompatible publication can produce another conflict. Branch 20 keeps the original body and delivery outcome. This repair applies to a callback received from a provider. An `inherit` equation is an explicit part of the source archive.
+
+## Carry an editable program between vats
+
+```sh
+python3 examples/capsule_handoff.py --capture /tmp/liml-capsule
+python3 examples/capsule_handoff.py --resume /tmp/liml-capsule
+```
+
+Use a fresh directory for capture. The first process publishes addressed observations, parks an owner program after its first external reply, and carries the program and consumed prefix to a second vat. That vat forks the image, installs new control for a future reply, and sends the revision back before either program takes that future branch. The second command opens only the receiving owner. Its journal retains the observations and issuer identities needed to continue offline.
+
+| Turn | Fields | Result |
+| --- | --- | --- |
+| `publish-capsule-replies` | `root`, `facts` | Publishes immutable physical `[key, reply, clockBit]` observations at the issuer. |
+| `capsule-cut` | `version`, `facts`, `grants`, optional `pins` and `charts` | Updates the receiving cut at its expected version. A pin binds a physical key to one issuer world and immutable root. A read-only turn retrieves the current cut or a named version. |
+| `start-capsule` | `branch`, `program`, optional `entry` | Checks the finite instruction table at budget zero. |
+| `carry-capsule` (router) | `world`, `branch`, `root`, `target`, `child`, optional `program` | Seals a publication in the source vat and installs it in the recipient. The recipient checks how much of its prefix can run at the receiving cut. |
+| `fork` | `branch`, `child`, optional `program`, `keep` | Creates an independent branch after both versions replay the retained prefix. `keep` counts chronological observations. |
+| `advance` (router) | `world`, `branch`, optional `budget` | Executes the branch at the current cut and services a parked, pinned remote read when budget permits. The default budget is one fresh observation. |
+| `capsule-origin` | `branch` | Retrieves the immutable incoming envelope, including its program, consumed tape, physical observations and issued offers. |
+
+For separated issuance and delivery, use `send-capsule-query` with the owner’s `world` and `branch`. Later call `receive-capsule-query` with its `ticket`. A pending slot is bound to the target issuer and root, caller, branch, program and consumed prefix. Acceptance checks the current pin again. The owner journals the first delivery result and replays that result if the same ticket arrives twice. An obsolete delivery can be recorded as `displaced`.
+
+Admission during installation or forking only inspects the native verdict. An explicit execution turn that reaches an authorized write creates a branch-local object at its grant key in the same SQLite transaction as completion. Redelivery and a repeated execution turn leave the object at version 1. Each fork owns an independent output. This protocol assumes trusted member processes and a finite receiving cut. [Capsule source and status vocabulary](../calculus/README.md#edit-and-resume-a-carried-program) · [Durable custodian](../runtime/capsule_store.py)
