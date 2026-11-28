@@ -112,6 +112,27 @@ The last command supplies the actual destination reply, 203. The native worker a
 
 For a synchronous return, `resume-conversion` uses the request’s archived reply value. For an externally obtained reply, `issue-conversion` and `return-conversion` split the send and return. Without a selector or extension, opening uses the selection baked into the frame. An extension supplies a new selector (`null` asks for a plan) and can append fresh cases, donor programs and seams. Each new donor word can be materialized under `extension.schedule` (`exact` or `exchange`). The archive already contains its original scheduled words. Issuance requires a selected branch. [Authored judgments](conversion.py) · [Two-vat handoff](../examples/halfway_conversion.py)
 
+## Receive typed fields after a reply
+
+An issued request can carry a finite program for receiving further fields. In the example, the native conversion pulls the first reply 203 back to 202. The field program asks for a natural named `statement`. If the sender chooses 0, the program returns the original clock code. Otherwise it asks for a witness at `Ground(8, statement)` and returns that witness at the same type. Choosing 42 therefore produces the address `["ground", 8, 42]`; choosing 43 produces a different query from the same source.
+
+```sh
+python3 -m calculus.check calculus/examples/capture-conversion.json > /tmp/liml-captured.json
+python3 -m calculus.check calculus/examples/issue-conversion.json --frame /tmp/liml-captured.json > /tmp/liml-issued.json
+python3 -m calculus.check calculus/examples/open-fields.json --frame /tmp/liml-issued.json > /tmp/liml-fields.json
+python3 -m calculus.check calculus/examples/finish-fields.json --frame /tmp/liml-fields.json
+```
+
+The third command supplies 42 and writes a portable checkpoint with `received_fields: [42]`. The last command supplies 77. The returned `value` is 77, its closed `address` is `["ground", 8, 42]`, and the nested `receipt` records the original conversion result 202. Removing `[8,42,77]` reports that exact field deficit. Removing `[1,13,101]` instead reports `conversion-blocked` with the revoked destination warrant in its cause. Each reopening checks the old conversion and every consumed field at the receiving cut. The archive carries the answer, chronological field values, complete schema and issued request. [Cut semantics](../hol/replyProtocolCutScript.sml) · [Typed native return](../cake/replyProtocolServiceScript.sml)
+
+| Schema | Meaning |
+| --- | --- |
+| `{"read":{"type":A,"as":"x","then":p}}` | Ask for a value of A, then bind it in p. The name is optional. The type A is checked before introducing x. |
+| `{"if":{"equal":[a,b],"then":p,"else":q}}` | Compare two natural terms and continue in one arm. Both arms must typecheck. The current path determines which evidence is demanded. |
+| `{"return":{"type":A,"term":t}}` | Evaluate t at A under the received fields and original conversion. The worker returns the concrete type address with the value. |
+
+Use `{"var":"x"}` for a named binding. The five base names, newest first, are `result`, `source_reply`, `source_warrant`, `clock` and `source_port`. Numeric de Bruijn indices can also refer to captured ambient locals below them. Each read extends the scope of its continuation, and an inner name can shadow an outer one. A term-level let shifts all outer variables in its body. The compiler resolves names to the same wire terms as explicit numeric indices. [Source notation](reply.py)
+
 ## Program a conversion over its history
 
 ```sh

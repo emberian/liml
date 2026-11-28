@@ -4,11 +4,11 @@
   "facts": [[0, 13, 100], [1, 13, 101], [2, 13, 202], [3, 13, 203], [9, 77, 501]],
   "extra": [42],
   "schema": {
-    "read": {"type": "Nat", "then": {
-      "if": {"equal": [{"var": 0}, {"lit": 0}],
-        "then": {"return": {"type": "Nat", "term": {"var": 4}}},
-        "else": {"read": {"type": {"ground": [{"lit": 8}, {"var": 0}]}, "then": {
-          "return": {"type": {"ground": [{"lit": 8}, {"var": 1}]}, "term": {"var": 0}}
+    "read": {"as": "statement", "type": "Nat", "then": {
+      "if": {"equal": [{"var": "statement"}, {"lit": 0}],
+        "then": {"return": {"type": "Nat", "term": {"var": "clock"}}},
+        "else": {"read": {"as": "witness", "type": {"ground": [{"lit": 8}, {"var": "statement"}]}, "then": {
+          "return": {"type": {"ground": [{"lit": 8}, {"var": "statement"}]}, "term": {"var": "witness"}}
         }}}
       }
     }}

@@ -4,30 +4,50 @@ from calculus.notation import fields, nat, sequence
 from calculus.requests import profile, term, ticket_receipt, ty
 
 
+def scoped(node, names):
+    """Resolve a name at its binder, including the anonymous binder in a let body."""
+    if isinstance(node, list):
+        return [scoped(child, names) for child in node]
+    if not isinstance(node, dict):
+        return node
+    if set(node) == {"var"} and isinstance(node["var"], str):
+        name = node["var"]
+        if name not in names:
+            raise ValueError(f"unbound reply variable {name!r}")
+        return {"var": names.index(name)}
+    if set(node) == {"let"}:
+        value, body = sequence(node["let"], "let", 2)
+        return {"let": [scoped(value, names), scoped(body, (None, *names))]}
+    return {tag: scoped(arg, names) for tag, arg in node.items()}
+
+
 def encode_schema(schema):
     rows = []
 
-    def visit(node):
+    def visit(node, names):
         if not isinstance(node, dict) or len(node) != 1:
             raise ValueError("expected a reply schema constructor")
         tag, args = next(iter(node.items()))
         if tag == "return":
             fields(args, ["type", "term"])
-            rows.append([0, *ty(args["type"]), *term(args["term"])])
+            rows.append([0, *ty(scoped(args["type"], names)), *term(scoped(args["term"], names))])
         elif tag == "read":
-            fields(args, ["type", "then"])
-            visit(args["then"])
-            rows.append([1, *ty(args["type"])])
+            fields(args, ["type", "then"], ["as"])
+            name = args.get("as")
+            if "as" in args and (not isinstance(name, str) or not name.isidentifier()):
+                raise ValueError("a reply field name must be an identifier")
+            visit(args["then"], (name, *names))
+            rows.append([1, *ty(scoped(args["type"], names))])
         elif tag == "if":
             fields(args, ["equal", "then", "else"])
             left, right = sequence(args["equal"], "equal", 2)
-            visit(args["then"])
-            visit(args["else"])
-            rows.append([2, *term(left), *term(right)])
+            visit(args["then"], names)
+            visit(args["else"], names)
+            rows.append([2, *term(scoped(left, names)), *term(scoped(right, names))])
         else:
             raise ValueError(f"unknown reply schema constructor {tag!r}")
 
-    visit(schema)
+    visit(schema, ("result", "source_reply", "source_warrant", "clock", "source_port"))
     return [len(rows), *(word for row in rows for word in (len(row), *row))]
 
 
