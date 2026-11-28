@@ -6,6 +6,7 @@ open import Cubical.Data.List.Base using (List; []; _∷_)
 open import Cubical.Data.Maybe.Base using (Maybe; nothing; just; map-Maybe)
 open import Cubical.Data.Nat.Base using (ℕ)
 import PureLambdaSyntax as L
+import PureLambdaDirected as P
 import PureLambdaStructure as Structure
 import GenerativeAnnotation as A
 import GenerativeAnnotationTraversal as Tr
@@ -60,20 +61,22 @@ step (0 ∷ p) (A.secondC x) = map-Maybe (λ { (v , e) → _ , second e }) (step
 step (0 ∷ p) (A.asC x F) = map-Maybe (λ { (v , e) → _ , ascribe e }) (step p x)
 step _ _ = nothing
 
+directed : ∀ {x y : A.ExprCode Γ a} → Step p x y → P.Step (A.term x) (A.term y)
+directed (βfun {x = x} {body}) = P.chain (P.betaS (A.term body) (A.term x))
+  (P.path (sym (Tr.Erases.expr-erases (replace x) body ∙ Structure.subst-cong (single x) (A.term body))))
+directed βfst = P.fstBetaS _ _
+directed βsnd = P.sndBetaS _ _
+directed (lambda e) = P.lamS (directed e)
+directed (function e) = P.appS (directed e) P.stay
+directed (argument e) = P.appS P.stay (directed e)
+directed (left e) = P.pairS (directed e) P.stay
+directed (right e) = P.pairS P.stay (directed e)
+directed (first e) = P.firstS (directed e)
+directed (second e) = P.secondS (directed e)
+directed (ascribe e) = directed e
+
 equation : ∀ {x y : A.ExprCode Γ a} → Step p x y → A.term x L.≈ A.term y
-equation (βfun {x = x} {body}) = subst (L.app (L.lam (A.term body)) (A.term x) L.≈_)
-  (sym (Tr.Erases.expr-erases (replace x) body ∙ Structure.subst-cong (single x) (A.term body)))
-  (L.eq-beta (A.term body) (A.term x))
-equation βfst = L.eq-beta-first _ _
-equation βsnd = L.eq-beta-second _ _
-equation (lambda e) = L.eq-lam (equation e)
-equation (function e) = L.eq-app (equation e) L.eq-refl
-equation (argument e) = L.eq-app L.eq-refl (equation e)
-equation (left e) = L.eq-pair (equation e) L.eq-refl
-equation (right e) = L.eq-pair L.eq-refl (equation e)
-equation (first e) = L.eq-first (equation e)
-equation (second e) = L.eq-second (equation e)
-equation (ascribe e) = equation e
+equation e = P.equation (directed e)
 
 -- The owner identified at the checkpoint is the very same binder, even
 -- when another name at the cut denotes the same external address.

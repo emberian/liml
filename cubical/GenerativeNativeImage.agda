@@ -15,7 +15,6 @@ import GenerativeGroundOwnership as O
 import GenerativeGroundStore as Store
 import GenerativeWireImage as W
 import GenerativeWirePacket as R
-import GenerativeAnnotatedScope as Scope
 import GenerativeHandoffScript as Pair
 
 bit : Bool → ℕ
@@ -64,9 +63,17 @@ open-words im g values home route with W.open-image im | read-world g (rev value
 ... | yes o | just (world ρ) = opened im g o ρ home route
 ... | _ | _ = []
 
+projection-image : ℕ → ℕ → Bool → List Bool → List ℕ
+projection-image key witness = packet (Q.ticketG (Q.keyG Q.emptyG)) Pair.valid Pair.script
+  (Store.D.extend (Store.D.extend (λ ()) key) witness)
+
+projection-words : (key witness : ℕ) (home : Bool) (route : List Bool) →
+  projection-image key witness home route ≡
+  1 ∷ 0 ∷ 2 ∷ 0 ∷ bit home ∷ length route ∷ (map bit route ++ (2 ∷ 0 ∷ 0 ∷ key ∷ 1 ∷ 0 ∷ witness ∷ []))
+projection-words key witness home route = refl
+
 example : List ℕ
-example = packet (Q.ticketG (Q.keyG Q.emptyG)) Pair.valid Pair.script
-  (Store.D.extend (Store.D.extend (λ ()) 10) 4) false (true ∷ [])
+example = projection-image 10 4 false (true ∷ [])
 
 example-words : example ≡ 1 ∷ 0 ∷ 2 ∷ 0 ∷ 0 ∷ 1 ∷ 1 ∷ 2 ∷ 0 ∷ 0 ∷ 10 ∷ 1 ∷ 0 ∷ 4 ∷ []
 example-words = refl
