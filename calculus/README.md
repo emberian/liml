@@ -182,6 +182,21 @@ Run the two-vat transfer with a fresh journal directory. It sends both archives 
 python3 -B examples/future_certificates.py --transfer /tmp/liml-future-vats
 ```
 
+### Check futures of a particular field checkpoint
+
+`verify-framed-future` asks what a partially received reply can still do. Supply a field checkpoint and describe only its future fields. The worker recovers the received prefix, the actual conversion reply, its result, the original warrant and the clock from the checkpoint. A certificate can therefore use an observation that already happened without letting its sender substitute a different history.
+
+The earlier field example saved statement 42 in `/tmp/liml-fields.json`. The next field is a proof at `Ground(8,42)`. Complete it with 77 or 78 at the supplied cut and the two runs request different evidence, respectively `(8,42,77)` and `(8,42,78)`. The check returns `separator` with an empty donation. Its output contains the entire portable claim. [Authored certificate](examples/framed-separator.json)
+
+```sh
+python3 -m calculus.check calculus/examples/framed-separator.json --frame /tmp/liml-fields.json > /tmp/liml-future.json
+python3 examples/framed_future.py
+```
+
+To author a claim in a vat, send `{"op":"verify-framed-future","branch":40,"revision":1,"arity":1,"slots":[{"var":0}],"certificate":...}` with a uniform or separator certificate. The vat recovers that open revision from the original field turns, even after a later turn has settled the branch. Send `{"op":"verify-framed-future","archive":[...]}` to check the same claim in another vat. Either request reads the receiving vat’s current cut. A missing flight warrant yields `conversion-blocked` with the exact missing facts. The check leaves the field branch and its pending inputs available for ordinary use. [Journal replay](../runtime/field_audit.py) · [Wire semantics](../cake/framedFutureScript.sml)
+
+The two-vat example sends the same sensor reading 47 through two actual flights. Both return 203 at port 1 with the same warrant and callback result. On the swap–idle path (clock 5), later choices 0 and 9 return 47 and 56. On the idle–swap path (clock 6), the worker verifies that every natural choice returns 47. Withdrawing the destination warrant blocks both claims. The receiving vat can reopen them after a restart and regrant, then settle each branch to the predicted value with the source offline. [Two-vat example](../examples/framed_future.py)
+
 ## Program a conversion over its history
 
 ```sh

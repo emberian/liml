@@ -1,0 +1,14 @@
+{
+  "op": "verify-framed-future",
+  "facts": [[0, 13, 100], [1, 13, 101], [2, 13, 202], [3, 13, 203], [9, 77, 501]],
+  "arity": 1,
+  "slots": [{"var": 0}],
+  "certificate": {
+    "separator": {
+      "left": [77],
+      "right": [78],
+      "donation": [],
+      "screens": [{"needs": [[8, 42, 77]]}, {"needs": [[8, 42, 78]]}]
+    }
+  }
+}

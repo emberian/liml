@@ -310,6 +310,8 @@ class Store:
             return conversion_replies.answer(self, req["question"])
         if op == "recall-flight":
             return conversion_replies.recall(self, req["caller"], req["branch"], req["slot"])
+        if op == "verify-framed-future":
+            return field_audit.future(self, req)
         if op == "verify-hole-future":
             request_fields(req, ["op", "archive"])
             cut = growing_requests.current_cut(self)
@@ -481,7 +483,7 @@ class Store:
             return conversion_evidence.receive(self, language.decimal_text(nat(req["branch"])), req["reply"])
         if req["op"] == "deliver-witness":
             return guarded_holes.deliver(self, language.decimal_text(nat(req["branch"])), req["reply"])
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "observe-coordinate", "verify-hole-future", "coordinate-observers", "field-history", "conversion-origin", "capsule-origin", "escrow-ledger")):
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "observe-coordinate", "verify-hole-future", "verify-framed-future", "coordinate-observers", "field-history", "conversion-origin", "capsule-origin", "escrow-ledger")):
             result = self.dispatch(req)
         if req["op"] == "tick" and result["op"] == "compose-fact":
             return conversion_evidence.complete_local(self, language.decimal_text(nat(req["branch"])), result["question"])

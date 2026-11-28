@@ -19,6 +19,7 @@ from calculus.conversion import FRAME_OPS, conversion_packet, conversion_verdict
 from calculus.requests import (case_pairs, growth_branch, growth_packet, growth_verdict,
                                profile, request_packet, term, ticket_receipt, ty)
 from calculus.notation import fields, nat, sequence
+from calculus.framed_future import framed_future_packet, framed_future_verdict
 from calculus.hole_future import future_packet, future_verdict
 from calculus.regraft import regraft_packet, regraft_verdict
 from calculus.reply import field_packet, field_verdict
@@ -102,6 +103,8 @@ def packet(doc):
     if not isinstance(doc, dict):
         raise ValueError("expected a judgment")
     op = doc.get("op")
+    if op == "verify-framed-future":
+        return framed_future_packet(doc)
     if op == "verify-hole-future":
         return future_packet(doc)
     if op == "regraft-fields":
@@ -209,6 +212,8 @@ def check(doc, *, backend="native", receipt=None, quotation=None, kernel=None):
     else:
         raise ValueError("unknown backend")
     result = {"op": op, "backend": backend}
+    if op == "verify-framed-future":
+        return dict(result, **framed_future_verdict(words, reply))
     if op == "verify-hole-future":
         return dict(result, **future_verdict(words, reply))
     if op == "regraft-fields":
@@ -283,9 +288,11 @@ def main():
                    "regraft-fields": "archive", "verify-hole-future": "archive"}.get(judgment.get("op"))
             if judgment.get("op") == "receive-fields":
                 key = "issued" if "schema" in judgment else "archive"
+            if judgment.get("op") == "verify-framed-future":
+                key = "field" if "certificate" in judgment else "archive"
             if key is None or key in judgment:
                 raise ValueError("--frame requires an opening or return judgment without an inline frame")
-            judgment[key] = load(args.frame)[key]
+            judgment[key] = load(args.frame)["archive" if key == "field" else key]
         result = check(judgment, backend=args.backend, receipt=args.receipt, quotation=quotation)
     except (KeyError, TypeError, ValueError, OSError, RuntimeError, RecursionError) as exc:
         parser.exit(2, f"Cannot check judgment: {exc}\n")

@@ -56,16 +56,22 @@ def _proof(certificate, arity):
                      _facts(proof["donation"]), _screen(left), _screen(right)])
 
 
+def future_inputs(doc):
+    """Encode future-field terms and their proof in the common certificate grammar."""
+    arity = nat(doc["arity"])
+    kind, proof = _proof(doc["certificate"], arity)
+    slots = [n for t in reversed(sequence(doc["slots"], "slots")) for n in term(t)]
+    return kind, arity, slots, proof
+
+
 def future_packet(doc):
     if "archive" in doc:
         fields(doc, ["op", "archive"], ["facts"])
         archive = _words(doc["archive"], "archive")
     else:
         fields(doc, ["op", "arity", "context", "locals", "schema", "slots", "certificate"], ["facts"])
-        arity = nat(doc["arity"])
-        kind, proof = _proof(doc["certificate"], arity)
+        kind, arity, slots, proof = future_inputs(doc)
         context = [n for a in reversed(sequence(doc["context"], "context")) for n in ty(a)]
-        slots = [n for t in reversed(sequence(doc["slots"], "slots")) for n in term(t)]
         archive = [kind, arity, *encode_schema(doc["schema"], ()),
                    *_rows([context, _words(doc["locals"], "locals"), slots, proof])]
     return [37, *_facts(doc.get("facts", [])), *archive]
