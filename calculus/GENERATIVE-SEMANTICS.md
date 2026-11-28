@@ -2,6 +2,8 @@
 
 The source checkpoint, the closed image and the outstanding offer answer three different questions. The checkpoint records which computation was in progress. The closed image identifies the declarations from which the program will obtain its four operands. The offer adds the observable route and the key and warrant issued to the other vat. The receiving vat can supply its reply and current grant table independently. [Running the commands](GENERATIVE-FRAMES.md)
 
+Two vats can also preserve different parts of this source and its live world. Their shared declarations determine the exact proof obligation for regrafting, including the reply expected by a parked resident. [Regrafting two captures](CAPTURE-OVERLAP.md)
+
 ## The source step
 
 A checkpoint contains the full raw source and an ordered history. Each stop records a redex occurrence in its annotated key and the exact serialized result of contracting that occurrence. The root occurrence is the empty list. The two children of an application or pair are numbered 0 and 1. Under a lambda, projection or ascription, 0 enters the term. Application of a lambda substitutes through binder and result annotations, and the two pair projections retain the selected component. For example, applying a lambda that projects the first field of a dependent pair leaves an actual projection to run after parking. The injective prefix code distinguishes that pending projection from its fully normalized key. [Contraction relation](../cubical/GenerativeKeyContraction.agda) · [Codec and inverse](../cubical/GenerativeKeyCursorCodec.agda)
