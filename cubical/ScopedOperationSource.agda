@@ -45,8 +45,8 @@ compile-program : ∀ {ℓ} {S : RP.Signature ℓ ℓ ℓ} {A : World S → Type
 compile-program (RP.Protocol.ret x) = refl
 compile-program (RP.Protocol.call o k) i = RP.Protocol.call o (λ v → compile-program (k v) i)
 
--- Keep the world fixed while inserting a command under arbitrarily many
--- nested declarations. Every resident signature decomposes into these fields.
+-- Keep the world fixed while inserting or exchanging locally bound commands.
+-- Every resident signature decomposes into these fields.
 module Renaming {ℓ} (W : Type ℓ) where
   record Row : Type (ℓ-suc ℓ) where
     field
@@ -65,22 +65,30 @@ module Renaming {ℓ} (W : Type ℓ) where
   Ans (ext R op) = RP.Signature.Answer (Extend (sig R) op)
   dest (ext R op) = RP.Signature.next (Extend (sig R) op)
 
-  -- An insertion may sit below several later binders. Crossing a binder
-  -- preserves its own fresh command and shifts only its inherited commands.
+  -- Transposition exchanges two adjacent declarations over the same world.
+  -- Lifting either renaming under another binder fixes its own fresh command.
   data Ren : Row → Row → Type (ℓ-suc ℓ) where
     insert : (R : Row) (op : Operation W) → Ren R (ext R op)
+    transpose : (R : Row) (a b : Operation W) → Ren (ext (ext R a) b) (ext (ext R b) a)
     lift-ren : ∀ {R T} (f : Ren R T) (op : Operation W) → Ren (ext R op) (ext T op)
 
   send : ∀ {R T w} → Ren R T → Cmd R w → Cmd T w
   send (insert R op) o = inl o
+  send (transpose R a b) (inl (inl o)) = inl (inl o)
+  send (transpose R a b) (inl (inr x)) = inr x
+  send (transpose R a b) (inr y) = inl (inr y)
   send (lift-ren f op) (inl o) = inl (send f o)
   send (lift-ren f op) (inr a) = inr a
 
-  -- Reuse each dependent answer at the successor selected by its command.
+  -- Transposition changes the two command tags. Each command still receives
+  -- its own dependent answer and resumes at the same successor.
   resume : ∀ {k R T w} (f : Ren R T) {P : W → Type k} (o : Cmd R w) →
     ((v : Ans R w o) → P (dest R w o v)) →
     (v : Ans T w (send f o)) → P (dest T w (send f o) v)
   resume (insert R op) o k = k
+  resume (transpose R a b) (inl (inl o)) k = k
+  resume (transpose R a b) (inl (inr x)) k = k
+  resume (transpose R a b) (inr y) k = k
   resume (lift-ren f op) {P = P} (inl o) = resume f {P = P} o
   resume (lift-ren f op) (inr a) k = k
 
@@ -89,6 +97,9 @@ module Renaming {ℓ} (W : Type ℓ) where
     (u : Ans T w (send f o)) →
     resume f {P = Q} o (λ v → h _ (k v)) u ≡ h _ (resume f {P = P} o k u)
   resume-map (insert R op) h o k u = refl
+  resume-map (transpose R a b) h (inl (inl o)) k u = refl
+  resume-map (transpose R a b) h (inl (inr x)) k u = refl
+  resume-map (transpose R a b) h (inr y) k u = refl
   resume-map (lift-ren f op) {P} {Q} h (inl o) = resume-map f {P = P} {Q = Q} h o
   resume-map (lift-ren f op) h (inr a) k u = refl
 

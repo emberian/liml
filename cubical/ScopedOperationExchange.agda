@@ -7,6 +7,7 @@ open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Data.Sum.Base using (inl; inr)
 import ResidentProtocol as RP
 import ScopedOperation as O
+import ScopedOperationSource as Lex
 
 -- These two declaration bodies are both written in S. A declaration whose
 -- body calls the other operation has a different type and needs its actual
@@ -99,3 +100,57 @@ exchange-equivalence : ∀ {ℓ i} (S : RP.Signature ℓ ℓ ℓ)
   RP.Protocol.Program (O.Extend (O.Extend S b) a) R w
 exchange-equivalence S a b = isoToEquiv (iso (Independent.exchange S a b)
   (Independent.exchange S b a) (Symmetry.roundtrip S b a) (Symmetry.roundtrip S a b))
+
+-- Both bodies are written before either declaration. To place the second
+-- one under the first, shift its free commands through the new scope.
+private
+  module Nest {ℓ} (S : RP.Signature ℓ ℓ ℓ) (a b : O.Operation (RP.Signature.World S))
+    (ma : Lex.Declaration.Method S a) (mb : Lex.Declaration.Method S b) where
+    module I = Independent S a b
+    module M = I.Methods (λ w x → Lex.compile (ma w x)) (λ w y → Lex.compile (mb w y))
+
+    nested : ∀ {A w} → Lex.Source (O.Extend (O.Extend S a) b) A w → Lex.Source S A w
+    nested t = Lex.declare a ma (Lex.declare b (λ w y → Lex.weaken a (mb w y)) t)
+
+    compiles : ∀ {A w} (t : Lex.Source (O.Extend (O.Extend S a) b) A w) →
+      Lex.compile (nested t) ≡ M.left (Lex.compile t)
+    compiles t = cong (λ f → I.A.close (λ w x → Lex.compile (ma w x)) (I.AB.close f (Lex.compile t)))
+      (funExt λ w → funExt λ y → Lex.CompileWeaken.compile-weaken S a (mb w y))
+
+module SourceIndependent {ℓ} (S : RP.Signature ℓ ℓ ℓ) (a b : O.Operation (RP.Signature.World S)) where
+  module I = Independent S a b
+  private
+    module R = Lex.Renaming (RP.Signature.World S)
+    swap = R.transpose (Lex.row S) a b
+
+  exchange : ∀ {A w} → Lex.Source (O.Extend (O.Extend S a) b) A w →
+                        Lex.Source (O.Extend (O.Extend S b) a) A w
+  exchange = R.rename swap
+
+  private
+    programs-agree : ∀ {i} {A : I.P.World → Type i} {w} (t : I.AB.E.Program A w) →
+      R.rename-program swap t ≡ I.exchange t
+    programs-agree (I.AB.E.ret v) = refl
+    programs-agree (I.AB.E.call (inl (inl c)) k) i = I.BA.E.call (inl (inl c)) (λ r → programs-agree (k r) i)
+    programs-agree (I.AB.E.call (inl (inr x)) k) i = I.BA.E.call (inr x) (λ r → programs-agree (k r) i)
+    programs-agree (I.AB.E.call (inr y) k) i = I.BA.E.call (inl (inr y)) (λ r → programs-agree (k r) i)
+
+  compile-exchange : ∀ {A w} (t : Lex.Source (O.Extend (O.Extend S a) b) A w) →
+    Lex.compile (exchange t) ≡ I.exchange (Lex.compile t)
+  compile-exchange t = R.sound swap t ∙ programs-agree (Lex.compile t)
+
+  module Methods (ma : Lex.Declaration.Method S a) (mb : Lex.Declaration.Method S b) where
+    private
+      module M = I.Methods (λ w x → Lex.compile (ma w x)) (λ w y → Lex.compile (mb w y))
+      module AB = Nest S a b ma mb
+      module BA = Nest S b a mb ma
+
+    open AB using () renaming (nested to left) public
+    open BA using () renaming (nested to right) public
+
+    -- The client can call either operation, issue ambient requests, or
+    -- declare further operations inside its methods and reply branches.
+    independent-order : ∀ {A w} (t : Lex.Source (O.Extend (O.Extend S a) b) A w) →
+      Lex.compile (left t) ≡ Lex.compile (right (exchange t))
+    independent-order t = AB.compiles t ∙ M.independent-order (Lex.compile t) ∙
+      cong M.right (sym (compile-exchange t)) ∙ sym (BA.compiles (exchange t))
