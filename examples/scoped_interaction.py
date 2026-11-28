@@ -12,7 +12,7 @@ from runtime.interaction_net import InteractionNet
 from runtime.language import NativeKernel
 from runtime.mesh import Mesh, local_member
 from runtime.scoped_interaction import ScopedInteraction
-from runtime.scoped_interaction_observer import ScopedSubscriber, request_policy
+from runtime.scoped_interaction_observer import ScopedSubscriber, control_policy
 from runtime.scoped_interaction_protocol import AdoptEdition, RequestSite, Resume, capture, decode_offer, edit_words
 
 AUTHOR, OWNER, DONOR = 71, 72, 73
@@ -24,14 +24,29 @@ LIVE = dict(policy(WEST_FACT), proof_rules=[
 ])
 
 
+def flight_control():
+    """Prefer the published chart, request its proof, then accept the complete return."""
+    def equal(name, value):
+        return {"eq": [{"param": name}, value]}
+
+    choosing_edition = equal("kind", 1)
+    eligible = {"if": [choosing_edition, equal("name", EDITION),
+                       {"if": [equal("kind", 0), equal("name", SITE), equal("edition", GROWN[2])]}]}
+    return control_policy(eligible, priority={"if": [choosing_edition, 0, 1]})
+
+
 class Screen:
     """The control packet always originates at a graph port, including malformed input."""
-    def __init__(self, mesh, routing, world, branch, allow):
-        self.net = InteractionNet(lambda route: True, origin=f"cockpit-{world}-{branch}", admission=routing)
+    def __init__(self, mesh, routing, world, branch, allow, *, snapshot=None):
+        if snapshot is None:
+            self.net = InteractionNet(lambda route: True, origin=f"cockpit-{world}-{branch}", admission=routing)
+        else:
+            self.net = InteractionNet.resume(snapshot, lambda route: True, admission=routing)
         self.adapter = ScopedInteraction(mesh, self.net, world, branch, name="survey",
-                                         editions=[(EDITION, GROWN)], authorize=allow)
-        self.net.node("display", "hold", kind="words")
-        self.net.connect(self.adapter.view, "display")
+                                         editions=[(EDITION, GROWN)], authorize=allow, restored=snapshot is not None)
+        if snapshot is None:
+            self.net.node("display", "hold", kind="words")
+            self.net.connect(self.adapter.view, "display")
 
     def view(self):
         self.adapter.refresh()
@@ -50,10 +65,17 @@ class Screen:
         assert result["status"] == expected, result
         return result
 
+    def run_control(self, observer, kernel, action, expected):
+        assert observer.react(kernel) == action
+        (result,) = self.adapter.advance()
+        assert result["status"] == expected and result["route"] == self.adapter.route, result
+        return result
+
 
 def run(directory):
     worlds = {w: local_member(w, directory / f"{w}.sqlite") for w in (AUTHOR, OWNER, DONOR)}
     worker = str(native_worker())
+    client_kernel = NativeKernel(worker)
     for member in worlds.values():
         member["argv"].extend(["--kernel", worker])
     with CheckedRouting() as routing, Mesh({w: worlds[w] for w in (AUTHOR, OWNER)}) as mesh:
@@ -84,9 +106,12 @@ def run(directory):
         mesh.invoke(DONOR, {"op": "publish-witnesses", "root": CATALOG, "candidates": [89]})
         allowed = {Resume(), AdoptEdition(EDITION)}
         child = Screen(mesh, routing, OWNER, CHILD, lambda action, route, offer, selected: selected in allowed)
+        observer = ScopedSubscriber.attach(child.net, "proof-clerk", child.adapter.view, flight_control())
+        child.adapter.bind(observer.output)
         initial = child.view()
-        adoption = child.click(initial, AdoptEdition(EDITION), "stepped")
+        adoption = child.run_control(observer, client_kernel, AdoptEdition(EDITION), "stepped")
         grew = adoption["result"]
+        child.adapter.bind(child.adapter.controls)
         waiting = child.view()
         assert waiting.missing == (tuple(EXTRA_FACT),)
         child.click(initial, Resume(), "refused")
@@ -109,21 +134,16 @@ def run(directory):
         assert mesh.invoke(OWNER, {"op": "inspect-scoped", "branch": CHILD})["ticket"] == changed["ticket"]
         live = set_cut(mesh, OWNER, CHILD, changed, REPLAY, LIVE)
 
-        # A separately authored resident now chooses which proof to request by reading
-        # the actual signal at its own subscription. Rebinding invalidates the old controls.
-        program = request_policy({"eq": [{"param": "site"}, SITE]}, priority={"param": "index"})
-        observer = ScopedSubscriber.attach(child.net, "proof-clerk", child.adapter.view, program)
+        # The same program now sees one unpaid case in the edition it selected.
         route = child.adapter.bind(observer.output)
         ready = child.view()
         assert ready.ticket == live["ticket"]
-        client_kernel = NativeKernel(worker)
-        assert observer.react(client_kernel) == RequestSite(SITE)
-        (issued,) = child.adapter.advance()
-        assert issued["status"] == "requested" and issued["route"] == route
+        issued = child.run_control(observer, client_kernel, RequestSite(SITE), "requested")
         assert observer.react(client_kernel) is None and child.adapter.advance() == ()
         child.net.reply(route, issued["cursor"], edit_words(ready, RequestSite(SITE)))
         assert child.adapter.advance() == ()
         ticket = issued["ticket"]
+        screenshot = json_words.dumps({"graph": child.net.snapshot(), "resident": observer.snapshot()})
 
     with Mesh({w: worlds[w] for w in (OWNER, DONOR)}) as mesh:
         funded = mesh.receive_scoped_ground(ticket)
@@ -132,12 +152,19 @@ def run(directory):
         assert mesh.receive_scoped_ground(ticket) == dict(funded, duplicate=True)
 
     with CheckedRouting() as routing, Mesh({OWNER: worlds[OWNER]}) as mesh:
-        final = Screen(mesh, routing, OWNER, CHILD, lambda action, *_: action == "resume")
+        saved = json_words.loads(screenshot)
+        final = Screen(mesh, routing, OWNER, CHILD, lambda action, *_: action == "resume", snapshot=saved["graph"])
+        restored = ScopedSubscriber.restore(final.net, saved["resident"])
+        final.adapter.bind(restored.output)
         offer = final.view()
         assert offer.ticket == funded["ticket"] and not offer.missing
-        receipt = final.click(offer, Resume(), "stepped")["result"]
+        resumed = final.run_control(restored, client_kernel, Resume(), "stepped")
+        receipt = resumed["result"]
         assert receipt["event"]["proof"]["claims"] == [[41, *WEST_FACT], [SITE, *EXTRA_FACT]]
-        final.click(offer, Resume(), "refused")
+        # Even a new publisher cursor cannot spend the obsolete owner ticket.
+        final.net.publish(restored.output, edit_words(offer, Resume()))
+        (stale,) = final.adapter.advance()
+        assert stale["status"] == "refused"
         assert final.view() is None
         next_call = step(mesh, OWNER, CHILD, receipt)
         answer = step(mesh, OWNER, CHILD, next_call)
@@ -145,7 +172,9 @@ def run(directory):
         assert next_call["event"]["question"][-1] == 88 and done["event"]["value"] == 89
     return {"parent_receipt": list(original.row), "parent_value": head["event"]["value"],
             "edition": EDITION, "additional_obligation": list(waiting.missing[0]),
-            "proof_event": {"route": issued["route"].provider, "cursor": issued["cursor"], "ticket": ticket},
+            "resident_events": [{"action": result["action"], "route": result["route"].provider,
+                                 "cursor": result["cursor"]} for result in (adoption, issued, resumed)],
+            "proof_ticket": ticket,
             "ground": funded["fact"], "candle_event": funded["event_sha256"],
             "participating_cases": receipt["event"]["proof"]["claims"], "offline_value": done["event"]["value"]}
 
