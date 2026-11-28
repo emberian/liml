@@ -97,6 +97,51 @@ class FunctionJournalTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unknown branch"):
                 mesh.invoke(2, {"op": "inspect", "branch": 25})
 
+    def test_native_and_reference_application_agree_and_bind_retry_options(self):
+        request = dict(op="apply-function", branch=21, argument=22)
+        with Mesh(self.members) as mesh:
+            for i, backend in enumerate(("reference", "native")):
+                child = 30 + i
+                with self.assertRaises(ValueError):
+                    mesh.invoke(2, dict(request, child=child, backend=backend, fuel=0))
+                with self.assertRaisesRegex(ValueError, "unknown branch"):
+                    mesh.invoke(2, dict(op="inspect", branch=child))
+                result = mesh.invoke(2, dict(request, child=child, backend=backend, fuel=8))
+                self.assertEqual(result["application_backend"], backend)
+                event, = mesh.invoke(2, dict(op="inspect", branch=child))["events"]
+                self.assertEqual(event["result"], result)
+                self.assertEqual((event["registration"]["backend"], event["registration"]["fuel"]), (backend, 8))
+            expected = mesh.invoke(2, dict(op="output", branch=30))
+            self.assertEqual(expected, mesh.invoke(2, dict(op="output", branch=31)))
+            # The source used the reference evaluator. The receiver replays the
+            # lexical application and its captured frame through its usual path.
+            mesh.carry_function(2, 30, 290, 3, 32)
+            self.assertEqual(expected, mesh.invoke(3, dict(op="output", branch=32)))
+            default = mesh.invoke(2, dict(request, child=33))
+            self.assertEqual(default["application_backend"], "native")
+            event, = mesh.invoke(2, dict(op="inspect", branch=33))["events"]
+            self.assertEqual(event["registration"], dict(op="apply-function", function=21, argument=22))
+        with Mesh(self.members) as mesh:
+            self.assertEqual(mesh.invoke(2, dict(request, child=33, backend="auto")), dict(default, duplicate=True))
+            self.assertTrue(mesh.invoke(2, dict(request, child=31, backend="native", fuel=8))["duplicate"])
+            for change in ({"backend": "reference", "fuel": 8}, {"backend": "native", "fuel": 9}):
+                with self.assertRaisesRegex(ValueError, "registration"):
+                    mesh.invoke(2, dict(request, child=31, **change))
+
+    def test_pre_backend_registration_returns_its_original_receipt(self):
+        request = dict(op="apply-function", branch=21, argument=22, child=30)
+        with closing(Store(self.paths[2], 2, NativeKernel())) as store:
+            # Earlier applications had implicit reference execution and recorded
+            # neither a backend in the receipt nor any options in the registration.
+            receipt = store.turn(dict(request, backend="reference"))
+            del receipt["application_backend"]
+            with store.transaction():
+                store.new_branch("31", store.state("30"))
+                store.event("31", op="apply-function", registration=dict(op="apply-function", function=21, argument=22),
+                            result=receipt)
+            self.assertEqual(store.turn(dict(request, child=31)), dict(receipt, duplicate=True))
+            self.assertEqual(store.turn(dict(request, child=31, backend="auto")), dict(receipt, duplicate=True))
+
 
 if __name__ == "__main__":
     unittest.main()

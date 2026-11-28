@@ -1,5 +1,6 @@
 """Persist typed conversion functions with the script publications that supplied their frames."""
-from calculus.conversion_functions import apply_package, form_package, link_checkpoint, package_type, package_words
+from calculus.conversion_functions import (application_backend, apply_package, form_package,
+                                          link_checkpoint, package_type, package_words)
 from calculus.function_codec import read_package
 from calculus.notation import fields, nat, sequence
 from calculus.script import phase_word
@@ -43,9 +44,11 @@ def sources_by_pin(sources):
     return by_pin
 
 
-def register(store, branch, descriptor, package, recipe, sources, status):
+def register(store, branch, descriptor, package, recipe, sources, status, *, backend=None):
     store.new_branch(branch, dict(kind="function", package=package, recipe=recipe, sources=sources))
     result = dict(op=descriptor["op"], status=status, type=package_type(package), duplicate=False)
+    if backend is not None:
+        result["application_backend"] = backend
     store.event(branch, op=descriptor["op"], registration=descriptor, result=result)
     return result
 
@@ -70,19 +73,25 @@ def start(store, branch, req):
 
 
 def apply(store, branch, function, req):
-    fields(req, ["op", "branch", "argument", "child"])
+    fields(req, ["op", "branch", "argument", "child"], ["backend", "fuel"])
     child = decimal_text(nat(req["child"]))
     descriptor = dict(op=req["op"], function=decimal_integer(branch), argument=nat(req["argument"]))
+    requested = req.get("backend", "auto")
+    if requested != "auto":
+        descriptor["backend"] = requested
+    if "fuel" in req:
+        descriptor["fuel"] = nat(req["fuel"])
     old = previous(store, child, descriptor)
     if old is not None:
         return old
     argument = store.state(decimal_text(req["argument"]))
     if argument.get("kind") != "function":
         raise ValueError("application requires a conversion-function value as its argument")
-    package = apply_package(function["package"], argument["package"])
+    backend = application_backend(requested)
+    package = apply_package(function["package"], argument["package"], descriptor.get("fuel"), backend=backend)
     recipe = {"apply": [function["recipe"], argument["recipe"]]}
     sources = sources_by_pin([*function["sources"], *argument["sources"]])
-    return register(store, child, descriptor, package, recipe, list(sources.values()), "applied")
+    return register(store, child, descriptor, package, recipe, list(sources.values()), "applied", backend=backend)
 
 
 def proof(state):
