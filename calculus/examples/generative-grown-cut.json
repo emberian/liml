@@ -1,0 +1,6 @@
+{
+  "spine": ["key", "ticket", "ticket"],
+  "declarations": [["reply", ["slot", 1]], ["reply", ["slot", 0]], "name"],
+  "arguments": [["lam", ["reply", ["slot", 2]], ["slot", 0]], ["slot", 1], ["slot", 2]],
+  "values": [10, 4, 8]
+}

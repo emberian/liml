@@ -60,24 +60,85 @@ def _bool(value):
     return "true" if value else "false"
 
 
-def _source(data):
-    fields(data, ["spine", "declarations", "frame", "values", "home", "clock"])
-    ctx, ground = "L.∅", "G.emptyG"
-    for sort in sequence(data["spine"], "spine"):
+def _spine(sorts):
+    context = "L.∅"
+    for sort in sorts:
+        context = f"({context} L.▻ {_node('arity', sort)})"
+    return context
+
+
+def _ground(sorts):
+    proof = "G.emptyG"
+    for sort in sorts:
         if sort == "key":
-            ground = f"(G.keyG {ground})"
+            proof = f"(G.keyG {proof})"
         elif sort == "ticket":
-            ground = f"(G.ticketG {ground})"
+            proof = f"(G.ticketG {proof})"
         else:
-            raise ValueError("this native target needs a spine of key and ticket slots")
-        ctx = f"({ctx} L.▻ {_ARITIES[sort]})"
-    declarations = _list(_node("form", f) for f in sequence(data["declarations"], "declarations"))
-    values = _list(decimal_text(nat(v)) for v in sequence(data["values"], "values"))
+            raise ValueError("the native receiving spine must consist of key and ticket slots")
+    return proof
+
+
+def _terms(items, kind, label):
+    return _list(_node(kind, item) for item in sequence(items, label))
+
+
+def _receiving(origin, capture):
+    if capture is None:
+        return _ground(origin), ""
+    target = sequence(capture["spine"], "receiving spine")
+    formed = _terms(capture["declarations"], "form", "receiving declarations")
+    arguments = _terms(capture["arguments"], "term", "capture arguments")
+    ground = _ground(target)
+    closure = f" {formed} {arguments}"
+    return ground, closure
+
+
+def _source(data, *, occurrence=None, residual=None, extension=(), regraft=None):
+    fields(data, ["spine", "declarations", "frame", "values", "home", "clock"], ["capture"])
+    origin = sequence(data["spine"], "spine")
+    context = _spine(origin)
+    declarations = _terms(data["declarations"], "form", "declarations")
+    values = _terms(data["values"], "nat", "values")
     home = _bool(data["home"])
-    clock = _list(_bool(b) for b in sequence(data["clock"], "clock"))
+    route = sequence(data["clock"], "clock")
+    original_clock = _list(_bool(b) for b in route)
+    clock = _list(_bool(b) for b in [*route, *extension])
     order = ("key", "permit", "destination", "callback")
     frame = fields(data["frame"], order)
     packet = "(R.frame " + " ".join(_node("term", frame[k]) for k in order) + ")"
+
+    capture = data.get("capture")
+    if "capture" in data:
+        fields(capture, ["spine", "declarations", "arguments"])
+    ground, closure = _receiving(origin, capture)
+    original = f"N.open-words incoming {ground}{closure} {values} {home} {original_clock}"
+    baseline = "GenerativeNativeClosureImage" if capture is not None else "GenerativeNativeImage"
+    cursor_import = ""
+    guarded = ""
+    if occurrence is None:
+        evaluate = original
+    else:
+        if regraft is not None:
+            fields(regraft, ["spine", "declarations", "arguments", "values"])
+            values = _terms(regraft["values"], "nat", "regraft.values")
+            ground, closure = _receiving(origin, regraft)
+        address = _terms(occurrence, "nat", "occurrence")
+        decoder = "GenerativeKeyCheckpoint"
+        if residual is None:
+            program = f"C.park-words incoming {address}"
+        else:
+            if closure:
+                decoder = "GenerativeNativeClosureCheckpoint"
+            cursor = _terms(residual, "nat", "residual")
+            program = f"C.resume-words incoming {ground}{closure} {address} {cursor} {values} {home} {clock}"
+        cursor_import = f"import {decoder} as C"
+        # Match the actual opening at the old cut before using a replacement
+        # environment. An ill-typed historical capture cannot be repaired by
+        # silently skipping it and supplying a well-formed new capture.
+        guarded = "on-open : List ℕ → List ℕ → List ℕ\non-open [] _ = []\non-open (_ ∷ _) result = result\n"
+        evaluate = f"on-open ({original}) ({program})"
+
     return f"""{{-# OPTIONS --cubical --safe --guardedness #-}}
 module IncomingFrame where
 open import Cubical.Data.Bool using (true; false)
@@ -88,27 +149,45 @@ import GenerativeWire as W
 import GenerativeWirePacket as R
 import GenerativeWireImage as I
 import GenerativeGroundSelectors as G
-import GenerativeNativeImage as N
+import {baseline} as N
+{cursor_import}
 
 incoming : I.Image
-incoming = I.image {ctx} {declarations} {packet}
+incoming = I.image {context} {declarations} {packet}
 
+{guarded}
 words : List ℕ
-words = N.open-words incoming {ground} {values} {home} {clock}
+words = {evaluate}
 """
 
 
-def compile_frame(source, *, agda=None, cubical_dir=None, include_dirs=()):
-    """Decode and normalize an untyped JSON frame, or raise ValueError on rejection."""
+def _evaluate(source, failure, options, **cursor):
     from calculus.generative_frame import compute_words
 
-    data = json.loads(source.read_text(encoding="utf-8"), parse_int=decimal_integer) if isinstance(source, Path) else source
-    generated = _source(data)
+    if isinstance(source, Path):
+        source = json.loads(source.read_text(encoding="utf-8"), parse_int=decimal_integer)
+    generated = _source(source, **cursor)
     with TemporaryDirectory(prefix="liml-generative-") as directory:
         module = Path(directory) / "IncomingFrame.agda"
         module.write_text(generated, encoding="utf-8")
-        words = compute_words(module, "words", agda=agda, cubical_dir=cubical_dir,
-                              include_dirs=include_dirs)
+        words = compute_words(module, "words", **options)
     if not words:
-        raise ValueError("Agda rejected the frame, its declarations, or its supplied values")
+        raise ValueError(failure)
     return words
+
+
+def compile_frame(source, **options):
+    """Decode and normalize an untyped JSON frame, or raise ValueError on rejection."""
+    return _evaluate(source, "Agda rejected the frame, its declarations, capture, or supplied values", options)
+
+
+def park_frame(source, occurrence, **options):
+    """Check the original program and serialize its key after one addressed contraction."""
+    return _evaluate(source, "Agda rejected the source or the selected key contraction", options,
+                     occurrence=occurrence)
+
+
+def resume_frame(source, occurrence, residual_words, *, extension=(), regraft=None, **options):
+    """Read the original frame and validate the supplied residual before native entry."""
+    return _evaluate(source, "Agda rejected the saved key cursor or its receiving environment", options,
+                     occurrence=occurrence, residual=residual_words, extension=extension, regraft=regraft)
