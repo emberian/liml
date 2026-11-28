@@ -5,10 +5,11 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cake.word_worker import WordWorker
 from examples.scoped_operation import call, var
-from runtime import json_words
-from runtime.clock_observation_memory import ObservationChart
+from runtime import finite_clock_readback, json_words
+from runtime.clock_observation_memory import ObservationChart, ReadbackCut
 from runtime.language import NativeKernel
 from runtime.operation_program import OperationProgram
+from runtime.presented_clock import PresentedClock
 
 
 # Physical order is anchor, A, B, C, with the concealed bit false/true at each.
@@ -33,6 +34,38 @@ def resident():
                                     "Bool", body)
 
 
+
+def grown_ports(worker, old, wide, alarm):
+    """Three old ports acquire a fourth, and two lawful full readbacks disagree there."""
+    small = PresentedClock(3, [[1, 0, 2]], [])
+    large = PresentedClock(4, [[1, 0, 2, 3], [0, 3, 2, 1]], [])
+    embedding = list(range(small.size))
+    for g in (1, -1):
+        assert finite_clock_readback.admits(worker, large, small, embedding, embedding, [g], [g])
+    old_rows = [0, 2, 4]
+    maps = [old_rows + [6], old_rows + [7]]
+
+    def open_at(route):
+        return ReadbackCut(worker, old.chart, large, maps, [], route)
+
+    def frontier(cut, observation, eligible=None):
+        return [p for p in range(large.size) if cut.gate(observation, p, eligible)["status"] == "ask"]
+
+    initial, forward, swapped = open_at([]), open_at([1, 2]), open_at([2, 1])
+    unpaid = [frontier(cut, wide) for cut in (initial, forward, swapped)]
+    assert unpaid == [[3], [1], [0]]
+    assert frontier(forward, old) == []
+    assert forward.gate(wide, 1) == {"status": "ask", "worlds": [0, 1]}
+    assert forward.gate(wide, 1, [False, False]) == {"status": "empty"}
+    clear = forward.consistent(worker, alarm, 1, PROBE, 0)
+    assert clear == [True, False] and frontier(forward, wide, clear) == []
+    paid = forward.gate(wide, 1, clear)
+    assert paid == {"status": "ready", "key": C}
+    return {"previous_rows": old_rows, "extended_maps": maps, "unpaid_before_motion": unpaid[0],
+            "unpaid_after_1_2": unpaid[1], "unpaid_after_2_1": unpaid[2],
+            "clear_worlds_after_1_2": clear, "paid_at_port_1": paid}
+
+
 def run():
     kernel = NativeKernel()
     with WordWorker("clockPartitionWorker", "CLOCK_PARTITION_WORKER", [37, 1]) as worker:
@@ -49,6 +82,7 @@ def run():
 
         cursor = resident().cursor(kernel, {"saved": old.keys[C]})
         assert (cursor.call.operation, cursor.call.argument) == ("upgrade", C)
+
         def reopen(physical, word):
             # Buy a reading at one actual origin. On re-opening the archived
             # C key, only the word and its answer are available as evidence.
@@ -83,7 +117,7 @@ def run():
         assert separating["readings"][0] != separating["readings"][1]
         return {"old_keys": old.keys, "widened_keys": wide.keys, "anchor": anchor, "at_b_upgrade": derived,
                 "missing": missing, "separating_probe": separating, "clear": clear, "active": active,
-                "swapped_clear": swapped}
+                "swapped_clear": swapped, "grown_ports": grown_ports(worker, old, wide, alarm)}
 
 
 if __name__ == "__main__":

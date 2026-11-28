@@ -1,7 +1,28 @@
 """Canonical keys for what a finite observation can distinguish after any clock word."""
 from calculus.notation import nat, sequence
 from . import finite_clock_readback, section_join
-from .presented_clock import PresentedClock
+from .presented_clock import PresentedClock, _word
+
+
+def _eligible(flags, count):
+    if flags is None:
+        return [True] * count
+    if any(type(b) is not bool for b in sequence(flags, "eligible cases", count)):
+        raise ValueError("each case requires a Boolean eligibility flag")
+    return flags
+
+
+def _gate(cases, witnesses):
+    """The first pair of cases with distinct keys, or the unique key."""
+    cases = iter(cases)
+    first = next(cases, None)
+    if first is None:
+        return {"status": "empty"}
+    origin, key = first
+    for other, candidate in cases:
+        if key != candidate:
+            return {"status": "ask", witnesses: [origin, other]}
+    return {"status": "ready", "key": key}
 
 
 class ObservationChart:
@@ -53,7 +74,7 @@ class ObservationMemory:
             raise RuntimeError("incomplete merge report for the checked pair partition")
         if any(labels[x * size + x] not in selected for x in range(size)):
             raise RuntimeError("the reading distinguishes an occurrence from itself")
-        self.keys = tuple(next(z for z in range(x + 1) if labels[x * size + z] in selected)
+        self.keys = tuple(next(z for z in range(size) if labels[x * size + z] in selected)
                           for x in range(size))
 
     def advance_key(self, worker, key, word):
@@ -75,18 +96,9 @@ class ObservationMemory:
         if target.chart is not self.chart:
             raise ValueError("widening needs readings on the same checked chart")
         key = self.chart._chart.point(key)
-        if eligible is None:
-            eligible = [True] * self.chart.size
-        if any(type(b) is not bool for b in sequence(eligible, "eligible previous occurrences", self.chart.size)):
-            raise ValueError("each occurrence requires a Boolean eligibility flag")
-        cases = [x for x, k in enumerate(self.keys) if k == key and eligible[x]]
-        if not cases:
-            return {"status": "empty"}
-        first = cases[0]
-        for x in cases[1:]:
-            if target.keys[x] != target.keys[first]:
-                return {"status": "ask", "positions": [first, x]}
-        return {"status": "ready", "key": target.keys[first]}
+        flags = _eligible(eligible, self.chart.size)
+        cases = ((x, target.keys[x]) for x, k in enumerate(self.keys) if k == key and flags[x])
+        return _gate(cases, "positions")
 
     def distinguish(self, worker, x, y):
         """Replay an explicit signed word separating two physical occurrences, if any."""
@@ -113,3 +125,35 @@ class ObservationMemory:
         if (moved[x], moved[y]) != (a, b):
             raise RuntimeError("the native word replay disagreed with the separating pair")
         return {"word": route, "endpoints": [a, b], "readings": [self.readings[a], self.readings[b]]}
+
+
+class ReadbackCut:
+    """A roster of complete possible physical maps at one receiving cut.
+
+    World i keeps its identity at every port. Filtering by an observation
+    at one port restricts those same worlds in all subsequent queries.
+    """
+
+    def __init__(self, worker, source, receiver, maps, source_word, receiver_word):
+        self.source, self.receiver = source, receiver
+        maps = sequence(maps, "candidate physical readbacks")
+        u = list(_word(source_word, source._chart.letters))
+        v = list(_word(receiver_word, receiver.letters))
+        self.maps = tuple(tuple(finite_clock_readback.advance(worker, source._chart, receiver, m, u, v))
+                          for m in maps)
+
+    def _row(self, observation, port):
+        if observation.chart is not self.source:
+            raise ValueError("the receiving cut and observation need the same physical source")
+        port = self.receiver.point(port)
+        return (m[port] for m in self.maps)
+
+    def gate(self, observation, port, eligible=None):
+        flags = _eligible(eligible, len(self.maps))
+        return _gate(((i, observation.keys[x]) for i, x in enumerate(self._row(observation, port)) if flags[i]),
+                     "worlds")
+
+    def consistent(self, worker, observation, port, word, observed):
+        row = self._row(observation, port)
+        paid = observation.consistent(worker, word, observed)
+        return [paid[x] for x in row]
