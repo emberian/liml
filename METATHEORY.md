@@ -68,6 +68,8 @@ A simultaneous presentation across contexts would need a conversion of a request
 
 ## Equations inside an image
 
+A resident can ask for a source body and then for a proof that quoting the returned body gives the archived code. The complete receipts characterize exactly which re-quotation paths present the archive. A second theorem characterizes when one body accounts for its splice experiments in every receiving context. Rebuilding that body along a sequence of substitutions preserves its dependent type through composition. [Contextual quotation, proof-carrying reads and their limits](CONTEXTUAL-QUOTATION.md)
+
 The reflected request calculus now has a separate Boolean completion with a mapping property and a substitution-stable readback for open guards. Every original command returning a ticket at its final cut maps to a guarded normal tree, including commands with an unresolved guard under a reply binder. Its semantics agrees with the original in every substituted environment. Relative pure normalization covers exposed computation rules. A full dependent term normalizer, an internal universe of normal forms, and a category-with-families structure on all completed types remain open. [Guarded normalization and exact scope](EQUATIONS.md#open-boolean-guards-under-substitution)
 
 The [equational calculus](EQUATIONS.md) gives the normalization theorems and their scope, the action of conversion on a dependent request, and the native callback interface. It also describes the generated higher inductive-inductive syntax and its reflective tower. [Public metatheory](cubical/Resident.agda)
