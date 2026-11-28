@@ -54,6 +54,18 @@ Theorem haf_forecast_words:
 Proof EVAL_TAC
 QED
 
+Theorem haf_at_any_receiver:
+  hfw_wire (hfw_packet fs (haf_archive 1 2 [0;0;5;7])) =
+    if MEM (11,4,5) fs /\ MEM (6,1,2) fs then
+      if MEM (3,9,21) fs then [1;1;0;1;1;3;9;21]
+      else [1;1;1;3;9;21;1;1;3;9;21]
+    else [0]
+Proof
+  simp[haf_archive_def,hfw_packet_decodes] >> EVAL_TAC >>
+  Cases_on `MEM (11,4,5) fs` >> Cases_on `MEM (6,1,2) fs` >>
+  Cases_on `MEM (3,9,21) fs` >> simp[] >> EVAL_TAC
+QED
+
 Theorem haf_all_completions:
   !gift w. hfc_screen haf_context [2;5] haf_protocol [RVar 1;RVar 0] w (gift ++ haf_cut) =
     if MEM (3,9,21) gift then RPOOpen (RPOResult (SOME (3,9)) 21) else RPONeeds [(3,9,21)]
