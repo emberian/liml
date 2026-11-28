@@ -2,7 +2,7 @@
 module GenerativeRequestGate where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Data.Empty.Base using (⊥)
+open import Cubical.Data.Empty.Base using (⊥; rec)
 open import Cubical.Relation.Nullary using (Dec; no; yes)
 
 data Status : Type where ready key-error permit-error destination-error callback-error : Status
@@ -59,3 +59,7 @@ module Gate (KeyOK WarrantOK DestinationOK CallbackOK Request : Type)
   grade (refuse (bad-permit _ _)) = permit-error
   grade (refuse (bad-destination _ _ _)) = destination-error
   grade (refuse (bad-callback _ _ _ _)) = callback-error
+
+  complete : (d : Decision) → Receipt → grade d ≡ ready
+  complete (accept _) _ = refl
+  complete (refuse e) r = rec (refutes e r)

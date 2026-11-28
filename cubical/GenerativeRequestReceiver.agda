@@ -2,7 +2,6 @@
 module GenerativeRequestReceiver where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
-open import Cubical.Data.Empty.Base using (rec)
 open import Cubical.Relation.Nullary using (Dec)
 import PureLambdaNormal as L
 open import GenerativeTelescope
@@ -60,6 +59,4 @@ module Archive {T : Tel Γ} (valid : Valid T) (f : S.Request T) where
   -- Every normalized authored archive can be reopened without the
   -- archived typing trees and with the same four written programs.
   reopens : status (R.receive valid) ≡ ready
-  reopens with R.receive valid
-  ... | R.accept _ = refl
-  ... | R.refuse d = rec (R.refutes d archived)
+  reopens = R.complete (R.receive valid) archived
