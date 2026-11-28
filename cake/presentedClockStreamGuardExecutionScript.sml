@@ -1,5 +1,5 @@
 Theory presentedClockStreamGuardExecution
-Ancestors presentedClockStreamGuardNative presentedClockStreamGuardPartition
+Ancestors presentedClockStreamGuardRejection presentedClockStreamGuardNative presentedClockStreamGuardPartition
           presentedClockStreamPresentation presentedClockStreamRelators presentedClockStreamProduct
           presentedClockDiagonal presentedClockMergeExecution presentedClockPartitionExecution
           presentedClockPartitionWordsComplete presentedClockPartitionRows
@@ -47,3 +47,11 @@ Proof
         by (irule psd_presentation_exact >> metis_tac[]) >>
   pop_assum (fn th => pure_once_rewrite_tac [GSYM th]) >> metis_tac[psq_checked_guards]
 QED
+
+(* A refused native packet returns the class label and two physical members.
+   Every valid explanation between those members exposes a replay record. *)
+Theorem psq_native_replay =
+  REWRITE_RULE [GSYM pcp_native_packet_accept, GSYM pcm_native_packet] psq_replay_all_paths
+
+Theorem psq_native_rejection =
+  REWRITE_RULE [GSYM pcp_native_packet_accept, GSYM pcm_native_packet] psq_complete_rejection
