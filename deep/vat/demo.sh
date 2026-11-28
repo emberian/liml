@@ -4,7 +4,7 @@
 #   B1  = bb2  (x86-64 Linux, another machine): resumes from A's journal
 #   B2  = this Mac (arm64 macOS, another instruction set): resumes from A's journal
 # Only the journal file crosses between machines.  Each machine links its own
-# binary from the checked-in compiler output (vat.x64.S / vat.arm8.S) and vat_ffi.c.
+# binary from the checked-in output of the in-logic compilation (vat.x64.S / vat.arm8.S) and vat_ffi.c.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 A=${VAT_A:-hbox}; Adir=lanes/liml-deep/work/vat/demo

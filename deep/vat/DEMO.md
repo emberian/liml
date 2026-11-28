@@ -4,7 +4,8 @@ The program is `vat_prog` in `deep/hol/vat/vatProgScript.sml`: the journaling in
 whose state is a closure. Its only contact with the world is four FFI calls, implemented in `vat_ffi.c`
 (about 100 lines of C, trusted). Nothing else is outside CakeML.
 
-- `vat.x64.S`, `vat.arm8.S`: compiler output for the two targets (see "Where the bytes come from").
+- `vat.x64.S`, `vat.arm8.S`: the verified compiler's output for the two targets, produced inside HOL (see
+  "Where the bytes come from").
 - `build.sh`: links `vat` for the machine it runs on.
 - `run-until-killed.sh`: starts the vat, feeds inputs, waits for the answers, then `kill -9` by the recorded PID.
 - `demo.sh`: the whole experiment below. Run it from the Mac: `VAT_SCRATCH=<dir> deep/vat/demo.sh`.
@@ -40,12 +41,12 @@ turn 5: 14 15 12 1b
 turn 6: 1b 1c 19 22
 
 == A: run on hbox, answer the first inputs, then kill -9
-vat (pid 1959050) killed with SIGKILL after 4 turns
+vat (pid 3998657) killed with SIGKILL after 4 turns
 turn 0: 05 06 07 08
 turn 1: 06 05 04 0b
 turn 2: 08 09 0a 13
 turn 3: 09 0a 0b 14
--rw-r--r-- 1 hbox hbox 256 Nov 28 10:40 a.journal
+-rw-r--r-- 1 hbox hbox 256 Nov 28 13:28 a.journal
 
 == move: copy the journal, and nothing else, off hbox
 0c96349d8e0e87bbce67a93a64251d860dbd4891437e857e1e5c31cce0f515e4  $S/a.journal
@@ -99,3 +100,42 @@ What this shows and what it does not:
   turn 1 onward.
 - The kill happens while the vat waits for input. A kill in the middle of a turn is covered by the same
   mechanism (the journal already holds that turn's input) but was not exercised here.
+
+## Where the bytes come from
+
+`vat.x64.S` and `vat.arm8.S` are written by the HOL build of `deep/hol/compile/vatCompileX64Script.sml` and
+`vatCompileArm8Script.sml`: the CakeML compiler is evaluated inside the logic on the term `vat_prog`
+(upstream `eval_cake_compile_x64` / `eval_cake_compile_arm8`, pinned CakeML `ed31510b`), and the same
+evaluation that yields the theorem prints the assembly file. The checked-in files have the SHA-256 of the
+files that build wrote on hbox (`ebdbcec4…` x64, `f9ea2917…` arm8). No s-expression, parser or `cake`
+binary is involved, so the running machine code is the code the theorem names.
+
+An earlier build went through the v3400 release `cake` binary on a hand transcription of the program. It
+behaved the same in this demo, but its assembly is **not** byte-equal to the in-logic output (the release is
+a different compiler commit from the pinned source), so it was dropped. Compared: the two `.S` files with
+`cmp`, both targets.
+
+## What is proved about these bytes, and what is assumed
+
+Theorems (hbox, HOL4 `a9846ebe`, CakeML `ed31510b`, no `cheat`):
+
+- `vatTypeTheory.vat_prog_infertype`, `vat_prog_infers`: `infertype_prog init_config vat_prog = M_success …`.
+- `vatCompileX64Theory.vat_x64_compiled_thm`:
+  `compile x64_config (set_oracle x64_backend_config vat_x64_oracle) vat_prog = SOME (vat_x64_code, vat_x64_data, vat_x64_info)`,
+  with 68282 code bytes, 397 data words, no shared-memory entries, and `prog_syntax_ok vat_prog`.
+  `vatCompileArm8Theory.vat_arm8_compiled_thm` likewise.
+- `vat_x64_loadable`, `vat_arm8_loadable`: for any `mc` with `is_x64_machine_config mc`
+  (resp. `is_arm8_machine_config mc`), the first four conjuncts of `loaded vat_prog mc ms`
+  (`resumeReplayTheory.loaded_def`): the `compile` equation, `backend_config_ok`, `mc_conf_ok`, `mc_init_ok`.
+
+Still assumed, as in upstream's own x64 examples:
+
+- `installed vat_x64_code cbspace vat_x64_data data_sp … mc … ms`: the assembler, linker and OS loader put
+  these bytes in memory and start the machine in a state satisfying CakeML's entry conditions, and
+  `is_x64_machine_config mc`: the hardware is the modelled ISA.
+- `vat_ffi.c` behaves as the FFI oracle the theorems quantify over: it changes only the array it is given,
+  keeps its length, and (for the journal) has the single-cursor behaviour described at the top of the file.
+- `safe_itree` for `vat_prog` (the program never reaches a type error) is not derived here. The
+  inferencer's success above is the premise upstream's `semantics_type_sound` route needs; connecting the
+  two is listed in `OPEN.md`.
+- Out of memory: the theorem lets either machine stop with `OutOfMemory` at any point.

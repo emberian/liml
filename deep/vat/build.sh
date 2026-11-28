@@ -1,5 +1,5 @@
 #!/bin/sh
-# Link the vat binary for this machine from the checked-in compiler output.
+# Link the vat binary for this machine from the checked-in output of the in-logic compilation.
 #   build.sh [OUTDIR]     (default: this directory)
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
