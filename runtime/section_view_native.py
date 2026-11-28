@@ -1,4 +1,4 @@
-"""Subscriber ABI. Only the already disclosed table crosses into this worker."""
+"""Checked wire operations for private local installation and public section reads."""
 from cake.word_worker import WordWorker
 
 
