@@ -9,7 +9,7 @@ import sys
 from calculus.check import check as check_judgment
 from calculus.notation import fields as request_fields
 from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
-from . import coordinate_instruments, coordinate_store, field_audit, field_regraft, field_store, function_store, script_store
+from . import coordinate_instruments, coordinate_store, field_audit, field_forecast_donor, field_regraft, field_store, function_store, script_store
 
 
 def packed(value):
@@ -310,6 +310,12 @@ class Store:
             return conversion_replies.answer(self, req["question"])
         if op == "recall-flight":
             return conversion_replies.recall(self, req["caller"], req["branch"], req["slot"])
+        if op == "publish-field-forecast":
+            return field_forecast_donor.publish(self, req)
+        if op == "answer-field-forecast":
+            return field_forecast_donor.answer(self, req["question"])
+        if op == "recall-field-forecast":
+            return field_forecast_donor.recall(self, req["caller"], req["branch"], req["slot"])
         if op == "verify-framed-future":
             return field_audit.future(self, req)
         if op == "verify-hole-future":
@@ -414,6 +420,9 @@ class Store:
         if state.get("kind") == "coordinate":
             return coordinate_store.handle(self, branch, state, req)
         if state.get("kind") == "fields":
+            if op in ("guard-field-forecast", "field-forecast-question", "deliver-field-forecast"):
+                from . import field_forecast_store
+                return field_forecast_store.handle(self, branch, state, req)
             if op == "field-history":
                 return field_audit.audit(self, branch, state, req)
             return field_store.handle(self, branch, state, req)
@@ -483,7 +492,7 @@ class Store:
             return conversion_evidence.receive(self, language.decimal_text(nat(req["branch"])), req["reply"])
         if req["op"] == "deliver-witness":
             return guarded_holes.deliver(self, language.decimal_text(nat(req["branch"])), req["reply"])
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "observe-coordinate", "verify-hole-future", "verify-framed-future", "coordinate-observers", "field-history", "conversion-origin", "capsule-origin", "escrow-ledger")):
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "recall-field-forecast", "observe-coordinate", "verify-hole-future", "verify-framed-future", "coordinate-observers", "field-history", "conversion-origin", "capsule-origin", "escrow-ledger")):
             result = self.dispatch(req)
         if req["op"] == "tick" and result["op"] == "compose-fact":
             return conversion_evidence.complete_local(self, language.decimal_text(nat(req["branch"])), result["question"])

@@ -57,6 +57,7 @@ class Mesh:
                 "seal-function", "install-function",
                 "deliver-flight", "answer-flight", "recall-flight",
                 "deliver-measurement", "answer-measurement", "recall-measurement",
+                "deliver-field-forecast", "answer-field-forecast", "recall-field-forecast",
                 "deliver-fact", "answer-fact", "recall-fact"):
             raise ValueError("use the mesh to route private member operations")
         return self._send(world, request)
@@ -124,6 +125,14 @@ class Mesh:
     def receive_conversion_fact(self, ticket):
         """Recheck the donor's issued proof at the custodian's current cut."""
         return self._receive_offer(ticket, "fact")
+
+    def send_field_forecast(self, world, branch):
+        """Address a forecast proof request to the donor pinned by the field branch."""
+        return self._send_offer(world, branch, "field-forecast")
+
+    def receive_field_forecast(self, ticket):
+        """Persist the donor's proof with its requesting branch for local rechecking."""
+        return self._receive_offer(ticket, "field-forecast")
 
     def send_measurement(self, world, branch):
         """Ask the next pinned instrument for a reading of the archived coordinate image."""
@@ -195,7 +204,8 @@ class Mesh:
                 raise ValueError("capsule query budget must be a natural number")
             request["budget"] = budget
         step = self._send(world, request)
-        if step["op"] in ("ask-witness", "ask-callback", "ask-capsule", "ask-flight", "ask-measurement"):
+        if step["op"] in ("ask-witness", "ask-callback", "ask-capsule", "ask-flight", "ask-measurement",
+                           "ask-field-forecast"):
             kind = step["op"].removeprefix("ask-")
             offer = self._obtain(world, branch, kind, step["question"])
             return self._send(world, {"op": f"deliver-{kind}", "branch": branch, "reply": offer})
@@ -245,6 +255,10 @@ def main():
                     value = mesh.send_conversion_fact(request["world"], request["branch"])
                 elif op == "receive-conversion-fact":
                     value = mesh.receive_conversion_fact(request["ticket"])
+                elif op == "send-field-forecast":
+                    value = mesh.send_field_forecast(request["world"], request["branch"])
+                elif op == "receive-field-forecast":
+                    value = mesh.receive_field_forecast(request["ticket"])
                 elif op == "send-measurement":
                     value = mesh.send_measurement(request["world"], request["branch"])
                 elif op == "receive-measurement":
