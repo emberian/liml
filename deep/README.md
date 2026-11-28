@@ -1,0 +1,28 @@
+# deep/: resume by replay over CakeML's real semantics
+
+A fresh tree, not entangled with `hol/`, `cake/`, `cubical/` or `runtime/` above. It follows the programme in
+`WHAT-WOULD-BE-DEEP.md` (kept outside the repo): make a CakeML process a live image that can be paused, moved and
+resumed, with each step a theorem about upstream CakeML's own definitions. Pins: HOL4 `a9846ebe`, CakeML `ed31510b`.
+
+Nothing in here defines its own language or machine. The objects are upstream's: `itree_semantics`, `interp`,
+`machine_sem_itree`, `prune`, `compile`, `installed`, `evaluate`, `semantics_prog`.
+
+## Layout
+
+| Directory | Contents |
+|---|---|
+| `hol/base` | `itreeResidual`: residual of an interaction tree after a list of answers (`follow`), questions asked (`asked`), well-formed paths (`fits`), grafting (`splice`). |
+| `hol/t1` | `resumeReplay`: T1 for Eval-free programs. Two machines, one source program, one list of FFI replies. |
+| `hol/vat` | `vatProg`: the vat program as CakeML abstract syntax (journaling shim plus an event loop). `vatShim`: the shim proved against `interp`, inside an arbitrary surrounding program. |
+| `hol/node` | `vatNode`: one node with a durable journal and crashes refines one sequential machine (T3, single node), on interaction trees. |
+| `hol/eval` | Eval at the interaction-tree level: continuity of `evaluate` in the FFI oracle, and the tree of an Eval program built from the big-step semantics. See `hol/eval/STATUS.md`. |
+| `hol/compile` | The vat program type-checked and compiled in the logic. |
+| `vat` | The trusted C FFI, build scripts, and the kill-and-resume demonstration (`DEMO.md`). |
+
+`OPEN.md` lists what is still open. A change counts only if it closes or narrows an item there.
+
+## Building
+
+On a build box with HOL4 and CakeML at the pins (`HOLDIR`, `CAKEMLDIR` set), run `Holmake` in a `hol/*`
+directory. `hol/t1` needs CakeML's `compiler/backend/proofs/backend_itreeProofTheory`, which needs the whole backend
+proof (hours from cold). `hol/base`, `hol/vat`, `hol/node` need only `semantics/`.
