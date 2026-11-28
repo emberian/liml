@@ -16,6 +16,7 @@ open import Cubical.Relation.Nullary using (Dec; yes; no; ¬_)
 import Cubical.HITs.S1 as Circle
 import ResidentClockPresentation as Presentation
 import ReflectedWindingClassification as W
+import ReflectedWindingRealization as Source
 
 private
   winding-reverse : (p : Circle.ΩS¹) → Circle.winding (sym p) ≡ - Circle.winding p
@@ -121,3 +122,17 @@ module OneCut (G : Type) where
   -- The circle loop comes from the lexical source method's actual run.
   -- Its winding is definitionally W.degree at the same resident.
   module Archive (methods : G → W.Resident) = Routes (λ n → W.N.route {tt} {tt} (methods n))
+
+-- The emitter interface keeps proof checking parametric in the source
+-- program. Instantiating it with the reflected emitter fixes actual source
+-- syntax and certified counts for any chosen signed table.
+module Compiler (emit : ℤ → W.Resident) (counts : (z : ℤ) → W.degree (emit z) ≡ z) where
+  module For (G : Type) (d : G → ℤ) where
+    module M = OneCut G
+    module A = M.Archive (λ n → emit (d n))
+    module With (laws : List M.Gr.Equation) where
+      module C = A.With laws
+      decide : C.Repair ⊎ (Σ[ j ∈ Fin (length laws) ] ((¬ M.Holds d (lookup laws j)) × (¬ C.Repair)))
+      decide = C.decide-with d (λ n i → counts (d n) (~ i))
+
+module Reflected = Compiler W.realize Source.degree-realize
