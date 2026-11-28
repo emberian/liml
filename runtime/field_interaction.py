@@ -50,14 +50,20 @@ class FieldInteraction:
         self.store = store
         self.admission, self.machine, self.permit = admission, machine, permit
 
-    def capture(self, branch, root, resident):
-        """Seal a field and the supplied live resident into a portable UTF-8 parcel."""
-        branch, root = nat(branch), nat(root)
+    def capture(self, branch, root, resident=None, *, allowed=None):
+        """Seal the current pair. A previously bound field uses its own resident and replay cut."""
+        branch, root = decimal_text(nat(branch)), nat(root)
         with self.store.transaction():
-            state = self.store.state(decimal_text(branch))
-            if "field_resident" in state and state["field_resident"]["package"] != list(resident.words()):
-                raise Refused("capture must use the resident attached to this field revision")
-            image = field_store.seal(self.store, decimal_text(branch), state, root)
+            state = self.store.state(branch)
+            binding = state.get("field_resident")
+            if binding is not None:
+                if resident is not None and binding["package"] != list(resident.words()):
+                    raise Refused("capture must use the resident attached to this field revision")
+                resident = ResidentPackage.from_words(binding["package"])
+                self._graph(branch, resident, allowed)
+            elif resident is None:
+                raise Refused("supply the originating field's live resident")
+            image = field_store.seal(self.store, branch, state, root)
             if image["revision"] != state["revision"]:
                 raise Refused("the root belongs to a different field revision")
             return packed({"version": 1, "image": image, "resident": resident.words()}).encode("utf-8")

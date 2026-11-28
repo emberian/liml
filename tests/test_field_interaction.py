@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from cake.interactionNetBackend import CheckedRouting
 from cake.interactionResidentBackend import CheckedResidentMachine
-from examples import field_handoff as field
+from examples import cargo_handoff as cargo, field_handoff as field
 from runtime import json_words
 from runtime.field_interaction import FieldInteraction
 from runtime.interaction_net import InteractionNet
@@ -19,6 +19,47 @@ from runtime.vat import Refused
 
 
 class FieldInteractionTest(unittest.TestCase):
+    def test_second_receiver_can_resend_its_paid_lot_and_running_callback(self):
+        with ExitStack() as stack:
+            directory = Path(stack.enter_context(TemporaryDirectory()))
+            yard = directory / "yard"
+            cargo.capture(yard, "cold")
+            routing = stack.enter_context(CheckedRouting())
+            runtime = stack.enter_context(CheckedResidentMachine())
+            opts = dict(admission=routing, machine=runtime.exchange, permit=lambda route: True)
+            rows = cargo.receiving_rows()
+            lot = [17, 10, cargo.NEW_LOT]
+            receipt = [10, cargo.CUSTODY, cargo.RECEIPT_WITNESS]
+            facts = [*cargo.flight_facts(), receipt]
+            with closing(Store(directory / "station", 3, NativeKernel())) as station:
+                station.turn(dict(op="growth-cut", facts=[*facts, lot], version=0))
+                pair = FieldInteraction(station, **opts)
+                pair.install(70, (yard / cargo.PARCEL).read_bytes(), authorize=cargo.authorizes_cargo, allowed=rows)
+                opened = pair.poll(70, allowed=rows)
+                paid = cargo.answer(pair, 70, opened, cargo.NEW_LOT, rows)
+                self.assertEqual((paid["address"], paid["pc"]), (["ground", 10, cargo.CUSTODY], 3))
+                with self.assertRaises(Refused):
+                    pair.capture(70, 170, allowed=[])
+                forwarded = pair.capture(70, 170, allowed=rows)
+            # A third vat opens only the new bytes. It rechecks an earlier
+            # field the previous station had already paid and journaled.
+            with closing(Store(directory / "port", 4, NativeKernel())) as port:
+                port.turn(dict(op="growth-cut", facts=facts, version=0))
+                pair = FieldInteraction(port, **opts)
+                def authorize(image, resident):
+                    return (image["world"], image["branch"], image["root"], image["revision"]) == (3, 70, 170, 2)
+                installed = pair.install(80, forwarded, authorize=authorize, allowed=rows)
+                self.assertEqual(installed["decision"]["missing_facts"], [lot])
+                cargo.change(port, add=[lot])
+                open_again = pair.poll(80, allowed=rows)
+                self.assertEqual(open_again["field_ticket"], paid["field_ticket"])
+                self.assertNotEqual(open_again["resident_ticket"], paid["resident_ticket"])
+                stale = cargo.answer(pair, 80, paid, cargo.RECEIPT_WITNESS, rows)
+                self.assertEqual(stale["status"], "stale-resident")
+                finished = cargo.answer(pair, 80, open_again, cargo.RECEIPT_WITNESS, rows)
+                self.assertEqual((finished["received_fields"], finished["resident_ticket"][0]),
+                                 ([10, cargo.NEW_LOT, cargo.RECEIPT_WITNESS], 210))
+
     def test_double_ticket_and_atomic_receipt(self):
         with ExitStack() as stack:
             directory = Path(stack.enter_context(TemporaryDirectory()))
