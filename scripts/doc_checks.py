@@ -34,11 +34,17 @@ def relative_target(target):
     return target.split("#", 1)[0]
 
 
+def inside(path):
+    """The path exists and is in this repository."""
+    resolved = Path(os.path.normpath(path))
+    return resolved.exists() and (resolved == ROOT or ROOT in resolved.parents)
+
+
 def broken_links(doc):
     for number, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
         for _, target, _ in LINK.findall(line):
             path = relative_target(target)
-            if path and not (doc.parent / path).exists():
+            if path and not inside(doc.parent / path):
                 yield number, target
 
 
@@ -84,15 +90,15 @@ def fix(base):
         def repair(match):
             target = match.group(2)
             path = relative_target(target)
-            if not path:
+            if not path or inside(doc.parent / path):
                 return match.group(0)
             anchor = target[len(path):]
             old = os.path.normpath((before / path).as_posix())
             new = renames.get(old, old)
-            if not (ROOT / new).exists():
+            if old.startswith("..") or not (ROOT / new).exists():
                 # Moved more than once: find the file by name if the name is unique.
                 found = by_name.get(Path(path).name, [])
-                if len(found) != 1 or (doc.parent / path).exists():
+                if len(found) != 1:
                     return match.group(0)
                 new = found[0]
             return match.group(1) + os.path.relpath(ROOT / new, doc.parent) + anchor + match.group(3)

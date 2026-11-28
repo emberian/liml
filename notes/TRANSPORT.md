@@ -2,7 +2,7 @@
 
 A release vat holds a proof that image 23 boots on platforms 11 and 12. Its resident can change the clock that groups those platforms into one deployment decision. With the registry disconnected, it derives a fresh Candle theorem for the new clock from its earlier theorem. Later, history 101 introduces platform 13. The resident asks whether **23** boots on **13**. The registry could have offered 19 for that platform in isolation. Choosing 19 would lose the common witness for the other platforms.
 
-Run `make transport` with the [Candle backend](../../candle/README.md) configured. A registry resident emits an open release program. The recipient supplies its own target key and write authority. Its program reads the checked image to compute its own subsequent clock. At two successive births the registry gets one case table per request, first 13 and then 14. Each request also names the destination scope, which includes the grading and visible event identifiers. The case selection limits proof work. The scope still discloses information about the other platforms.
+Run `make transport` with the [Candle backend](../candle/README.md) configured. A registry resident emits an open release program. The recipient supplies its own target key and write authority. Its program reads the checked image to compute its own subsequent clock. At two successive births the registry gets one case table per request, first 13 and then 14. Each request also names the destination scope, which includes the grading and visible event identifiers. The case selection limits proof work. The scope still discloses information about the other platforms.
 
 ## Recover the running image
 
