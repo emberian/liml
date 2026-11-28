@@ -18,6 +18,7 @@ from calculus.conversion import FRAME_OPS, conversion_packet, conversion_verdict
 from calculus.requests import (case_pairs, growth_branch, growth_packet, growth_verdict,
                                profile, request_packet, term, ticket_receipt, ty)
 from calculus.notation import fields, nat, sequence
+from calculus.reply import field_packet, field_verdict
 
 
 def load(path):
@@ -98,6 +99,8 @@ def packet(doc):
     if not isinstance(doc, dict):
         raise ValueError("expected a judgment")
     op = doc.get("op")
+    if op == "receive-fields":
+        return field_packet(doc)
     if op in FRAME_OPS:
         return conversion_packet(doc)
     if op == "resume-capsule":
@@ -197,6 +200,8 @@ def check(doc, *, backend="native", receipt=None, quotation=None, kernel=None):
     else:
         raise ValueError("unknown backend")
     result = {"op": op, "backend": backend}
+    if op == "receive-fields":
+        return dict(result, **field_verdict(doc, reply))
     if op in FRAME_OPS:
         return dict(result, **conversion_verdict(doc, reply))
     if op == "resume-capsule":
@@ -251,7 +256,7 @@ def main():
     parser.add_argument("--backend", choices=("native", "hol"), default="native")
     parser.add_argument("--receipt", type=Path, help="directory containing claim.json and certificate.json")
     parser.add_argument("--quote", type=Path, help="previous quote output to instantiate under today's evidence profile")
-    parser.add_argument("--frame", type=Path, help="read the frame or issued frame from a previous checker result")
+    parser.add_argument("--frame", type=Path, help="read a conversion frame, issued request, or field archive from a previous checker result")
     args = parser.parse_args()
     try:
         quotation = load(args.quote)["quote"] if args.quote is not None else None
@@ -259,6 +264,8 @@ def main():
         if args.frame is not None:
             key = {"resume-conversion": "frame", "issue-conversion": "frame",
                    "return-conversion": "issued"}.get(judgment.get("op"))
+            if judgment.get("op") == "receive-fields":
+                key = "issued" if "schema" in judgment else "archive"
             if key is None or key in judgment:
                 raise ValueError("--frame requires an opening or return judgment without an inline frame")
             judgment[key] = load(args.frame)[key]
