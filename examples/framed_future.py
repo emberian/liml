@@ -78,6 +78,23 @@ def capture(directory):
                 raise ValueError("moving the open reply changed its certificate")
             outputs.append({"clock": flight["clock_code"], "word": word, "offer": flight["ticket"]["offer"],
                             "reply": flight["reply"], "children": list(children), "certificate": src["status"]})
+        # Both donor claims are valid here; both look like Nat 47 for choice zero.
+        # A recipient requesting a particular branch must also check the carried frame.
+        for index, ((_, _, _, children), row) in enumerate(zip(HISTORIES, outputs)):
+            pin = {"world": RECEIVER, "branch": children[0], "revision": 1}
+            address = {"branch": children[0], "revision": 1}
+            expect(mesh.invoke(RECEIVER, dict(source_claims[index], **address)), row["certificate"], pin=pin)
+            other = source_claims[1 - index]
+            expect(mesh.invoke(RECEIVER, other), outputs[1 - index]["certificate"])
+            other_child = outputs[1 - index]["children"][0]
+            local_frame = mesh.invoke(RECEIVER, {"op": "inspect", "branch": children[0]})["archive"]
+            donor_frame = mesh.invoke(RECEIVER, {"op": "inspect", "branch": other_child})["archive"]
+            offset = next(i for i, (a, b) in enumerate(zip(local_frame, donor_frame)) if a != b)
+            difference = {"offset": offset, "expected": row["clock"], "actual": outputs[1 - index]["clock"],
+                          "expected_length": len(local_frame), "actual_length": len(donor_frame)}
+            refused = expect(mesh.invoke(RECEIVER, dict(other, **address)), "frame-mismatch", accepted=False,
+                             pin=pin, archive=other["archive"], mismatch=difference)
+            row["crossed_donor"] = {"status": refused["status"], "mismatch": refused["mismatch"]}
         mesh.invoke(RECEIVER, {"op": "growth-cut", "version": 1, "facts": [f for f in FACTS if f != WARRANT]})
         for (_, clock, _, children), row, portable in zip(HISTORIES, outputs, source_claims):
             certificate = SEPARATOR if clock == 5 else UNIFORM
