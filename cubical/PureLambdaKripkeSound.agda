@@ -90,6 +90,18 @@ module Model {ℓ} (K T W : Type ℓ)
   sub⁰ θ (L.firstT p) η i = fst (sub⁰ θ p η i)
   sub⁰ θ (L.secondT p) η i = snd (sub⁰ θ p η i)
 
+  -- These lifts retain the chosen rename/substitution path while an argument
+  -- is used by a semantic function at a later world.
+  ren⁺ : ∀ {w Γ Δ a} (r : L.Ren Γ Δ) (t : L.Term Γ a) {δ : D.Env Δ} (η : Env⁺ w δ) →
+    PathP (λ i → P w a (D.rename-eval r t δ i)) (eval⁺ (L.rename r t) η)
+                                                        (eval⁺ t (λ n → η (r n)))
+  ren⁺ r t η i s = ren⁰ r t (weaken η s) i
+
+  sub⁺ : ∀ {w Γ Δ a} (θ : L.Sub Γ Δ) (t : L.Term Γ a) {δ : D.Env Δ} (η : Env⁺ w δ) →
+    PathP (λ i → P w a (D.substitution θ t δ i)) (eval⁺ (L.substT θ t) η)
+                                                      (eval⁺ t (λ n → eval⁺ (θ n) η))
+  sub⁺ θ t η i s = sub⁰ θ t (weaken η s) i
+
   sound⁰ : ∀ {w Γ a} {t u : L.Term Γ a} (e : t L.≈ u) {γ : D.Env Γ} (η : Env⁺ w γ) →
     PathP (λ i → Local w a (D.sound e γ i)) (eval⁰ t η) (eval⁰ u η)
   sound⁰ L.eq-refl η = refl
