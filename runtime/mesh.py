@@ -1,4 +1,4 @@
-"""Route addressed reads and checked witness offers through a trusted cluster."""
+"""Route addressed requests and transport suspended residents through a trusted cluster."""
 
 import argparse
 from pathlib import Path
@@ -48,8 +48,10 @@ class Mesh:
     def invoke(self, world, request):
         if not isinstance(request, dict) or request.get("op") in (
                 "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness",
-                "deliver-callback", "answer-callback", "recall-callback"):
-            raise ValueError("use advance to answer an outstanding request")
+                "deliver-callback", "answer-callback", "recall-callback",
+                "deliver-capsule", "answer-capsule", "recall-capsule",
+                "seal-capsule", "install-capsule"):
+            raise ValueError("use the mesh to route private member operations")
         return self._send(world, request)
 
     def _obtain(self, world, branch, kind, question):
@@ -79,6 +81,9 @@ class Mesh:
                                              "branch": branch, "slot": ticket["slot"]})
         if offer is None:
             raise ValueError(f"producer has no reply for this {kind} ticket")
+        question = offer.get("question") if isinstance(offer, dict) else None
+        if not isinstance(question, dict) or any(question.get(k) != v for k, v in ticket.items()):
+            raise ValueError(f"producer returned a reply for another {kind} ticket")
         return self._send(caller, {"op": f"deliver-{kind}", "branch": branch, "reply": offer})
 
     def send_witness(self, world, branch):
@@ -97,9 +102,39 @@ class Mesh:
         """Deliver the pinned callback to its owner for a current-cut decision."""
         return self._receive_offer(ticket, "callback")
 
-    def advance(self, world, branch):
-        step = self._send(world, {"op": "tick", "branch": branch})
-        if step["op"] in ("ask-witness", "ask-callback"):
+    def send_capsule_query(self, world, branch):
+        """Issue the parked capsule read to the owner of its pinned reply."""
+        return self._send_offer(world, branch, "capsule")
+
+    def receive_capsule_query(self, ticket):
+        """Deliver the issued reply against the capsule owner's current cut."""
+        return self._receive_offer(ticket, "capsule")
+
+    def carry_capsule(self, world, branch, root, target, child, program=None):
+        """Seal one publication and install its captured prefix at another member."""
+        if any(type(n) is not int or n < 0 for n in (world, branch, root, target, child)):
+            raise ValueError("capsule addresses must be natural numbers")
+        if world == target or world not in self.members or target not in self.members:
+            raise ValueError("capsule transport requires two distinct configured members")
+        archive = self._send(world, {"op": "seal-capsule", "branch": branch, "root": root})
+        fields = {"world", "branch", "root", "program", "entry", "prefix", "evidence"}
+        if (not isinstance(archive, dict) or not fields <= archive.keys()
+                or any(type(archive[k]) is not int for k in ("world", "branch", "root"))
+                or (archive["world"], archive["branch"], archive["root"]) != (world, branch, root)):
+            raise ValueError("source returned a capsule for another publication")
+        request = {"op": "install-capsule", "branch": child, "archive": archive}
+        if program is not None:
+            request["program"] = program
+        return self._send(target, request)
+
+    def advance(self, world, branch, budget=None):
+        request = {"op": "tick", "branch": branch}
+        if budget is not None:
+            if type(budget) is not int or budget < 0:
+                raise ValueError("capsule query budget must be a natural number")
+            request["budget"] = budget
+        step = self._send(world, request)
+        if step["op"] in ("ask-witness", "ask-callback", "ask-capsule"):
             kind = step["op"].removeprefix("ask-")
             offer = self._obtain(world, branch, kind, step["question"])
             return self._send(world, {"op": f"deliver-{kind}", "branch": branch, "reply": offer})
@@ -138,9 +173,16 @@ def main():
                 request = json_words.loads(line)
                 op = request["op"]
                 if op == "advance":
-                    value = mesh.advance(request["world"], request["branch"])
+                    value = mesh.advance(request["world"], request["branch"], request.get("budget"))
                 elif op == "invoke":
                     value = mesh.invoke(request["world"], request["request"])
+                elif op == "send-capsule-query":
+                    value = mesh.send_capsule_query(request["world"], request["branch"])
+                elif op == "receive-capsule-query":
+                    value = mesh.receive_capsule_query(request["ticket"])
+                elif op == "carry-capsule":
+                    value = mesh.carry_capsule(request["world"], request["branch"], request["root"],
+                                               request["target"], request["child"], request.get("program"))
                 elif op == "send-callback":
                     value = mesh.send_callback(request["world"], request["branch"])
                 elif op == "receive-callback":

@@ -6,7 +6,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
+from . import capsule_evidence, capsule_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
 
 
 def packed(value):
@@ -48,7 +48,7 @@ class Store:
         try:
             self.db.execute("PRAGMA synchronous=FULL")
             self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA + escrow.SCHEMA
-                                  + growing_requests.SCHEMA)
+                                  + growing_requests.SCHEMA + capsule_evidence.SCHEMA + capsule_store.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (language.decimal_text(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != language.decimal_text(world):
@@ -140,7 +140,7 @@ class Store:
         raise ValueError("no such method/argument at pinned root")
 
     def write(self, branch, key, version, value, citations, proof_refs=()):
-        old = self.one("SELECT record FROM objects WHERE branch=? AND key=?", branch, str(key))
+        old = self.one("SELECT record FROM objects WHERE branch=? AND key=?", branch, language.decimal_text(key))
         current = 0 if old is None else old["version"]
         if current != version:
             return dict(op="conflict", key=key, expected=version, actual=current,
@@ -149,7 +149,7 @@ class Store:
         if proof_refs:
             record["witness_citations"] = proof_refs
         self.db.execute("INSERT OR REPLACE INTO objects VALUES (?,?,?)",
-                        (branch, str(key), packed(record)))
+                        (branch, language.decimal_text(key), packed(record)))
         return {"op": "put", **record}
 
     def tick(self, branch, state):
@@ -283,6 +283,14 @@ class Store:
 
     def dispatch(self, req):
         op = req["op"]
+        if op == "capsule-cut":
+            return capsule_evidence.cut(self, req)
+        if op == "publish-capsule-replies":
+            return capsule_evidence.publish(self, req["root"], req["facts"])
+        if op == "answer-capsule":
+            return capsule_evidence.answer(self, req["question"])
+        if op == "recall-capsule":
+            return capsule_evidence.recall(self, req["caller"], req["branch"], req["slot"])
         if op == "growth-cut":
             return growing_requests.change_cut(self, req)
         if op == "publish-callbacks":
@@ -325,6 +333,10 @@ class Store:
         if op in ("answer", "explain"):
             return self.answer(vector(req["question"], 7), explain=(op == "explain"))
         branch = language.decimal_text(nat(req["branch"]))
+        if op == "start-capsule":
+            return capsule_store.start(self, branch, req)
+        if op == "install-capsule":
+            return capsule_store.install(self, branch, req)
         if op == "archive-growth":
             return growing_requests.archive(self, branch, req["request"], req.get("providers", []))
         if op == "start":
@@ -347,6 +359,8 @@ class Store:
         state = self.state(branch)
         if op == "inspect":
             return self.inspect(branch, state)
+        if state.get("kind") == "capsule":
+            return capsule_store.handle(self, branch, state, req)
         if state.get("kind") == "grow-request":
             if op == "output":
                 return state["completed"]
@@ -405,7 +419,7 @@ class Store:
             return hole_provider.answer(self, req["question"])
         if req["op"] == "deliver-witness":
             return guarded_holes.deliver(self, language.decimal_text(nat(req["branch"])), req["reply"])
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-callback", "escrow-ledger")):
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-callback", "recall-capsule", "capsule-origin", "escrow-ledger")):
             result = self.dispatch(req)
         if req["op"] == "tick" and result["op"] == "compose-witness":
             # The issued local job is durable. Replaying a Candle certificate
