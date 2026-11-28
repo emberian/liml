@@ -9,7 +9,7 @@ open import Cubical.Data.Nat.Base using (ℕ)
 open import Cubical.Data.Unit.Base using (Unit; tt; tt*)
 open import Cubical.Data.Empty.Base using (⊥)
 open import Cubical.Data.Bool using (Bool; true; false; false≢true)
-open import Cubical.Data.Int using (0≢1-ℤ)
+open import Cubical.Data.Int using (ℤ; 0≢1-ℤ)
 import Cubical.Homotopy.Connected as Connected
 import Cubical.HITs.PropositionalTruncation as Tr
 import Cubical.HITs.S1 as Circle
@@ -121,3 +121,22 @@ module Dial where
 
   no-groupoid-decoder : AtLevel.All D.close 3 → ⊥
   no-groupoid-decoder all = lost-clock (all (λ _ → Circle.S¹ , Circle.isGroupoidS¹) fst)
+
+  -- A reader supplied with an explicit loop has a different input type
+  -- from a reader supplied only with a point of the dial. Integer winding
+  -- is set-valued on the former. It distinguishes two archive paths whose
+  -- projections to the closed dialog are definitionally the same path.
+  anchor : D.Receipt
+  anchor = D.record-turn Circle.base
+
+  once : anchor ≡ anchor
+  once = cong D.record-turn Circle.loop
+
+  read-winding : (anchor ≡ anchor) → ℤ
+  read-winding p = Circle.winding (cong fst p)
+
+  forget-loop : (anchor ≡ anchor) → tt ≡ tt
+  forget-loop = cong D.close
+
+  loop-unreadable : fiber (λ (m : (tt ≡ tt) → ℤ) p → m (forget-loop p)) read-winding → ⊥
+  loop-unreadable (m , agrees) = 0≢1-ℤ (sym (funExt⁻ agrees refl) ∙ funExt⁻ agrees once)
