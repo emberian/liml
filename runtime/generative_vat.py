@@ -1,6 +1,6 @@
 """Durable custody of an issued generative frame and one selected incoming reply."""
 from calculus.notation import fields, nat, sequence
-from . import generative_grants as grants, generative_publication as publication, scoped_store
+from . import generative_cursor_store, generative_grants as grants, generative_publication as publication, scoped_store
 from .capsule_store import digest, packed
 from .environment_queries import LeafAnswer
 from .environment_witness import insert
@@ -11,7 +11,7 @@ from .vat import ExpiredCut, Refused
 KIND = "generative-offer/1"
 ARCHIVE = "generative-seal/1"
 COMPONENTS = {"key": 1, "destination": 2, "incoming": 3, "returned": 4, "callback": 5, "clock": 6}
-OPS = frozenset({"publish-generative-source", "issue-generative", "select-generative", "reissue-generative",
+OPS = generative_cursor_store.OPS | frozenset({"publish-generative-source", "issue-generative", "select-generative", "reissue-generative",
                  "generative-info", "explain-generative", "question-generative", "answer-generative", "recall-generative",
                  "deliver-generative", "seal-generative", "install-generative"})
 
@@ -297,6 +297,8 @@ def admit_resumption(store, branch, owner, item, origin, registration):
 
 def handle(store, req):
     op = req["op"]
+    if op in generative_cursor_store.OPS:
+        return generative_cursor_store.handle(store, req)
     if op == "publish-generative-source":
         fields(req, ["op", "presentation"])
         return publication.publish(store, req["presentation"])

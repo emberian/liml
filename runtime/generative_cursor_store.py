@@ -7,7 +7,7 @@ and obtains grants at this vat inside the branch registration transaction.
 import re
 
 from calculus.notation import fields, nat, sequence
-from . import generative_cursor as cursor, generative_publication as publication, generative_vat
+from . import generative_cursor as cursor, generative_publication as publication
 from .capsule_store import digest, packed
 from .environment_witness import insert
 from .language import decimal_text
@@ -95,8 +95,9 @@ def _question(q):
 
 
 def _prepare(store, root, checkpoint, branch, owner, extension, regraft, further):
+    from .generative_vat import _owner_current
     if (not isinstance(owner, dict) or type(owner.get("branch")) is not int
-            or not generative_vat._owner_current(store, owner)):
+            or not _owner_current(store, owner)):
         raise Refused("the receiving scoped owner changed cut")
     return _question({"world": store.world, "root": root, "branch": nat(branch), "origin": _pin(checkpoint),
                       "checkpoint_digest": digest(checkpoint), "owner_digest": digest(owner),
@@ -139,6 +140,7 @@ def _derive(store, q):
 
 
 def _issue(store, q, owner, item):
+    from .generative_vat import admit_resumption
     if q["world"] != store.world:
         raise Refused("a cursor resumption must issue in its addressed receiving vat")
     checkpoint = _at(store, q["root"])
@@ -150,7 +152,7 @@ def _issue(store, q, owner, item):
     origin = {"kind": PARENT, "world": store.world, "root": q["root"], "origin": q["origin"],
               "checkpoint_digest": q["checkpoint_digest"], "question_digest": digest(q)}
     registration = {"op": "issue-generative-resume", "question": q, "publication": nat(item["root"])}
-    return generative_vat.admit_resumption(store, q["branch"], owner, item, origin, registration)
+    return admit_resumption(store, q["branch"], owner, item, origin, registration)
 
 
 def handle(store, req):
