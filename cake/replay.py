@@ -32,7 +32,7 @@ PROGRAMS = {
     "clockMergeWorker": ("clockMerge.sexp", "clockMerge",
                          "interactionNetHarness.cml", "val inet_wire = pcm_wire;"),
     "clockProofTransformerWorker": ("clockProofTransformer.sexp", "clockProofTransformer",
-                                    "interactionNetHarness.cml", "val inet_wire = cpt_execute;"),
+                                    "interactionNetHarness.cml", "val inet_wire = cpc_execute;"),
     "sectionViewWorker": ("sectionView.sexp", "sectionView",
                           "interactionNetHarness.cml", "val inet_wire = saq_service;"),
     "circleTransportWorker": ("circleTransport.sexp", "circleTransport",
