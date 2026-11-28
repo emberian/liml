@@ -2,12 +2,25 @@
 module ConversionSyntaxEditingSynthesis where
 
 open import Cubical.Foundations.Prelude hiding (Sub; empty)
-open import Cubical.Foundations.Equiv using (_≃_; isEquiv; fiber)
+open import Cubical.Foundations.Equiv using (_≃_; isEquiv; fiber; idEquiv; invEquiv; _∙ₑ_; invEq; retEq; secEq)
+open import Cubical.Data.Bool.Base using (true; false)
+open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-fst; Σ-cong-equiv-snd)
 open import ConversionSyntaxEditing using (Script)
 import ConversionSyntaxEditing
 import ConversionSyntaxEditingMerge
+open ConversionSyntaxEditingMerge using (_∪_)
 import ConversionSyntaxEditingPrograms
 import ConversionSyntaxEditingRules
+
+-- Every leaf is one independently selected inspection. At a join we
+-- compare documents on the full part visible to both accumulated groups.
+data Cover : Type₀ where
+  leaf : Script → Cover
+  join : Cover → Cover → Cover
+
+scope : Cover → Script
+scope (leaf s) = s
+scope (join l r) = scope l ∪ scope r
 
 module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
   module E = ConversionSyntaxEditing.At X F gate
@@ -44,3 +57,51 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
       emit = (λ p → produce (fst p) (snd p)) , subst isEquiv
         (funExt (λ { (m , u) → sym (P.rebuilds (M.unite m) u) })) (snd (M.complete s t))
       module Proof = ConversionSyntaxEditingRules.Exact Residual emit read-both (λ { (m , u) → checks m u })
+
+  module Network {G} (Γ : E.M.Con G) (x : G → X) (A : X → Type ℓ) where
+    Source = E.M.Body Γ x A
+    D = E.Doc Γ x A
+
+    -- The carrier is a tuple of submitted leaf documents with a concrete
+    -- path on every intersection. Keeping the paths permits higher evidence
+    -- in keys and warrants to affect the merged dependent scope.
+    presentation : (c : Cover) → Σ[ V ∈ Type (ℓ-suc ℓ) ] (V ≃ D (scope c))
+    presentation (leaf s) = D s , idEquiv _
+    presentation (join l r) =
+      (Σ[ a ∈ fst L ] Σ[ b ∈ fst R ] Fits (fst (snd L) a) (fst (snd R) b)) ,
+      (Σ-cong-equiv-snd (λ a → Σ-cong-equiv-fst {B = Fits (fst (snd L) a)} (snd R))
+        ∙ₑ Σ-cong-equiv-fst {B = λ d → Σ (D (scope r)) (Fits d)} (snd L)
+        ∙ₑ invEquiv (M.intersection (scope l) (scope r)))
+      where
+      L = presentation l
+      R = presentation r
+      Fits : D (scope l) → D (scope r) → Type (ℓ-suc ℓ)
+      Fits a b = M.shared (scope l) (scope r) true a ≡ M.shared (scope l) (scope r) false b
+
+    module For (c : Cover) where
+      Documents = fst (presentation c)
+      assemble = snd (presentation c)
+      Outstanding : Documents → Type (ℓ-suc ℓ)
+      Outstanding d = E.Fill (fst assemble d)
+
+      inspect : Source → Documents
+      inspect b = invEq assemble (fst (E.cut (scope c) b))
+
+      synthesize : ∀ d → Outstanding d → Source
+      synthesize d u = P.run (P.compile doc) (fst (P.layout doc) u)
+        where doc = fst assemble d
+
+      checked : ∀ d u → inspect (synthesize d u) ≡ d
+      checked d u = cong (λ b → invEq assemble (fst (E.cut (scope c) b))) (P.rebuilds doc u)
+        ∙ cong (invEq assemble) (cong fst (E.cut-reclose doc u)) ∙ retEq assemble d
+        where doc = fst assemble d
+
+      exact : (d : Documents) → Outstanding d ≃ fiber inspect d
+      exact d = (λ u → synthesize d u , checked d u) , Proof.exact d
+        where
+        raw = Σ-cong-equiv-fst {B = E.Fill} assemble ∙ₑ invEquiv (E.decompose {Γ = Γ} {x} {A} (scope c))
+        emit : Σ Documents Outstanding ≃ Source
+        emit = (λ p → synthesize (fst p) (snd p)) , subst isEquiv
+          (funExt (λ { (d , u) → sym (P.rebuilds (fst assemble d) u) })) (snd raw)
+        module Proof = ConversionSyntaxEditingRules.Exact Outstanding emit inspect
+          (λ { (d , u) → checked d u })
