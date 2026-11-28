@@ -29,30 +29,39 @@ private
 -- Lifting total answer comparison to complete receipts also preserves every
 -- command observation respected by the relation. Keeping the indices general
 -- lets this recursion compute when the related programs are transported.
-module Receipts {w c r e a j} (S : RP.Signature w c r)
-    (B : RelationalPlay.Between.Bridge S S e) (A : RP.Signature.World S → Type a)
-    (V : ∀ {x y} → RelationalPlay.Between.Bridge.WorldR B x y → A x → A y → Type j) where
-  module P = RP.Protocol S
-  open RelationalPlay.Between.Bridge B
-  module T = RelationalPlay.Between.Lifted S S B V
+module Word {w c r} (S : RP.Signature w c r) {m} {E : Type m}
+            (mark : ∀ {x} → RP.Signature.Command S x → E) where
+  private module P = RP.Protocol S
+  trace : ∀ {a x} {A : P.World → Type a} (p : P.Program A x) → P.Play p → List E
+  trace (P.ret _) _ = []
+  trace (P.call o k) (v , ρ) = mark o ∷ trace (k v) ρ
 
-  Total = ∀ {x y s o u} (d : CommandR {x} {y} s o u) (v : P.Answer x o) (w : P.Answer y u) → AnswerR d v w
+module Receipts {w c r w′ c′ r′ e a b j} (S : RP.Signature w c r) (U : RP.Signature w′ c′ r′)
+    (B : RelationalPlay.Between.Bridge S U e) (A : RP.Signature.World S → Type a)
+    (D : RP.Signature.World U → Type b)
+    (V : ∀ {x y} → RelationalPlay.Between.Bridge.WorldR B x y → A x → D y → Type j) where
+  module L = RP.Protocol S
+  module R = RP.Protocol U
+  open RelationalPlay.Between.Bridge B
+  module T = RelationalPlay.Between.Lifted S U B V
+
+  Total = ∀ {x y s o u} (d : CommandR {x} {y} s o u) (v : L.Answer x o) (w : R.Answer y u) → AnswerR d v w
 
   all-plays : Total → ∀ {x y s p q} (d : T.ProgramR {x} {y} s p q)
-              (ρ : P.Play p) (τ : P.Play q) → T.PlayR d ρ τ
+              (ρ : L.Play p) (τ : R.Play q) → T.PlayR d ρ τ
   all-plays total (T.retR result) _ _ = tt*
   all-plays total (T.callR op k) (v , ρ) (w , τ) =
     let a = total op v w in a , all-plays total (k v w a) ρ τ
 
-  module Marks {m} {E : Type m} (mark : ∀ {x} → P.Command x → E) where
-    trace : ∀ {x} (p : P.Program A x) → P.Play p → List E
-    trace (P.ret _) _ = []
-    trace (P.call o k) (v , ρ) = mark o ∷ trace (k v) ρ
+  module Marks {m} {E : Type m} (left : ∀ {x} → L.Command x → E)
+               (right : ∀ {x} → R.Command x → E) where
+    module Left = Word S left
+    module Right = Word U right
 
-    Respects = ∀ {x y s o u} → CommandR {x} {y} s o u → mark o ≡ mark u
+    Respects = ∀ {x y s o u} → CommandR {x} {y} s o u → left o ≡ right u
 
     same-trace : Total → Respects → ∀ {x y s p q} (d : T.ProgramR {x} {y} s p q)
-                 (ρ : P.Play p) (τ : P.Play q) → trace p ρ ≡ trace q τ
+                 (ρ : L.Play p) (τ : R.Play q) → Left.trace p ρ ≡ Right.trace q τ
     same-trace total respects (T.retR _) _ _ = refl
     same-trace total respects (T.callR op k) (v , ρ) (w , τ) i =
       respects op i ∷ same-trace total respects (k v w (total op v w)) ρ τ i
@@ -90,7 +99,7 @@ module Opaque (X : Type₀) (warrant : X) where
   all-answers (Rel.at-port tag evidence) _ _ = tt*
   all-answers (Rel.at-path point square) _ _ = tt*
 
-  module Compare = Receipts R.signature Rel.bridge Result (Rel.Old.resultR out {env} {env} env-related)
+  module Compare = Receipts R.signature R.signature Rel.bridge Result Result (Rel.Old.resultR out {env} {env} env-related)
 
   UniformResult : P.Program Result tt → Type₀
   UniformResult p = (ρ τ : P.Play p) → lower (P.value p ρ) ≡ lower (P.value p τ)
@@ -144,8 +153,8 @@ module Opaque (X : Type₀) (warrant : X) where
   mark (R.query tag _) = request tag
   mark (R.travel _ _) = tick
 
-  module Observation = Compare.Marks mark
-  open Observation using (trace)
+  module Observation = Compare.Marks mark mark
+  open Observation.Left public using (trace)
 
   same-event : ∀ {x y s o u} → Rel.Related {x} {y} s o u → mark o ≡ mark u
   same-event (Rel.at-port tag _) = refl
