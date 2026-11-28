@@ -81,3 +81,13 @@ replay f a = W.observe (transform f a) ∙ bill f (received a)
 repair : (f : P.Program) (a : Offered) → fst F.measure (F.install (transform f a)) ≡ P.degree f · original a
 repair f a = secEq F.measure (fst S.classify (S.M.val (transform f a) tt*)) ∙ bill f (received a)
   where open import Cubical.Foundations.Equiv using (secEq)
+
+normalized : (f : P.Program) (a : Offered) →
+  fst S.classify (S.M.val (transform f a) tt*) ≡ P.score f · original a
+normalized f a = bill f (received a) ∙ cong (_· original a) (P.computes f)
+
+source : ℤ → Offered
+source n = fst (Q.Q.wire query) (Q.answer Γ n)
+
+source-value : (n : ℤ) → original (source n) ≡ n
+source-value n = cong (λ t → fst S.classify (S.M.val t tt*)) (Q.same-source n) ∙ S.count n
