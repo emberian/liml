@@ -44,10 +44,12 @@ def _contents(image):
         yield packed(content)
 
 
-def _check_pin(store, image):
+def _check_pin(store, image, *, require_local):
     world, root = image["world"], decimal_text(image["root"])
     if world == store.world:
         pin = store.one("SELECT content FROM roots WHERE id=?", root)
+        if pin is None and not require_local:
+            return
         if pin is None or pin["kind"] != "fields":
             raise ValueError("field ancestor has no matching local publication")
         known = pin["archive"]
@@ -78,8 +80,9 @@ def verify(store, image):
     chain = list(_links(image))
     versions = {}
     for node in reversed(chain):
-        if node is not image:
-            _check_pin(store, node)
+        # A new child may seal its current local candidate in this transaction.
+        # Any pin already occupied, including the tip, must match in full.
+        _check_pin(store, node, require_local=node is not image)
         if "regraft" in node:
             _check_cut(store, node["regraft"]["cut"], versions)
         _check_cut(store, node["last_cut"], versions)
