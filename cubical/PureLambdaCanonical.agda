@@ -3,9 +3,9 @@ module PureLambdaCanonical where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
 open import Cubical.Foundations.Equiv using (_≃_)
-open import Cubical.Foundations.Isomorphism using (Iso; iso; isoToEquiv)
+open import Cubical.Foundations.Isomorphism using (Iso; iso; isoToEquiv; compIso; invIso)
 open import Cubical.Foundations.HLevels using (isPropΠ3; isOfHLevelPathP')
-open import Cubical.Data.Sigma using (Σ≡Prop)
+open import Cubical.Data.Sigma using (_×_; Σ≡Prop; prodIso)
 import Cubical.HITs.SetQuotients as Q
 
 open import PureLambdaNormal
@@ -39,6 +39,21 @@ canonical-iso = iso canonical representative normal-stable
 
 canonical-equivalence : Presented Γ A ≃ Nf Γ A
 canonical-equivalence = isoToEquiv canonical-iso
+
+-- Product eta exposes both observations of any presented pair, even an
+-- open pair whose raw syntax is neutral.
+normal-product : ∀ {Γ A B} → Iso (Nf Γ (A ⊗ B)) (Nf Γ A × Nf Γ B)
+normal-product = iso (λ { (pairN a b) → a , b }) (λ { (a , b) → pairN a b })
+  (λ { (a , b) → refl }) (λ { (pairN a b) → refl })
+
+presented-product : ∀ {Γ A B} → Presented Γ (A ⊗ B) ≃ (Presented Γ A × Presented Γ B)
+presented-product = isoToEquiv
+  (compIso (compIso canonical-iso normal-product) (prodIso (invIso canonical-iso) (invIso canonical-iso)))
+
+presented-projections : ∀ {Γ A B} (t : Term Γ (A ⊗ B)) →
+  fst presented-product Q.[ t ] ≡ (Q.[ firstT t ] , Q.[ secondT t ])
+presented-projections t i =
+  Iso.leftInv canonical-iso Q.[ firstT t ] i , Iso.leftInv canonical-iso Q.[ secondT t ] i
 
 -- The represented class may itself have been specified by quotient
 -- induction. A caller does not have to choose raw syntax for it.
