@@ -77,14 +77,57 @@ def _worker(store):
     return store._section_view_worker
 
 
+ALL_METHODS = tuple(section_view_native.METHOD_CODES.values())
+
+
+def method_set(value):
+    """Normalize a subscriber interface expressed as method names or word codes."""
+    codes = []
+    for method in sequence(value, "section methods"):
+        if isinstance(method, str):
+            method = section_view_native.METHOD_CODES.get(method)
+        if type(method) is not int or method not in ALL_METHODS or method in codes:
+            raise Refused("expected distinct section methods")
+        codes.append(method)
+    return sorted(codes)
+
+
+def allowed(binding):
+    # Early projections offered all five methods. Their per-field grants
+    # still determine whether any handle, value, or step is visible.
+    return tuple(binding.get("methods", ALL_METHODS))
+
+
+def rights(req, ceiling=ALL_METHODS, can_export=True):
+    methods = method_set(req["methods"]) if "methods" in req else list(ceiling)
+    if not set(methods).issubset(ceiling):
+        raise Refused("the requested interface exceeds its parent method grant")
+    portable = req.get("portable", False)
+    if type(portable) is not bool:
+        raise Refused("expected a Boolean whole-interface export grant")
+    if portable and (not can_export or not {0, 1}.issubset(methods)):
+        raise Refused("whole-interface export requires a delegable enumerable roster")
+    return methods, portable
+
+
 def publish(store, req):
-    fields(req, ["op", "root", "section", "roster"])
+    fields(req, ["op", "root", "section", "roster"], ["methods", "portable"])
     root, section_root = nat(req["root"]), nat(req["section"])
+    methods, portable = rights(req)
     section = observation_arena.at_root(store, store.world, section_root, clock_section.KIND)
     rows = _project(_worker(store), section, req["roster"])
-    # Keep the private recipe as well as its projection. A root cannot be
-    # rebound even when two recipes happen to release the same observations.
-    private = {"section": section_root, "owner": section["owner"], "roster": req["roster"], "rows": rows}
+    recipe = {"section": section_root, "owner": section["owner"], "roster": req["roster"]}
+    # Preserve the stored shape of original grants for exact publication retries.
+    if tuple(methods) != ALL_METHODS:
+        recipe["methods"] = methods
+    if portable:
+        recipe["portable"] = True
+    return save(store, root, recipe, rows)
+
+
+def save(store, root, binding, rows):
+    """Publish one immutable projection under its exact receiving owner's current ticket."""
+    private = dict(binding, rows=rows)
     public = {"kind": KIND, "world": store.world, "root": root}
     key = decimal_text(root)
     with store.transaction():
@@ -122,8 +165,12 @@ def bind(store, graph, row, cache):
 
     def read(arg):
         if pin not in cache:
-            cache[pin] = section_view_native.table(_current(store, *pin)["rows"])
-        value = section_view_native.read(_worker(store), cache[pin], method, arg)
+            binding = _current(store, *pin)
+            cache[pin] = allowed(binding), section_view_native.table(binding["rows"])
+        methods, words = cache[pin]
+        if section_view_native.METHOD_CODES[method] not in methods:
+            raise Refused("section method is outside the installed interface")
+        value = section_view_native.read(_worker(store), words, method, arg)
         return LeafAnswer(value, citation)
 
     return query, read
