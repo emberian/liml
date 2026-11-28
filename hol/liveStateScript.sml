@@ -139,13 +139,16 @@ Definition ws_lawread_def:
     | _ => (st,[2])
 End
 
-(* 7, 8: a guarded write under a captured token [w;a;k;e], and a read. *)
+(* 7, 8: a guarded write under a captured token [w;a;k;e], and a read.
+   Writing needs a grant that was made: a name whose law was never edited
+   may be heard (request 2) but may not write. *)
 Definition ws_regraft_def:
   ws_regraft lax st args =
     case args of
       g::w::a::k::e::expected::ready::replacement =>
         let d = regraft_decision [w;a;k;e] [w;a;k;FST (law_of st.wlaw g)] expected
-                  (FST (obj_of st.wobj k)) (SND (law_of st.wlaw g)) (ready = 1) in
+                  (FST (obj_of st.wobj k))
+                  (SND (law_of st.wlaw g) /\ 0 < FST (law_of st.wlaw g)) (ready = 1) in
         if lax \/ d = 0 then
           (st with wobj := aset k (SUC (FST (obj_of st.wobj k)),replacement) st.wobj,
            [1n;0;SUC (FST (obj_of st.wobj k))])
@@ -422,7 +425,8 @@ Definition hol_regraft_def:
       g::w::a::k::e::expected::ready::replacement =>
         h with hobj :=
           (k =+ (\r. (FST r, FST (SND r)))
-                  (regraft_step [w;a;k;e] [w;a;k;FST (h.hlaw g)] expected (SND (h.hlaw g))
+                  (regraft_step [w;a;k;e] [w;a;k;FST (h.hlaw g)] expected
+                     (SND (h.hlaw g) /\ 0 < FST (h.hlaw g))
                      (ready = 1) replacement (FST (h.hobj k), SND (h.hobj k), ()))) h.hobj
     | _ => h
 End
@@ -806,9 +810,9 @@ Proof
   `law_of st1.wlaw g = run_policy (F :: ws_edits g later) (e,SND (law_of st.wlaw g))` by (
     gvs[ws_exec_law] >> simp[run_policy_def] >>
     Cases_on `law_of st.wlaw g` >> gvs[]) >>
-  mp_tac (Q.SPECL [`ws_edits g later`,`w`,`a`,`k`,`e`,`SND (law_of st.wlaw g)`,`expected`,
-                   `FST (obj_of st1.wobj k)`,`ready = 1`] revoked_never_resurrects) >>
-  simp[ws_step_def,ws_regraft_def]
+  `FST (law_of st1.wlaw g) = e + LENGTH (F :: ws_edits g later)` by
+    simp[policy_generation] >>
+  gvs[ws_step_def,ws_regraft_def,regraft_decision_def]
 QED
 
 (* ---- Custody on the wire ---- *)
@@ -1147,8 +1151,16 @@ Proof
     qpat_x_assum `st1 = _` SUBST_ALL_TAC >>
     simp[ws_exec_law] >> simp[run_policy_def,run_policy_append]) >>
   qpat_x_assum `st1 = _` kall_tac >>
-  mp_tac (Q.SPECL [`ws_edits g before ++ ws_edits g later`,`w`,`a`,`k`,`e`,
-                   `SND (law_of st0.wlaw g)`,`expected`,
-                   `FST (obj_of st1.wobj k)`,`ready = 1`] revoked_never_resurrects) >>
-  asm_simp_tac (srw_ss()) [ws_step_def,ws_regraft_def,LET_THM]
+  `FST (law_of st1.wlaw g) = e + LENGTH (F :: (ws_edits g before ++ ws_edits g later))` by
+    simp[policy_generation] >>
+  gvs[ws_step_def,ws_regraft_def,regraft_decision_def]
+QED
+
+(* A guarded write is refused under a name that was never granted. *)
+Theorem wire_ungranted_name_cannot_write:
+  FST (law_of st.wlaw g) = 0 ==>
+  ws_step F st (7::g::w::a::k::e::expected::ready::replacement) =
+    (st,[1;2;FST (obj_of st.wobj k)])
+Proof
+  simp[ws_step_def,ws_regraft_def,regraft_decision_def]
 QED

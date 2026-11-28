@@ -84,23 +84,26 @@ class LiveStateWire(unittest.TestCase):
     def test_a_token_captured_before_a_revocation_is_refused_after_the_regrant(self):
         grant, world, authority, key = 5, 1, 2, 3
         self.assertEqual(self.state.law_read(grant), (0, True))
-        token = (grant, world, authority, key, 0)
+        # A name that was never granted may not write, whatever its token says.
+        self.assertEqual(self.state.regraft(grant, world, authority, key, 0, 0, True, [8, 9]), (2, 0))
+        self.assertEqual(self.state.law(grant, True), (1, True))
+        token = (grant, world, authority, key, 1)
         self.assertEqual(self.state.regraft(*token, 1, True, [8, 9]), (3, 0))
         self.assertEqual(self.state.regraft(*token, 0, False, [8, 9]), (4, 0))
-        self.assertEqual(self.state.regraft(grant, world + 1, authority, key, 0, 0, False, [8]), (4, 0))
+        self.assertEqual(self.state.regraft(grant, world + 1, authority, key, 1, 0, False, [8]), (4, 0))
         self.assertEqual(self.state.object_read(key), (0, []))
         self.assertEqual(self.state.regraft(*token, 0, True, [8, 9]), (0, 1))
         self.assertEqual(self.state.regraft(*token, 0, True, [7]), (3, 1))
         self.assertEqual(self.state.object_read(key), (1, [8, 9]))
-        self.assertEqual(self.state.law(grant, False), (1, False))
+        self.assertEqual(self.state.law(grant, False), (2, False))
         self.assertEqual(self.state.regraft(*token, 1, True, [7]), (2, 1))
-        self.assertEqual(self.state.regraft(grant, world, authority, key, 1, 1, True, [7]), (2, 1))
-        self.assertEqual(self.state.law(grant, True), (2, True))
+        self.assertEqual(self.state.regraft(grant, world, authority, key, 2, 1, True, [7]), (2, 1))
+        self.assertEqual(self.state.law(grant, True), (3, True))
         for _ in range(2):
             self.assertEqual(self.state.regraft(*token, 1, True, [7]), (2, 1))
-        self.assertEqual(self.state.regraft(grant, world, authority, key, 1, 1, True, [7]), (2, 1))
+        self.assertEqual(self.state.regraft(grant, world, authority, key, 2, 1, True, [7]), (2, 1))
         self.assertEqual(self.state.object_read(key), (1, [8, 9]))
-        self.assertEqual(self.state.regraft(grant, world, authority, key, 2, 1, True, []), (0, 2))
+        self.assertEqual(self.state.regraft(grant, world, authority, key, 3, 1, True, []), (0, 2))
         self.assertEqual(self.state.object_read(key), (2, []))
         self.assertEqual(self.state.object_read(key + 1), (0, []))
 
