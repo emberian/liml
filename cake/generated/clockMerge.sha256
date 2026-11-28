@@ -1,0 +1,13 @@
+# clockMergeWorker compiler inputs and generated assembly.
+# HOL source: presentedClockMergeExecutionTheory.pcm_ast_def, exported by cake/clockMergeExport.sml.
+# CakeML v3400 driver entry: val inet_wire = pcm_wire;
+# Check against the pinned compiler with CAKE_DIR=/path/to/v3400 cake/clockMergeWorker --check.
+# Check the stored files with shasum -a 256 -c cake/generated/clockMerge.sha256.
+# clockMerge-arm8.S (uncompressed) SHA-256: dc2ffbba83e18a04159cb2032aa27079b2b873eee95cd5ea5a6abd2dd0d4c8f9
+# clockMerge-x64.S (uncompressed) SHA-256: 876e2bc3633120d18ef4d8b6bf7d8cb1690de36c8ac8cd457e0935074ace66e9
+31c264b2a0c347dfe7ac99d2e8fac503fb04c3d50699dd53cf6331a549b2e7e3  cake/clockMerge.sexp
+f189e84924866f256982b232f3c4275b276679ecf5ee03a8efbb1ee7fdf4a649  cake/interactionNetHarness.cml
+e8b8c4f78e63e8d9087054c7af2ef3b94eb15ce8a3f4be8c41977b88ab83b93b  cake/compile-native.sh
+04da4d58c97ad7ea649bf94c9d6f1af8313913078330442a901b501d5289c735  cake/generated/basis_ffi.c
+003f3db85f6dbc7746341dd484c7463dc401ad493b71b8b18b124effdffb8983  cake/generated/clockMerge-arm8.S.gz
+889eecd5af408d54cc1069ee224d89fad4f853d4fc6bdca7993a41a99fc1dbe8  cake/generated/clockMerge-x64.S.gz
