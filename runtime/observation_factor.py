@@ -52,7 +52,12 @@ def _authorized(kernel, cut, root, source, targets):
 
 
 def compare(store, *, first, second, owner, origin):
-    """Return direct, middle, uniform and unliftable positions in table order."""
+    """Return absolute occurrence positions in each publication's table order.
+
+    Each admitted middle lists all second-leg ends and the direct ends it
+    covers or misses. A uniform middle covers every direct end by itself.
+    An unliftable direct end is missed even when the middle may depend on it.
+    """
     first, second, owner = json_words.loads(packed([first, second, owner]))
     fields(owner, ("branch", "ticket", "roots"))
     branch = decimal_text(nat(owner["branch"]))
