@@ -43,7 +43,7 @@ def publish(mesh, world, branch, head, receipt, root):
                                "source": CASE, "origin": receipt, "before": reader, "after": reader})
 
 
-def prepare(directory):
+def prepare(directory, *, middle=B):
     desks = members(directory)
     replay = policy(WEST_FACT)
     home = {"world": HOME, "branch": 1, "root": 61}
@@ -53,8 +53,8 @@ def prepare(directory):
         mesh.invoke(DONOR, {"op": "publish-witnesses", "root": CATALOG, "candidates": [WEST_FACT[-1]]})
         # Both stations start from exactly the same settled B receipt.
         # A fresh purchase would create a distinct paid ticket at the seam.
-        b = survey_return(mesh, HOME, 1, 0, grants([CASE, B]))
-        event = mint(mesh, HOME, 1, b, B)
+        b = survey_return(mesh, HOME, 1, 0, grants([CASE, middle]))
+        event = mint(mesh, HOME, 1, b, middle)
         a = mesh.carry_scoped(HOME, 1, home["root"], MID, 3, replay_policy=replay, live_policy=grants([CASE, A]))
         c = mesh.carry_scoped(HOME, 1, home["root"], PORT, 5, replay_policy=replay, live_policy=grants([CASE, C]))
         paid = origin(mesh, home, event)
@@ -63,7 +63,7 @@ def prepare(directory):
         if first["source_ticket"] != second["source_ticket"] or first["old_pairs"] != second["old_pairs"]:
             raise ValueError("the publications do not share the paid middle occurrence table")
 
-        mesh.carry_scoped(MID, 3, first_seal["root"], PORT, 4, replay_policy=replay, live_policy=grants([CASE, B]))
+        mesh.carry_scoped(MID, 3, first_seal["root"], PORT, 4, replay_policy=replay, live_policy=grants([CASE, middle]))
         owner = mesh.carry_scoped(PORT, 5, second_seal["root"], MID, DESK,
                                   replay_policy=replay, live_policy=policy(*BASE))
 

@@ -543,6 +543,9 @@ class Store:
         if req["op"] == "publish-scoped-map-audit":
             from . import scoped_map_audit
             return scoped_map_audit.publish(self, req)
+        if req["op"] == "publish-clock-port":
+            from . import clock_port
+            return clock_port.publish(self, req)
         if req["op"] == "publish-observation-game":
             from . import observation_arena
             return observation_arena.publish(self, req)

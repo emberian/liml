@@ -106,16 +106,20 @@ def at_root(store, world, root, kind=KIND):
 
 def check_consumed(store, image, kinds):
     """Replay current-owner guards under the same writer lock as the query commit."""
-    reached = {name for name, _ in image["result"]["reads"]}
+    watched = [(row, tag) for row in image["cut"] if isinstance(row, dict) for tag in kinds.keys() & row.keys()]
+    if not watched:
+        return
+    reached = {(name, packed(arg)) for name, arg in image["result"]["reads"]}
+    names = {name for name, _ in reached}
     seen = set()
-    for row in image["cut"]:
-        if isinstance(row, dict) and row.get("query") in reached:
-            for tag in kinds.keys() & row.keys():
-                spec = row[tag]
-                pin = spec["world"], spec["root"], kinds[tag]
-                if pin not in seen:
-                    _current(store, at_root(store, *pin)["owner"])
-                    seen.add(pin)
+    for row, tag in watched:
+        if row["query"] not in names or ("argument" in row and (row["query"], packed(row["argument"])) not in reached):
+            continue
+        spec = row[tag]
+        pin = spec["world"], spec["root"], kinds[tag]
+        if pin not in seen:
+            _current(store, at_root(store, *pin)["owner"])
+            seen.add(pin)
 
 
 def bind(store, graph, row, cache):
