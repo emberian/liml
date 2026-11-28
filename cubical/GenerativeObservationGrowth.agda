@@ -17,19 +17,23 @@ open import GenerativeObservationPermission using (Chart)
 import GenerativeObservationPermission as Permits
 
 module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type ℓ) where
-  module M = Run.Model Addr K T Answers using (module W; module D; Paid; Installation; module Installed; value)
+  module M = Run.Model Addr K T Answers using (module W; module D; Paid; Installation; module Installed; value; read)
 
   module Vat (chart : K → Addr → M.Paid → Chart ℓ) where
     table = Permits.install Addr K T Answers chart
     module VM = M.Installed table using (module P; execute; branch; route; start)
 
-    module Read (c : K) (a : Addr) (d : M.Paid) (yes no : S.Instructions Addr M.Paid) where
+    -- Each selected arm can be an entire resident which makes new ordinary
+    -- demands and awaits further method grants at dependent destinations.
+    module Branches (c : K) (a : Addr) (d : M.Paid)
+        (yes no : VM.P.Program (λ _ → M.Paid) c) where
       open Chart (chart c a d)
       open VM.P using (Play; Program; value)
-      pending = VM.execute (S.inspect a d yes no) c
 
       resume : Grant → Program (λ _ → M.Paid) c
-      resume g = VM.branch (choose g) (VM.execute yes c) (VM.execute no c)
+      resume g = VM.branch (choose g) yes no
+      pending : Program (λ _ → M.Paid) c
+      pending = VM.P.call (M.read a d) resume
       Tail : Grant → Type ℓ
       Tail g = Play (resume g)
 
@@ -76,6 +80,9 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
         can-complete : (old : Strategy.Saved) →
           fiber Strategy.restrict old ≃ Strategy.Residual old
         can-complete = Strategy.growth-obligations
+
+    module Read (c : K) (a : Addr) (d : M.Paid) (yes no : S.Instructions Addr M.Paid) where
+      open Branches c a d (VM.execute yes c) (VM.execute no c) public
 
     -- Specialize the equivalence at an actual source instruction. A
     -- screenshot may reach this instruction after a physical reply has
