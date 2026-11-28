@@ -59,6 +59,8 @@ The HOL allocator models the decision to introduce a name inside an executing pr
 
 ## Dependent source laws
 
+A running resident can also construct the operation telescope and its reached-cut law as source data, then invoke the selected method from a common typed call site. A checked example chooses between inequivalent reply types after the first primitive answer. [Internal operation codes, computation and higher transport](INTERNAL-OPERATIONS.md)
+
 In the Cubical source, `declare(op, method, client)` binds a fresh operation within the client. Its method is itself a program written in the enclosing vocabulary. It can call older operations, wait for replies, and introduce declarations of its own. A prior reply can determine whether a declaration happens and which method it installs. The new name and an inherited name occupy different positions even when their entire interfaces coincide. Substituting a continuation shifts its free names under binders, including binders nested inside method bodies. [Generated source and compiler](cubical/ScopedOperationSource.agda) · [Independent effect instances in the literature](https://maciejpirog.github.io/papers/binders-labels.pdf)
 
 For an invocation at world `w` with argument `a`, an operation supplies a reply type and a declared successor `next(w,a,r)`. A successful method terminating at world `z` supplies three things:
