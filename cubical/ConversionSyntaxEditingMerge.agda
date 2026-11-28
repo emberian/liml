@@ -2,11 +2,13 @@
 module ConversionSyntaxEditingMerge where
 
 open import Cubical.Foundations.Prelude hiding (Sub; empty)
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; idEquiv)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
-open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-fst)
+open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-fst; Σ-cong-equiv-snd; Σ-contractFst; ≃-×)
+open import Cubical.Data.Sigma.Base using (_×_)
+open import Cubical.Foundations.Equiv.Properties using (congEquiv)
 open import Cubical.Data.Unit.Base using (Unit*; tt*)
-open import Cubical.Data.Bool.Base using (true; false)
+open import Cubical.Data.Bool.Base using (Bool; true; false)
 import ConversionSyntaxEditing as E
 open E using (Script; stop; inspect)
 
@@ -16,6 +18,50 @@ _∪_ : Script → Script → Script
 stop ∪ t = t
 inspect l r n ∪ stop = inspect l r n
 inspect l r n ∪ inspect l′ r′ n′ = inspect (l ∪ l′) (r ∪ r′) (n ∪ n′)
+
+infixr 21 _∩_
+
+_∩_ : Script → Script → Script
+stop ∩ t = stop
+inspect l r n ∩ stop = stop
+inspect l r n ∩ inspect l′ r′ n′ = inspect (l ∩ l′) (r ∩ r′) (n ∩ n′)
+
+private
+  Pull : ∀ {u} {A B C : Type u} → (A → C) → (B → C) → Type u
+  Pull {A = A} {B} f g = Σ[ a ∈ A ] Σ[ b ∈ B ] (f a ≡ g b)
+
+  -- A path in a dependent pair first compares headers. With the left
+  -- header fixed, the choice of a right header and its path is contractible.
+  dependent-pull : ∀ {u} {H : Type u} {A B C : H → Type u}
+    (f : (h : H) → A h → C h) (g : (h : H) → B h → C h) →
+    (Σ[ h ∈ H ] Pull (f h) (g h)) ≃
+    Pull (λ (a : Σ H A) → fst a , f (fst a) (snd a))
+         (λ (b : Σ H B) → fst b , g (fst b) (snd b))
+  dependent-pull {H = H} {A} {B} {C} f g =
+    Σ-cong-equiv-snd (λ h → Σ-cong-equiv-snd (λ a → invEquiv
+      (Σ-contractFst {B = λ (v : singl h) → Σ[ b ∈ B (fst v) ]
+        PathP (λ i → C (snd v i)) (f h a) (g (fst v) b)} (isContrSingl h))))
+    ∙ₑ isoToEquiv (iso
+      (λ { (h , a , (k , p) , b , q) → (h , a) , (k , b) , λ i → p i , q i })
+      (λ { ((h , a) , (k , b) , e) → h , a , (k , cong fst e) , b , λ i → snd (e i) })
+      (λ _ → refl) (λ _ → refl))
+
+  pair-pull : ∀ {u} {A B C D E G : Type u} (f : A → C) (g : B → C) (f′ : D → G) (g′ : E → G) →
+    (Pull f g × Pull f′ g′) ≃
+    Pull (λ (a : A × D) → f (fst a) , f′ (snd a)) (λ (b : B × E) → g (fst b) , g′ (snd b))
+  pair-pull f g f′ g′ = isoToEquiv (iso
+    (λ { ((a , b , p) , (a′ , b′ , q)) → (a , a′) , (b , b′) , λ i → p i , q i })
+    (λ { ((a , a′) , (b , b′) , e) → (a , b , cong fst e) , a′ , b′ , cong snd e })
+    (λ _ → refl) (λ _ → refl))
+
+  point : ∀ {u} → Unit* {u}
+  point = tt*
+
+  left-hole : ∀ {u} {B : Type u} → B ≃ Pull (λ (_ : Unit* {u}) → point {u}) (λ (_ : B) → tt*)
+  left-hole = isoToEquiv (iso (λ b → tt* , b , refl) (λ z → fst (snd z)) (λ _ → refl) (λ _ → refl))
+
+  right-hole : ∀ {u} {A : Type u} → A ≃ Pull (λ (_ : A) → point {u}) (λ (_ : Unit* {u}) → tt*)
+  right-hole = isoToEquiv (iso (λ a → a , tt* , refl) fst (λ _ → refl) (λ _ → refl))
 
 module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
   module C = E.At X F gate
@@ -70,14 +116,26 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
   -- eliminator also computes on transported documents without having to
   -- assume injectivity of an inspection-script constructor in a match.
   private
-    data Layer {G : Type ℓ} (Γ : Con G) (x : G → X) (A : X → Type ℓ) (l r n : Script) :
-        Type (ℓ-suc ℓ) where
-      ending : ∀ {v} → Tm G (λ g → A (x g)) v → Layer Γ x A l r n
-      branching : ∀ {f} → Tm G (λ _ → Flag) f →
-        Doc Γ x A l → Doc Γ x A r → Layer Γ x A l r n
-      asking : ∀ {q w y} (key : Tm G (λ _ → X) q) → Tm G (λ g → F (gate (x g) (q g))) w →
-        Tm (Σ G (λ g → F (q g))) (λ _ → X) y →
-        Doc (extend Γ (evidence key)) y A n → Layer Γ x A l r n
+    data Header {G : Type ℓ} (Γ : Con G) (x : G → X) (A : X → Type ℓ) : Type (ℓ-suc ℓ) where
+      finalH : ∀ {v} → Tm G (λ g → A (x g)) v → Header Γ x A
+      branchH : ∀ {f} → Tm G (λ _ → Flag) f → Header Γ x A
+      requestH : ∀ {q w y} (key : Tm G (λ _ → X) q) → Tm G (λ g → F (gate (x g) (q g))) w →
+        Tm (Σ G (λ g → F (q g))) (λ _ → X) y → Header Γ x A
+
+    Kids : ∀ {G} {Γ : Con G} {x A} → Type (ℓ-suc ℓ) → Type (ℓ-suc ℓ) →
+      (∀ {D} (Δ : Con D) → (D → X) → Type (ℓ-suc ℓ)) → Header Γ x A → Type (ℓ-suc ℓ)
+    Kids L R N (finalH _) = Unit*
+    Kids L R N (branchH _) = L × R
+    Kids {Γ = Γ} L R N (requestH q w r) = N (extend Γ (evidence q)) (C.M.meaning r)
+
+    Layer : ∀ {G} (Γ : Con G) (x : G → X) (A : X → Type ℓ) →
+      Script → Script → Script → Type (ℓ-suc ℓ)
+    Layer Γ x A l r n = Σ (Header Γ x A)
+      (Kids (Doc Γ x A l) (Doc Γ x A r) (λ Δ z → Doc Δ z A n))
+
+    pattern ending v = finalH v , tt*
+    pattern branching f a b = branchH f , a , b
+    pattern asking q w y k = requestH q w y , k
 
     View : ∀ {G} (Γ : Con G) (x : G → X) (A : X → Type ℓ) → Script → Type (ℓ-suc ℓ)
     View Γ x A stop = Unit*
@@ -179,3 +237,107 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
   complete s t = Σ-cong-equiv-fst {B = Fill}
     (isoToEquiv (iso unite (separate s t) (merge-separate s t) (λ { (_ , _ , p) → separate-merge p })))
     ∙ₑ invEquiv (C.decompose (s ∪ t))
+
+  -- At a shared header, its path transports the entire dependent request
+  -- scope. Ordinary dependent pairs expose that path for the intersection
+  -- calculation; the original document type is recovered below.
+  private
+    Rep : ∀ {G} (Γ : Con G) (x : G → X) (A : X → Type ℓ) → Script → Type (ℓ-suc ℓ)
+    Rep Γ x A stop = Unit*
+    Rep Γ x A (inspect l r n) = Σ (Header Γ x A)
+      (Kids (Rep Γ x A l) (Rep Γ x A r) (λ Δ z → Rep Δ z A n))
+
+    encode : ∀ {G} {Γ : Con G} {x A s} → Doc Γ x A s → Rep Γ x A s
+    encode hole = tt*
+    encode (end v) = ending v
+    encode (fork f a b) = branching f (encode a) (encode b)
+    encode (ask q w y k) = asking q w y (encode k)
+
+    decode : ∀ {G} {Γ : Con G} {x A} (s : Script) → Rep Γ x A s → Doc Γ x A s
+    decode stop _ = hole
+    decode (inspect l r n) (ending v) = end v
+    decode (inspect l r n) (branching f a b) = fork f (decode l a) (decode r b)
+    decode (inspect l r n) (asking q w y k) = ask q w y (decode n k)
+
+    decode-encode : ∀ {G} {Γ : Con G} {x A s} (d : Doc Γ x A s) → decode s (encode d) ≡ d
+    decode-encode hole = refl
+    decode-encode (end _) = refl
+    decode-encode (fork f a b) = cong₂ (fork f) (decode-encode a) (decode-encode b)
+    decode-encode (ask q w y k) = cong (ask q w y) (decode-encode k)
+
+    encode-decode : ∀ {G} {Γ : Con G} {x A} (s : Script) (v : Rep Γ x A s) → encode (decode s v) ≡ v
+    encode-decode stop _ = refl
+    encode-decode (inspect l r n) (ending v) = refl
+    encode-decode (inspect l r n) (branching f a b) i = branching f (encode-decode l a i) (encode-decode r b i)
+    encode-decode (inspect l r n) (asking q w y k) i = asking q w y (encode-decode n k i)
+
+    encode≃ : ∀ {G} {Γ : Con G} {x A} (s : Script) → Doc Γ x A s ≃ Rep Γ x A s
+    encode≃ s = isoToEquiv (iso encode (decode s) (encode-decode s) decode-encode)
+
+    side : Bool → Script → Script → Script
+    side true s t = s
+    side false s t = t
+
+    children : ∀ {G} {Γ : Con G} {x A} → Script → Script → Script → Header Γ x A → Type (ℓ-suc ℓ)
+    children {Γ = Γ} {x} {A} l r n = Kids (Rep Γ x A l) (Rep Γ x A r) (λ Δ z → Rep Δ z A n)
+
+    mapKids : ∀ {G} {Γ : Con G} {x A l r n l′ r′ n′}
+      (yes : Rep Γ x A l → Rep Γ x A l′) (no : Rep Γ x A r → Rep Γ x A r′)
+      (next : ∀ {D} (Δ : Con D) (z : D → X) → Rep Δ z A n → Rep Δ z A n′)
+      (h : Header Γ x A) → children l r n h → children l′ r′ n′ h
+    mapKids y n k (finalH _) _ = tt*
+    mapKids y n k (branchH _) (a , b) = y a , n b
+    mapKids {Γ = Γ} y n k (requestH q w route) v = k (extend Γ (evidence q)) (C.M.meaning route) v
+
+    mutual
+      trim : ∀ {G} {Γ : Con G} {x A} (s t : Script) (which : Bool) →
+        Rep Γ x A (side which s t) → Rep Γ x A (s ∩ t)
+      trim stop _ _ _ = tt*
+      trim (inspect _ _ _) stop _ _ = tt*
+      trim (inspect l r n) (inspect l′ r′ n′) true (h , u) = h , trimKids l r n l′ r′ n′ true h u
+      trim (inspect l r n) (inspect l′ r′ n′) false (h , u) = h , trimKids l r n l′ r′ n′ false h u
+
+      trimKids : ∀ {G} {Γ : Con G} {x A} (l r n l′ r′ n′ : Script) (which : Bool) (h : Header Γ x A) →
+        children (side which l l′) (side which r r′) (side which n n′) h →
+        children (l ∩ l′) (r ∩ r′) (n ∩ n′) h
+      trimKids {Γ = Γ} {x} {A} l r n l′ r′ n′ i = mapKids
+        {Γ = Γ} {x} {A} {side i l l′} {side i r r′} {side i n n′} {l ∩ l′} {r ∩ r′} {n ∩ n′}
+        (trim {Γ = Γ} {x} {A} l l′ i) (trim {Γ = Γ} {x} {A} r r′ i)
+        (λ Δ z → trim {Γ = Δ} {z} {A} n n′ i)
+
+    -- The pullback of inspected documents is computed fiberwise over one
+    -- common header. A fork requires both child pullbacks and a request
+    -- continues at the particular context stored in its header.
+    rep-pullback : ∀ {G} {Γ : Con G} {x A} (s t : Script) →
+      Rep Γ x A (s ∪ t) ≃ Pull (trim {Γ = Γ} {x} {A} s t true) (trim {Γ = Γ} {x} {A} s t false)
+    rep-pullback stop _ = left-hole
+    rep-pullback (inspect _ _ _) stop = right-hole
+    rep-pullback {Γ = Γ} {x} {A} (inspect l r n) (inspect l′ r′ n′) =
+      Σ-cong-equiv-snd at-header ∙ₑ dependent-pull (step true) (step false)
+      where
+      step = trimKids {Γ = Γ} {x} {A} l r n l′ r′ n′
+      at-header : (h : Header Γ x A) →
+        children (l ∪ l′) (r ∪ r′) (n ∪ n′) h ≃ Pull (step true h) (step false h)
+      at-header (finalH _) = left-hole
+      at-header (branchH _) =
+        ≃-× (rep-pullback {Γ = Γ} {x} {A} l l′) (rep-pullback {Γ = Γ} {x} {A} r r′)
+        ∙ₑ pair-pull (trim {Γ = Γ} {x} {A} l l′ true) (trim {Γ = Γ} {x} {A} l l′ false)
+                     (trim {Γ = Γ} {x} {A} r r′ true) (trim {Γ = Γ} {x} {A} r r′ false)
+      at-header (requestH q w y) = rep-pullback {Γ = extend Γ (evidence q)} {C.M.meaning y} {A} n n′
+
+  -- Each document is read independently up to the intersection script.
+  shared : ∀ {G} {Γ : Con G} {x A} (s t : Script) (which : Bool) →
+    Doc Γ x A (side which s t) → Doc Γ x A (s ∩ t)
+  shared {Γ = Γ} {x} {A} s t i d = decode (s ∩ t) (trim {Γ = Γ} {x} {A} s t i (encode d))
+
+  intersection : ∀ {G} {Γ : Con G} {x A} (s t : Script) →
+    Doc Γ x A (s ∪ t) ≃
+    (Σ[ a ∈ Doc Γ x A s ] Σ[ b ∈ Doc Γ x A t ] (shared s t true a ≡ shared s t false b))
+  intersection {Γ = Γ} {x} {A} s t = encode≃ (s ∪ t) ∙ₑ rep-pullback s t
+    ∙ₑ invEquiv (Σ-cong-equiv-fst {B = λ a → Σ[ b ∈ Rep Γ x A t ] (f a ≡ g b)} (encode≃ s))
+    ∙ₑ Σ-cong-equiv-snd (λ a → invEquiv (Σ-cong-equiv-fst {B = λ b → f (encode a) ≡ g b} (encode≃ t))
+      ∙ₑ Σ-cong-equiv-snd (λ b → congEquiv at-meet))
+    where
+    f = trim {Γ = Γ} {x} {A} s t true
+    g = trim {Γ = Γ} {x} {A} s t false
+    at-meet = isoToEquiv (iso (decode {Γ = Γ} {x} {A} (s ∩ t)) encode decode-encode (encode-decode (s ∩ t)))
