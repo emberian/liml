@@ -110,3 +110,15 @@ module Model {ℓ} (K T : Type ℓ) where
     where
     module A = At (Δ , δ) a
     η = H.context δ
+
+  rename-square : ∀ {Γ Δ a} (r : L.Ren Γ Δ) {t u : L.Term Γ a} (e : t L.≈ u) (δ : D.Env Δ) →
+    Square (D.sound (S.rename-eq r e) δ) (D.sound e (D.renEnv r δ))
+      (D.rename-eval r t δ) (D.rename-eval r u δ)
+  rename-square {Δ = Δ} {a} r {t} {u} e δ = A.square
+    (A.step (A.equation δ η (S.rename-eq r e)))
+    (A.step (A.equation _ (λ v → η (r v)) e))
+    (A.step (A.rename-step r t δ η)) (A.step (A.rename-step r u δ η))
+    where
+    module A = At (Δ , δ) a
+    η = H.context δ
+

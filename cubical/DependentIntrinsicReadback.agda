@@ -6,6 +6,9 @@ import PureLambdaNormal as L
 import DependentInterfaceSyntax
 import DependentInterfaceGeneratedConversion
 import PureLambdaDenotation
+import PureLambdaSoundness as SN
+import PureLambdaStructure as St
+import PureLambdaMixedCoherence
 
 module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
   module S = DependentInterfaceSyntax.Language K T Answers
@@ -42,6 +45,32 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
     preconvert : ∀ {x y} → O.Compatible x y → Realizes y → Realizes x
     preconvert (e , p) (realize n d (f , q)) = realize n d
       (L.eq-trans e f , λ i γ → compPathP' {B = A γ} (λ j → p j γ) (λ j → q j γ) i)
+
+    recognize : ∀ {x} → S.Expr Ω A x → (n : L.Nf Γ a) → fst x ≡ L.embed n → Realizes x
+    recognize {x = t , h} d n p = subst Realizes (sym typed-path)
+      (ready {n = n , subst O.Proof p h} (subst (S.Expr Ω A) typed-path d))
+      where
+      typed-path : (t , h) ≡ (L.embed n , subst O.Proof p h)
+      typed-path i = p i , subst-filler O.Proof p h i
+
+  module Weak {Γ a b} (Ω : I.Context Γ) (A : I.Family Ω a) (B : I.Family Ω b) where
+    module Source = At Ω A
+    module Target = At (I.extend Ω B) (I.weaken {Ω = Ω} {A = B} A)
+    private module M = PureLambdaMixedCoherence.Model K T
+
+    -- The square for the actual rename-eval path is essential when A carries
+    -- homotopy. Weakening transports both endpoints along its two side paths.
+    compatible : ∀ {x y} → Source.O.Compatible x y →
+      Target.O.Compatible (I.weaken-term {Ω = Ω} {A = B} A x)
+        (I.weaken-term {Ω = Ω} {A = B} A y)
+    compatible (e , p) = St.rename-eq L.wk e , λ i → λ { (γ , z , hz) →
+      subst (A γ) (λ j → M.rename-square L.wk e (D.extend (I.env Ω γ) z) (~ j) i) (p i γ) }
+
+    weaken : ∀ {x} → S.Form Ω B → Source.Realizes x →
+      Target.Realizes (I.weaken-term {Ω = Ω} {A = B} A x)
+    weaken F (Source.realize (n , h) d p) = Target.preconvert (compatible p)
+      (Target.recognize (S.wk {Ω = Ω} {A = A} {B = B} F d) (L.renNf L.wk n) (SN.rename-embed L.wk n))
+
 
   module Dep {Γ a b} (Ω : I.Context Γ) (A : I.Family Ω a) (B : I.Family (I.extend Ω A) b) where
     module Arg = At Ω A
