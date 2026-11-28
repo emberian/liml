@@ -27,6 +27,8 @@ def _rename(expr, index):
 
 def refine_read(form, pc, fragment):
     """Replace an ask occurrence and reindex every later use of its reply."""
+    if isinstance(form, dict) and "membrane" in form:
+        raise ValueError("refine the emitter before it publishes the membrane")
     program = read_form(form)
     if type(pc) is not int or not 0 <= pc < len(program) or "ask" not in program[pc]:
         raise ValueError("refinement must select an ask instruction")
@@ -50,6 +52,19 @@ def refine_read(form, pc, fragment):
         if kind == "emit":
             # A nested template creates its own chronological row scope.
             renamed["bind"] = new_exprs
+            if "membrane" in args:
+                # Pins are ordered by the inner asks but read the emitter's rows.
+                policy = []
+                for port in args["membrane"]:
+                    if "freeze" in port:
+                        policy.append({"freeze": index(port["freeze"])})
+                    elif "live" in port:
+                        policy.append({"live": {
+                            key: _rename(expr, index) for key, expr in port["live"].items()
+                        }})
+                    else:
+                        policy.append(port)
+                renamed["membrane"] = policy
         else:
             renamed.update(new_exprs)
         if "cite" in args:
