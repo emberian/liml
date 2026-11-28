@@ -34,7 +34,7 @@ PROGRAMS = {
     "clockProofTransformerWorker": ("clockProofTransformer.sexp", "clockProofTransformer",
                                     "interactionNetHarness.cml", "val inet_wire = cpt_execute;"),
     "sectionViewWorker": ("sectionView.sexp", "sectionView",
-                          "interactionNetHarness.cml", "val inet_wire = svq_service;"),
+                          "interactionNetHarness.cml", "val inet_wire = saq_service;"),
     "circleTransportWorker": ("circleTransport.sexp", "circleTransport",
                               "interactionNetHarness.cml", "val inet_wire = ct_wire;"),
 }
