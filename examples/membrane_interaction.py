@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cake.interactionNetBackend import CheckedRouting
 from examples import membrane_vats as vats
 from runtime import json_words
-from runtime.interaction_net import InteractionNet
+from runtime.interaction_net import InteractionNet, host_admission
 from runtime.membrane_interaction import MembraneProjector, signal_name
 from runtime.mesh import Mesh
 from runtime.vat import Refused
@@ -16,7 +16,7 @@ from runtime.vat import Refused
 FACES = ((0, "frozen", "words"), (2, "citation", "words"), ("value", "proposal", "nat"))
 
 
-def screen(admission=None):
+def screen(admission=host_admission):
     net = InteractionNet(lambda route: True, origin="cockpit", admission=admission)
     for _, sink, kind in FACES:
         net.node(sink, "hold", kind=kind)
@@ -47,7 +47,7 @@ def draw(net, projector, expected_changes):
     return patches
 
 
-def resume_with_pending(mesh, snapshot, admission=None):
+def resume_with_pending(mesh, snapshot, admission=host_admission):
     """Resume a cockpit after its queued withdrawal was overtaken by a new reading."""
     def watch(net):
         bindings = {net.route(sink): selector for selector, sink, _ in FACES}
