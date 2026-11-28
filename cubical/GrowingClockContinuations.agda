@@ -29,6 +29,12 @@ module Echo (warrant : ℤ) where
   view (inl z) = inl (isOdd z)
   view (inr z) = inr (isOdd z)
 
+  -- A reversed clock interchanges the endpoints of each payment.
+  cancel-back : (z : ℤ) → (z + pos 2) - pos 2 ≡ z
+  cancel-back z = cong predℤ (predSuc (sucℤ z)) ∙ predSuc z
+  cancel-forth : (z : ℤ) → (z - pos 2) + pos 2 ≡ z
+  cancel-forth z = cong sucℤ (sucPred (predℤ z)) ∙ sucPred z
+
   -- What happens to any authored readout of the actual return when
   -- the chart is allowed to identify two turns with staying put?
   module Observe {ℓ} (Y : Type ℓ) (read : Ticket → Y) where
@@ -42,12 +48,6 @@ module Echo (warrant : ℤ) where
       left z = read (inl z)
       right : ℤ → Y
       right z = read (inr z)
-
-      -- A reversed clock interchanges the endpoints of each payment.
-      cancel-back : (z : ℤ) → (z + pos 2) - pos 2 ≡ z
-      cancel-back z = cong predℤ (predSuc (sucℤ z)) ∙ predSuc z
-      cancel-forth : (z : ℤ) → (z - pos 2) + pos 2 ≡ z
-      cancel-forth z = cong sucℤ (sucPred (predℤ z)) ∙ sucPred z
 
     -- Existing evidence for every old answer is exactly the first
     -- family of payments. Growth adds the second, oppositely oriented
