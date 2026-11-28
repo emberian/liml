@@ -1,5 +1,6 @@
 """Source notation for editing and resuming a serialized adaptive program."""
 
+from .methods import compile_pair
 from .notation import fields, nat, sequence
 
 
@@ -20,9 +21,13 @@ def instruction_words(instruction):
     return [*head, *(nat(args[name]) for name in coefficients)]
 
 
-def program_words(program):
-    instructions = sequence(program, "program")
+def _table_words(instructions):
     return [len(instructions), *(word for ins in instructions for word in instruction_words(ins))]
+
+
+def program_words(program):
+    table, _, _ = compile_pair(program, program)
+    return _table_words(table)
 
 
 def observation_words(rows):
@@ -38,14 +43,15 @@ def observation_words(rows):
 
 def capsule_packet(doc):
     fields(doc, ["op", "program", "budget"], ["revised", "entry", "prefix", "facts", "grants", "charts"])
-    program = program_words(doc["program"])
-    revised = program_words(doc["revised"]) if "revised" in doc else program
+    original, edited, stride = compile_pair(doc["program"], doc.get("revised", doc["program"]))
+    program = _table_words(original)
+    revised = program if original is edited else _table_words(edited)
     grants = [nat(g) for g in sequence(doc.get("grants", []), "grants")]
     facts = doc.get("facts", [])
     if "charts" in doc:
         from .clockview import materialize
-        facts = materialize(doc)
-    return [27, nat(doc.get("entry", 0)), nat(doc["budget"]), *program, *revised,
+        facts = materialize(dict(doc, revised=edited))
+    return [27, nat(doc.get("entry", 0)) * stride, nat(doc["budget"]), *program, *revised,
             *observation_words(doc.get("prefix", [])), *observation_words(facts), len(grants), *grants]
 
 

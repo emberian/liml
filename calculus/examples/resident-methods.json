@@ -1,0 +1,31 @@
+{
+  "op": "resume-capsule",
+  "entry": 1,
+  "program": {
+    "host": {
+      "host": [
+        {"return": {"bias": 0, "reply": 0, "clock": 0}},
+        {"ask": {"key": 10, "cases": [[5, 2], [8, 3]], "default": 0}},
+        {"write": {"grant": 9, "bias": 100, "reply": 1, "clock": 1}},
+        {"return": {"bias": 200, "reply": 1, "clock": 1}}
+      ],
+      "width": 3,
+      "methods": [{"name": 10, "body": [
+        {"probe": {"key": 20, "cases": [[7, {"local": 1}], [2, {"reply": 8}]], "default": {"reply": 0}}},
+        {"tail": 30}
+      ]}]
+    },
+    "width": 2,
+    "methods": [
+      {"name": 20, "body": [{"tail": 120}]},
+      {"name": 30, "body": [
+        {"probe": {"key": 130, "cases": [[9, {"local": 1}]], "default": {"reply": 8}}},
+        {"tail": 131}
+      ]}
+    ]
+  },
+  "prefix": [[120, 7, 1]],
+  "facts": [[120, 7, 1], [130, 9, 0], [131, 5, 1]],
+  "grants": [9],
+  "budget": 2
+}

@@ -146,3 +146,22 @@ A prefix records `[key, reply, clockBit]` triples in consumption order. The curr
 Changing the future idle to a swap makes the revised write 148. Making the same change *after both replies have been archived* gives `stale` at offset 1 and retains the first observation. Removing grant 5 keeps the full two-row prefix and gives `denied`. These distinctions let a recipient choose whether to supply evidence, give the current program more time, or fork an earlier prefix with a new continuation. [Source example](examples/resume-capsule.json)
 
 An optional `charts` list relates the program’s observations to physical facts at the recipient. Names run forward through the list and reply/clock pairs run backward. For example, with `"charts":[{"names":[[10,110]],"read":[[10,[[70,0,7,1]]]]}]`, physical key 110 returning 70 at an idle realizes the archived observation that key 10 returned 7 at a swap. A missing table uses the identity observation. An explicit empty reply table hides that entire fiber. A charted result contains the native program’s `prefix` and a `raw_prefix` giving the physical row that realized each retained observation. The Python frontend materializes the finite visible cut. The worker receives that cut and the serialized capsule, and performs the replay, edit and grant checks. Run `python3 -m calculus.check calculus/examples/charted-capsule.json` for two composed charts that recover the same write of 146 from physical observations at keys 110 and 120. [Chart composition and finite observations](../hol/openClockViewScript.sml) · [Two-chart source](examples/charted-capsule.json)
+
+### Implement a request with a resident method
+
+```sh
+python3 -m calculus.check calculus/examples/resident-methods.json
+```
+
+In this example the host asks request 10. Its method asks 20 and examines the answer. A 7 continues inside the method and asks 30. A 2 immediately dispatches tag 8 to the caller. A second layer implements 20 by asking 120, and implements 30 by asking 130 followed by 131 when 130 returns 9. The example has already consumed the answer to 120. Resuming consumes the two remaining observations and reaches the caller’s write under grant 9. The full clock word is swap, idle, swap (code 13). The last answer is 5, so the write is 118. [Complete source](examples/resident-methods.json)
+
+Either `program` or `revised` can wrap a host table as `{"host": …, "width": 2, "methods": […]}`. Each method has a unique numeric `name` and a nonempty `body` of at most `width` slots. A body starts at slot 0. Two instructions suffice.
+
+| Method instruction | What happens when the recipient supplies an answer |
+| --- | --- |
+| `{"probe":{"key":20,"cases":[[7,{"local":1}]],"default":{"reply":8}}}` | Ask 20. On 7, continue at slot 1 of this invocation. For any other answer, dispatch tag 8 through the original host request’s cases and fallback. |
+| `{"tail":30}` | Ask 30 and dispatch its answer unchanged through the host request. |
+
+Local branches can cycle. Missing evidence parks at the actual outstanding key, and each observation consumes one unit of budget. Tagged dispatch determines where the caller continues. The observed answer and clock bit enter the tape, including when the dispatch tag differs from the answer. In the example, a 2 at 120 dispatches tag 8 while the caller still reads 2 as its last answer. The host and each successive wrapper can be authored independently. A wrapper rewrites the requests exposed by its host, so another wrapper can implement the first method’s own requests.
+
+`entry` names an instruction in the innermost host. The compiler reserves one block per host instruction at each layer. Original and revised programs share the larger declared width at corresponding layers, counting from the host outwards. An absent layer forwards its host’s requests. Reported counters address the resulting ordinary instruction table. In the example, the host write at 2 becomes counter 12 with widths 3 and 2. Finite observation charts can then rename or reinterpret the emitted method keys. The logical and physical tapes remain available through `prefix` and `raw_prefix`. [HOL4 method compiler](../hol/openMethodScript.sml)
