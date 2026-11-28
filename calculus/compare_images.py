@@ -5,6 +5,8 @@ from pathlib import Path
 
 from .capsule import observation_words, program_words, run_capsule
 from .check import load, result_json
+from .clockview import validate_charts
+from .methods import compile_family
 from .notation import fields, nat, sequence
 from runtime import json_words
 
@@ -18,7 +20,9 @@ def image(spec):
 
 
 def validate_action(action):
-    fields(action, ["budget"], ["revised", "facts", "grants"])
+    fields(action, ["budget"], ["revised", "facts", "grants", "charts"])
+    if "charts" in action:
+        validate_charts(action["charts"])
     nat(action["budget"])
     observation_words(action.get("facts", []))
     for grant in sequence(action.get("grants", []), "grants"):
@@ -31,7 +35,7 @@ def move(saved, action, view, kernel):
     program, entry, prefix = saved
     revised = action.get("revised", program)
     result = run_capsule(program, revised, entry, prefix, action.get("facts", []),
-                         action.get("grants", []), action["budget"], kernel=kernel)
+                         action.get("grants", []), action["budget"], kernel=kernel, charts=action.get("charts"))
     receipt = {k: result[k] for k in ("status", "pc", "offset", "grant", "key", "value", "prefix")
                if k in result}
     if receipt["status"] not in ("bad", "edit", "stale"):
@@ -51,6 +55,14 @@ def compare(spec, *, kernel=None):
     for action in actions:
         validate_action(action)
     left, right = image(spec["left"]), image(spec["right"])
+    # Reserve the same private method addresses for the whole experiment.
+    # A later edit can widen a method without renumbering an earlier frame.
+    sources = [left[0], right[0], *(a["revised"] for a in actions if "revised" in a)]
+    tables, stride = compile_family(sources)
+    revised = iter(tables[2:])
+    actions = [dict(a, revised=next(revised)) if "revised" in a else a for a in actions]
+    left = tables[0], left[1] * stride, left[2]
+    right = tables[1], right[1] * stride, right[2]
     pending = deque([(left, right, [])])
     # Once current observations agree, future experiments depend only on the
     # two admitted images. Breadth-first order first visits each pair at its
