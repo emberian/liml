@@ -1,0 +1,44 @@
+{
+  "view": "outcome",
+  "depth": 2,
+  "left": {
+    "entry": 0,
+    "prefix": [[10,5,0], [20,5,1]],
+    "program": [
+      {"ask": {"key": 10, "cases": [], "default": 3}},
+      {"ask": {"key": 20, "cases": [], "default": 4}},
+      {"return": {"bias": 7, "reply": 0, "clock": 0}},
+      {"ask": {"key": 20, "cases": [], "default": 2}},
+      {"ask": {"key": 10, "cases": [], "default": 2}}
+    ]
+  },
+  "right": {
+    "entry": 1,
+    "prefix": [[20,5,1], [10,5,0]],
+    "program": [
+      {"ask": {"key": 10, "cases": [], "default": 3}},
+      {"ask": {"key": 20, "cases": [], "default": 4}},
+      {"return": {"bias": 7, "reply": 0, "clock": 0}},
+      {"ask": {"key": 20, "cases": [], "default": 2}},
+      {"ask": {"key": 10, "cases": [], "default": 2}}
+    ]
+  },
+  "actions": [
+    {
+      "facts": [[10,5,0], [20,5,1]],
+      "budget": 1,
+      "revised": [
+      {"ask": {"key": 10, "cases": [], "default": 3}},
+      {"ask": {"key": 20, "cases": [], "default": 4}},
+      {"ask": {"key": 30, "cases": [], "default": 5}},
+      {"ask": {"key": 20, "cases": [], "default": 2}},
+      {"ask": {"key": 10, "cases": [], "default": 2}},
+      {"return": {"bias": 0, "reply": 0, "clock": 1}}
+    ]
+    },
+    {
+      "facts": [[10,5,0], [20,5,1], [30,5,0]],
+      "budget": 1
+    }
+  ]
+}
