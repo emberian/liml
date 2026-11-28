@@ -1,0 +1,10 @@
+{
+  "app": [
+    {"lam": ["Script",
+      {"lam": ["Script",
+        {"if": [{"addr": "now"}, 4, 2, {"var": 1}, {"var": 0}]}
+      ]}
+    ]},
+    {"do": [{"addr": {"cap": 0}}, {"return": 21}]}
+  ]
+}
