@@ -9,7 +9,7 @@ from . import clock_section, environment_witness, observation_arena
 from .capsule_store import packed
 from .environment_queries import LeafAnswer
 from .language import decimal_text
-from .vat import Refused
+from .vat import ExpiredCut, Refused
 
 
 KIND = "section-view/1"
@@ -83,10 +83,13 @@ def publish(store, req):
 
 
 def _current(store, world, root):
-    observation_arena.at_root(store, world, root, KIND)
+    try:
+        observation_arena.at_root(store, world, root, KIND)
+    except Refused:
+        raise ExpiredCut("the local section view is unavailable") from None
     binding = store.one("SELECT binding FROM section_views WHERE root=?", decimal_text(root))
     if binding is None:
-        raise Refused("the local view is unavailable")
+        raise ExpiredCut("the local section view is unavailable")
     observation_arena._current(store, binding["owner"])
     return binding
 
