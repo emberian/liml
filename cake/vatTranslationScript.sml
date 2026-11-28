@@ -174,6 +174,48 @@ val _ = map translate [
   dependentFrameServiceTheory.df_serve_def
 ];
 
+(* A script's suspended PC is the length of the code preceding its residual
+   suffix. Expressing subtraction with its natural bound gives the translator
+   a total equation even before using the machine's suffix invariant. *)
+val guarded_sub = prove (“!m n:num. m - n = if n <= m then m - n else 0”,
+  rpt gen_tac >> rw[] >> decide_tac);
+
+val _ = map translate [
+  conversionSourceTheory.cs_at_def, conversionSourceTheory.cs_condition_def,
+  conversionScriptMachineTheory.csw_step_total, conversionSourceCodeTheory.csc_step_def,
+  conversionScriptMachineTheory.csw_ok_def, conversionScriptMachineTheory.csw_drop_def,
+  conversionScriptMachineTheory.csw_drive_def,
+  conversionScriptRowsTheory.csw_block_def, conversionScriptRowsTheory.csw_get_block_def,
+  conversionScriptRowsTheory.csw_batch_def, conversionScriptRowsTheory.csw_get_batch_def,
+  conversionScriptRowsTheory.csw_phase_def, conversionScriptRowsTheory.csw_phase_num_def,
+  conversionScriptRowsTheory.csw_put_row_def, conversionScriptRowsTheory.csw_get_row_def,
+  conversionScriptRowsTheory.csw_get_list_def,
+  dependentFrameWordsTheory.df_capture_packet_def, dependentFrameWordsTheory.df_reopen_packet_def,
+  dependentFrameWordsTheory.df_grow_packet_def,
+  SIMP_RULE (srw_ss()) [dependentFrameWordsTheory.df_reopen_packet_def]
+    dependentFlightWordsTheory.df_issue_packet_def,
+  SIMP_RULE (srw_ss()) [dependentFrameWordsTheory.df_grow_packet_def]
+    dependentFlightWordsTheory.df_issue_growth_packet_def,
+  SIMP_RULE (srw_ss()) [dependentFrameWordsTheory.df_reopen_packet_def]
+    dependentFlightWordsTheory.df_return_packet_def,
+  conversionScriptFrameTheory.csw_parse_growth_def, conversionScriptFrameTheory.csw_decode_op_def,
+  conversionScriptFrameTheory.csw_valid_action_def, conversionScriptFrameTheory.csw_fields_def,
+  conversionScriptFrameTheory.csw_valid_frame_def, conversionScriptFrameTheory.csw_read_def,
+  conversionScriptFrameTheory.csw_capture_route_def, conversionScriptFrameTheory.csw_typed_route_def,
+  conversionScriptFrameTheory.csw_route_def, conversionScriptFrameTheory.csw_classify_def,
+  conversionScriptFrameTheory.csw_act_def,
+  conversionScriptPacketTheory.csw_put_event_def, conversionScriptPacketTheory.csw_get_event_def,
+  conversionScriptPacketTheory.csw_checkpoint_def, conversionScriptPacketTheory.csw_get_checkpoint_def,
+  conversionScriptPacketTheory.csw_parse_def, conversionScriptPacketTheory.csw_outcome_def,
+  conversionScriptPacketTheory.csw_reply_def,
+  conversionScriptWireTheory.csw_row_ok_def,
+  PURE_REWRITE_RULE [pred_fun] conversionScriptWireTheory.csw_code_ok_def,
+  conversionScriptWireTheory.csw_path_ok_def, conversionScriptWireTheory.csw_state_ok_def,
+  conversionScriptWireTheory.csw_admit_def,
+  ONCE_REWRITE_RULE [guarded_sub] conversionScriptWireTheory.csw_run_def,
+  conversionScriptWireTheory.csw_wire_def
+];
+
 val _ = next_ml_names := ["vat_wire"];
 val wire_cert = translate vatWireTheory.vat_wire_def;
 (* Keep the machine's total calling convention observable here. A translation
