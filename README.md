@@ -10,6 +10,8 @@ A request key can change while the program is waiting for its reply. The source 
 
 When the reply fiber grows, the saved program can run an archived case immediately or suspend on one newly selected case. A second vat supplies the new callback. The owner checks it against the old callbacks on their shared cases and runs it under the authority at the current cut. The formal account also covers a change in which runs a viewport reveals and a merge between forks with different clock histories. [Growing and merging live requests](GROWTH.md)
 
+A change of instrument may itself be an interactive resident. It can issue several requests for one source question, pause between them, or expose a capability that lets its recipient intervene. A finite strategy solver checks what the recipient can enact using only its observations at each decision. [Transferring an unfinished computation](TRANSFER.md)
+
 ## Try changing the instrument
 
 From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make. The packaged CakeML kernel links locally on supported arm64 and x86-64 hosts.
