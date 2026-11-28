@@ -42,11 +42,23 @@ module Model {ℓ} (K T : Type ℓ) where
     I.compose (along p) (along (sym p)) ≡ I.identity
   along-undo {Ω = Ω} p = sym (along-compose p (sym p)) ∙ cong along (rCancel p) ∙ along-id Ω
 
+  along-triangle : ∀ {Γ} {Ω Θ Ξ : I.Context Γ}
+    (p : Ω ≡ Θ) (q : Θ ≡ Ξ) (r : Ω ≡ Ξ) → Square p r refl q →
+    along r ≡ I.compose (along p) (along q)
+  along-triangle {Ω = Ω} p q r square =
+    cong (λ z → along (fst z)) (isContr→isProp (isContrSinglP (λ i → Ω ≡ q i) p)
+      (r , square) (p ∙ q , compPath-filler p q))
+    ∙ along-compose p q
+
   -- Move arbitrary external maps between changed cuts. This equivalence
   -- preserves their entire mapping space, including paths of track evidence.
   move : ∀ {Γ Δ} {Ω Ω′ : I.Context Γ} {Θ Θ′ : I.Context Δ} →
     Ω ≡ Ω′ → Θ ≡ Θ′ → I.Map Ω Θ ≃ I.Map Ω′ Θ′
   move p q = pathToEquiv (λ i → I.Map (p i) (q i))
+
+  move-identity : ∀ {Γ} {Ω Ω′ : I.Context Γ} (p : Ω ≡ Ω′) →
+    fst (move p p) (I.identity {Ω = Ω}) ≡ I.identity
+  move-identity p = fromPathP {A = λ i → I.Map (p i) (p i)} (λ i → I.identity)
 
   move-compose : ∀ {Γ Δ Ξ} {Ω Ω′ : I.Context Γ} {Θ Θ′ : I.Context Δ} {Υ Υ′ : I.Context Ξ}
     (p : Ω ≡ Ω′) (q : Θ ≡ Θ′) (r : Υ ≡ Υ′) (f : I.Map Ω Θ) (g : I.Map Θ Υ) →
