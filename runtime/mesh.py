@@ -9,6 +9,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cluster.host import Worker
 from runtime import json_words
+from runtime.membrane_router import MembraneRoutes
 from runtime.language import decimal_integer, decimal_text
 
 _INHERIT_SELECTION = object()
@@ -19,7 +20,7 @@ def local_member(world, database):
     return {"argv": [sys.executable, str(vat), "--store", str(database), "--world", decimal_text(world)]}
 
 
-class Mesh:
+class Mesh(MembraneRoutes):
     """Member journals own pending calls and outcomes. The router can be restarted."""
 
     def __init__(self, members):
@@ -49,6 +50,8 @@ class Mesh:
 
     def invoke(self, world, request):
         if not isinstance(request, dict) or request.get("op") in (
+                "install-membrane", "seal-membrane", "import-membrane-proposal", "membrane-question",
+                "deliver-membrane", "read-channel", "recall-channel",
                 "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness",
                 "deliver-callback", "answer-callback", "recall-callback",
                 "deliver-capsule", "answer-capsule", "recall-capsule",
@@ -268,6 +271,19 @@ def main():
                     value = mesh.send_conversion_reply(request["world"], request["branch"])
                 elif op == "receive-conversion-reply":
                     value = mesh.receive_conversion_reply(request["ticket"])
+                elif op in ("open-membrane", "carry-membrane"):
+                    move = mesh.open_membrane if op == "open-membrane" else mesh.carry_membrane
+                    value = move(request["world"], request["branch"], request["root"],
+                                 request["target"], request["child"])
+                elif op == "send-membrane":
+                    value = mesh.send_membrane(request["world"], request["branch"], request["index"])
+                elif op == "receive-membrane":
+                    value = mesh.receive_membrane(request["ticket"])
+                elif op == "poll-membrane":
+                    value = mesh.poll_membrane(request["world"], request["branch"], request["index"])
+                elif op == "return-membrane":
+                    value = mesh.return_membrane(request["world"], request["branch"], request["root"],
+                                                 request["target"], request["owner"], request["source_root"])
                 elif op == "carry-fields":
                     value = mesh.carry_fields(request["world"], request["branch"], request["root"],
                                               request["target"], request["child"], chart=request.get("chart"))

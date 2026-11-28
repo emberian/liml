@@ -9,6 +9,7 @@ import sys
 from calculus.check import check as check_judgment
 from calculus.notation import fields as request_fields
 from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
+from . import membrane_channels, membrane_program, membrane_return, membrane_store
 from . import coordinate_instruments, coordinate_store, field_audit, field_forecast_donor, field_regraft, field_store, function_store, script_store
 
 
@@ -53,7 +54,8 @@ class Store:
             self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA + escrow.SCHEMA
                                   + growing_requests.SCHEMA + capsule_evidence.SCHEMA + capsule_store.SCHEMA
                                   + conversion_store.SCHEMA + script_store.SCHEMA + field_store.SCHEMA
-                                  + coordinate_store.SCHEMA + function_store.SCHEMA)
+                                  + coordinate_store.SCHEMA + function_store.SCHEMA
+                                  + membrane_channels.SCHEMA + membrane_store.SCHEMA + membrane_return.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (language.decimal_text(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != language.decimal_text(world):
@@ -288,6 +290,13 @@ class Store:
 
     def dispatch(self, req):
         op = req["op"]
+        if op in ("publish-channel", "read-channel", "recall-channel"):
+            return membrane_channels.handle(self, req)
+        if op == "import-membrane-proposal":
+            image = req["image"]
+            membrane_store.verify_image(self, image)
+            membrane_store.remember(self, image["world"], image["root"], image)
+            return True
         if op == "capsule-cut":
             return capsule_evidence.cut(self, req)
         if op == "publish-capsule-replies":
@@ -369,6 +378,19 @@ class Store:
         if op in ("answer", "explain"):
             return self.answer(vector(req["question"], 7), explain=(op == "explain"))
         branch = language.decimal_text(nat(req["branch"]))
+        if op == "publish-membrane":
+            return membrane_program.capture(self, branch, req)
+        if op == "open-membrane-return":
+            return membrane_return.open_return(self, branch, req)
+        if op == "accept-membrane-return":
+            return membrane_return.accept_return(self, branch, req)
+        if op == "install-membrane":
+            image = req["image"]
+            if image.get("kind") == "membrane-source":
+                pin = image["source"]
+            else:
+                pin = image
+            return membrane_store.install(self, branch, image, {"world": pin["world"], "root": pin["root"]})
         if op == "start-function":
             return function_store.start(self, branch, req)
         if op == "install-function":
@@ -404,7 +426,10 @@ class Store:
                 from forms import quote_form, read_form
             if op == "plant":
                 return self.fresh(branch, read_form(req["form"]))
-            source = self.state(branch)["program"]
+            current = self.state(branch)
+            if current.get("kind") == "membrane":
+                raise ValueError("use edit-membrane to change a portable read binding")
+            source = current["program"]
             if op == "quote":
                 return quote_form(source, req["edits"])
             if __package__:
@@ -417,6 +442,8 @@ class Store:
             return self.inspect(branch, state)
         if state.get("kind") == "function":
             return function_store.handle(self, branch, state, req)
+        if state.get("kind") == "membrane":
+            return membrane_store.handle(self, branch, state, req)
         if state.get("kind") == "coordinate":
             return coordinate_store.handle(self, branch, state, req)
         if state.get("kind") == "fields":

@@ -39,6 +39,8 @@ A read whose argument depends on another statement records that dependency in it
 
 *Export a selected view* when the recipient should receive only particular readings. An archive first validates a settled address-machine image against the original kernel. `trace-slice` exports the selected cuts to canonical bytes. `publish-slice` lets a second world serve only those readings. In the detour example, selecting cuts 0, 1 and 4 produces identical bytes for the two private histories. Adding cut 2 distinguishes them. The full `publish-image` interface is for a custodian entitled to the entire trace. All cut readings together reveal the whole address trail.
 
+A resident can also emit a binding policy for its portable reads. Each input can retain a historical citation, follow a durable channel or open as an addressed hole. A revised upstream answer can invalidate just the dependent part of a live view. The receiving fork can propose its result to the origin under the origin’s current write grant. [Live membranes and incremental readout](MEMBRANES.md)
+
 ## Mechanized and executable claims
 
 | Claim | Evidence |
