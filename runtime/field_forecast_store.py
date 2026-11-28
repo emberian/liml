@@ -97,7 +97,7 @@ def prepend_chart(store, guard, prior, chart):
     """Prepend a scoped coordinate map if the installed chain matches the caller's."""
     if packed(guard.get("charts", [])) != packed(sequence(prior, "previous charts")):
         raise ValueError("forecast chart history has changed")
-    field_forecast.validate_chart(chart, external_arity(guard))
+    field_forecast.check_chart(store, chart, external_arity(guard))
     guard["charts"] = [chart, *prior]
 
 
