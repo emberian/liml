@@ -2,12 +2,12 @@
 module ConversionSyntaxHigherArchiveScanSplit where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; idEquiv; invEquiv; equivΠCod)
-open import Cubical.Foundations.HLevels using (Π-contractDom; isOfHLevelRespectEquiv)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; idEquiv; invEquiv; equivΠCod; fiber)
+open import Cubical.Foundations.HLevels using (isOfHLevelRespectEquiv)
 open import Cubical.Foundations.Isomorphism using (Iso; isoToEquiv)
 open import Cubical.Data.Empty as Empty using ()
 open import Cubical.Data.Nat.Base using (ℕ)
-open import Cubical.Data.Sigma using (_×_; Σ-cong-equiv-snd; Σ-contractFst)
+open import Cubical.Data.Sigma using (_×_; Σ-cong-equiv-snd; Σ-cong-equiv-fst; Σ-contractFst; fiberProjEquiv)
 open import Cubical.Data.Sum using (_⊎_; inl; inr; ⊎-equiv)
 open import Cubical.Data.Unit.Base using (tt*)
 import ConversionSyntaxReplayScan as Scan
@@ -53,6 +53,12 @@ module Source {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
 
       module _ {q} (P : Image → Type q) where
         private
+          extend-along-tag : (b : Image) → Iso (P b) (Tag b → P b)
+          Iso.fun (extend-along-tag b) v _ = v
+          Iso.inv (extend-along-tag b) f = f (partition b .fst)
+          Iso.rightInv (extend-along-tag b) f i t = f (partition b .snd t i)
+          Iso.leftInv (extend-along-tag b) _ = refl
+
           domains : Iso ((b : Image) → Tag b → P b)
             (((i : Inherited) → P (i .fst)) × ((j : NewlyDetected) → P (j .fst)))
           Iso.fun domains f = (λ i → f (i .fst) (inl (i .snd))) , (λ j → f (j .fst) (inr (j .snd)))
@@ -74,10 +80,20 @@ module Source {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
 
         box : ((b : Image) → P b) ≃
               (((i : Inherited) → P (i .fst)) × ((j : NewlyDetected) → P (j .fst)))
-        box = equivΠCod (λ b → invEquiv (Π-contractDom {B = λ _ → P b} (partition b)))
+        box = equivΠCod (λ b → isoToEquiv (extend-along-tag b))
               ∙ₑ isoToEquiv domains
 
         diamond : (Σ Image P) ≃
                   ((Σ[ i ∈ Inherited ] P (i .fst)) ⊎ (Σ[ j ∈ NewlyDetected ] P (j .fst)))
         diamond = Σ-cong-equiv-snd (λ b → invEquiv (Σ-contractFst {B = λ _ → P b} (partition b)))
                   ∙ₑ isoToEquiv witnesses
+
+        restrict : ((b : Image) → P b) → ((i : Inherited) → P (i .fst))
+        restrict f i = f (i .fst)
+
+        -- Fix the old section, including its evidence. A coherent extension
+        -- carries a path back to that particular section on restriction.
+        extensions : (old : (i : Inherited) → P (i .fst)) →
+          fiber restrict old ≃ ((j : NewlyDetected) → P (j .fst))
+        extensions old = Σ-cong-equiv-fst {B = λ u → u .fst ≡ old} box
+          ∙ₑ invEquiv (fiberProjEquiv _ (λ _ → (j : NewlyDetected) → P (j .fst)) old)
