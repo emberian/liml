@@ -5,6 +5,9 @@ open import InteractionMachine public
 import InteractionSocket
 import InteractionProtocolPass
 import InteractionArchive
+import InteractionPacket
+import InteractionPacketAudit
+import InteractionPacketRouting
 import InteractionCompilation
 import InteractionHandler
 import InteractionHandlerFusion
@@ -31,3 +34,6 @@ module CacheWire = InteractionDerivativeCacheWire
 module SharedGraph = InteractionDerivativeNet.At
 module Feedback = InteractionFeedback
 module Asynchronous = InteractionFeedbackAsync
+module Packets = InteractionPacket
+module PacketAudit = InteractionPacketAudit
+module PacketRouting = InteractionPacketRouting

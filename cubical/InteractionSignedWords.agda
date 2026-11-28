@@ -35,4 +35,3 @@ integer = via (iso sign read-sign (λ { (false , _) → refl ; (true , _) → re
 
 loop-codec : W.Codec Circle.ΩS¹
 loop-codec = via Circle.ΩS¹Isoℤ integer
-

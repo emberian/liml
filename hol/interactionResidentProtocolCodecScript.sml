@@ -133,4 +133,3 @@ Proof
   simp[rrpc_closed_cert_def,AllCaseEqs(),EXISTS_PROD,
        REWRITE_RULE [ird_exact_def] rrpc_get_cert_exact]
 QED
-

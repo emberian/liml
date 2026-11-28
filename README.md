@@ -8,6 +8,8 @@ A running interface offers a surface and accepts the events that surface permits
 
 Run `python3 examples/reactive_view.py --interactive` and enter `click rail` twice. Both clicks count. Run `python3 examples/membrane_interaction.py` for a three-vat source: the panel keeps one cited reply frozen, follows a changing upstream channel, and clears its displayed answer when its dependent query changes address. Reopening a fork checks new deliveries under that fork’s current grants. [Portable membranes](MEMBRANES.md) · [Certified incremental views](INCREMENTAL-VIEWS.md)
 
+A running component can replace the resident behind an occupied socket. The receiving vat replays its history under local grants and checks a certificate for its future public behavior. A clock change can preserve an observation while changing the proof needed to act on it. [Installing a running resident](RESIDENT-INSTALLATION.md) · [Clock transport and receiving warrants](CIRCLE-TRANSPORT.md)
+
 ## The language
 
 A saved continuation may depend on every answer that brought it to its current cut. The resident calculus gives that continuation a source telescope, lets another resident reconstruct it, and describes which evidence a change of fiber requires. The [metatheory](METATHEORY.md) starts with the formation rules and derives composition, suspension and reconstruction. The [ground-language reference](calculus/README.md) explains how to check and execute an authored program with the packaged CakeML worker.
