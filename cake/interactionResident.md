@@ -26,8 +26,25 @@ The last command replays the delivery with an empty receiver whitelist. The four
 | 4 | Compose an inner and outer stack | `1 combined-stack` |
 | 5 | Replay a transcript from a given control | `1 final-pc` |
 | 6 | Replay under a whitelist of `(source-pc, message)` pairs | `1 final-pc` |
+| 7 | Check a proposed relation between private controls and public protocol worlds at the supplied pair | `1` |
 
 Collections are length-prefixed. Complete commands consume the entire packet. Malformed inputs return no words. For a well-formed replay that stops, `0 offset source-pc reason` distinguishes an invalid image or entry (`0`), a mismatched complete offer (`1`), denied permission (`2`), and an unavailable tag or wrong arity (`3`).
+
+## Which future replies a socket admits
+
+Opcode 7 takes `7 pc world`, the compiled control table from opcode 1, a public protocol, and a proposed certificate. The protocol starts with version `1` and its world count. Each world gives an alternative count, then each complete offer followed by one destination world for each reply arm, in arm order. Offers in a world are strictly sorted by their encoded words. The certificate starts with a pair count followed by that many `private-pc public-world` pairs.
+
+For the event loop above, the public contract permits its one offer and returns to world zero on tag 3. One pair covers every one-word payload, including `42`.
+
+```python
+with CheckedResidentMachine() as machine:
+    offered = machine.exchange([2, 0, *source])[1:]
+    public = [1, 1, 1, *offered, 0]
+    assert machine.exchange([7, 0, 0, *source, *public, 1, 0, 0]) == [1]
+    assert machine.exchange([7, 0, 0, *source, *public, 0]) == [0]
+```
+
+The result `[1]` means the supplied pair belongs to the certificate, every listed private control exposes an allowed offer at its paired world, and every reply arm leads to another listed pair. A well-framed false certificate returns `[0]`. An invalid table, a starting coordinate outside its table, or malformed framing returns `[]`. A receiver runs this check at the private control returned by replay and its current public world. After an accepted exchange the same list certifies the reached pair and the public journal records the full message at its issuing world. [Protocol and trace theorems](../hol/interactionResidentProtocolScript.sml) · [Certificate reuse](../hol/interactionResidentProtocolContinuationScript.sml) · [Opcode decoding](interactionResidentReplayWireScript.sml)
 
 ## What the resumed control means
 
