@@ -29,4 +29,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
       (V : G.Valid s) (h k : G.Has s A t) (ρ : Input.D.Env Γ) (η : Input.W.WEnv s ρ) →
       Input.W.evalW h ρ η ≡ Input.W.evalW k ρ η
     fixed = Align.fixed agreement
-

@@ -19,4 +19,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
 
   module Inspect (Addr : Type) where
     module Edit = GenerativeObservationAlignment.Model.Edits Addr K T Answers C.agreement using (module Installed)
-

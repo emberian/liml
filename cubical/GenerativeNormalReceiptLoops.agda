@@ -52,4 +52,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
       ∙ₑ Σ-cong-equiv-snd λ p → PathP≃Path (λ i → E (p i)) (support {n} V h) (support {m} X k)
         ∙ₑ compPathlEquiv (sym (fromPathP (canonical p V X h k)))
         ∙ₑ invEquiv funExtEquiv
-

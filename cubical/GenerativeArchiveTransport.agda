@@ -101,4 +101,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
     reverse : (x y : Origin) (e : term x L.≈ term y) → along y x (L.eq-sym e) ≡ sym (along x y e)
     reverse x y e = cong (move y x) (labels (label y) (label x) (label-edge y x (L.eq-sym e))
       (sym (label-edge x y e))) ∙ fromPathP {A = Plane y x} (λ i → sym (witness x y (label-edge x y e) i))
-

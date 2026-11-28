@@ -46,4 +46,3 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
     resume : (parked : I) → PathP (λ i → M.R.Payload anchor A (Applied.key-path (parked ∨ i)))
       (Applied.Left.dispatch parked) (Applied.Right.dispatch i0)
     resume parked = (λ i → Applied.Left.dispatch (parked ∨ i)) ▷ reopened
-

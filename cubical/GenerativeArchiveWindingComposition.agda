@@ -47,4 +47,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
       fst (trace x y e) a ∙ fst (trace y z d) b ≡ fst (trace x z (L.eq-trans e d)) (carry y z d a ∙ b)
     compose x y z e d a b = join (along x y e) (along y z d) a b
       ∙ cong (_∙ (carry y z d a ∙ b)) (sym (fusion x y z e d))
-

@@ -37,4 +37,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
     decide : Dec (left ≡ right)
     decide = decRec (λ code → yes (fst (select code (λ _ → refl))))
       (λ deny → no (λ trace → deny (cong fst trace))) (Syntax.nfDiscrete (L.nf t) (L.nf u))
-

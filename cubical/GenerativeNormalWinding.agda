@@ -52,4 +52,3 @@ module Circle where
     ∙ₑ Σ-contractFst (refl , Syntax.nfSet body body refl)
     ∙ₑ equivΠCod (λ γ → pathToEquiv (basedΩS¹≡ℤ (Image.support {body} valid typed γ)))
     ∙ₑ sections
-
