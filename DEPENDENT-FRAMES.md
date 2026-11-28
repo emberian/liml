@@ -68,6 +68,8 @@ The operational packet transports the issuing warrant forward along the key conv
 
 If the reply domain grows by a pushout, the old branch at each reply is the archived destination paired with its executable callback. For a given authorization at the traveled cut and retained proofs for all old plays, extending that resident is equivalent to providing a branch at each new reply, a path of branches across each join, evidence at the new branches, and compatible evidence along each path of plays. Two old replies identified by the edit must have continuations connected in the total space of destination and program. The chosen path may move the destination as well as the program. [Growth at the actual frame](cubical/GenerativeRequestGrowth.agda) · [Construction and inverse](cubical/PortableCallbackRegraft.agda)
 
+In the two-port machine, the authored source projects its name and warrant from a dependent pair. Its callback reads the newly bound reply. Hold both the sent bit and the independently returned bit fixed. Reopening over the stationary clock returns that bit, and reopening over the port exchange returns its complement. Both the restored receipt and the callback’s final value distinguish the two runs. When a new reply case identifies the two old ports, a regraft exists whose branch from one port rotates its stopping world through the exchange. Requiring the induced identification of the old branches to keep that world stationary makes the same regraft problem uninhabited. [Observable replay](cubical/GenerativePortObservation.agda) · [Rotating repair and fixed-cut obstruction](cubical/GenerativePortRegraft.agda)
+
 ## Related constructions and open boundaries
 
 | Construction | What can be inspected |
