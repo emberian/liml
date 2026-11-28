@@ -535,7 +535,7 @@ class Store:
             return environment_store.handle(self, req)
         if req["op"] == "fork-scoped-client":
             return scoped_store.fork_client(self, req)
-        if req["op"] in ("scoped-strategy", "prepare-scoped-strategy", "prepare-scoped-transport"):
+        if req["op"] in ("scoped-strategy", "prepare-scoped-strategy", "rebase-scoped-strategy", "prepare-scoped-transport"):
             return scoped_strategy_store.handle(self, req)
         if req["op"] == "scoped-support-menu":
             from . import scoped_supports

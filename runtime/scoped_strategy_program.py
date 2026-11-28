@@ -99,25 +99,15 @@ def _bank(order, grades, labels):
     return {"origins": origins, "fresh": fresh}, [label for label in labels if label not in covered]
 
 
-def advance(kernel, source, menu, past, fuel=None):
-    """Replay the entire supplied prefix and spend fuel only on new menu replies.
-
-    With fuel=None, execution proceeds through the entire finite menu. The
-    issuer fields name the archive's historical ticket or the current asking
-    cut for a prospective donor request. provider_world and provider_root name
-    the authorized donor in both environments. label is the first covered
-    target label. caseAt enumerates the full coverage in target order.
-    """
+def _election(kernel, source, menu):
+    """Yield each evaluated request and resume its native continuation on a menu answer."""
     program = validate(source)
-    sequence(past, "support strategy history")
-    if fuel is not None:
-        nat(fuel)
     scope = menu["claim"]["scope"]
     alternatives = dict(menu["claim"]["cases"])
     context = dict(case_count=len(alternatives), owner_world=scope[2], owner_branch=scope[3],
                    owner_epoch=scope[4], provider_world=scope[5], provider_root=scope[6],
                    root=scope[7], question=scope[8], witness=scope[9])
-    grades, journal = [], []
+    grades = []
     for ordinal, opt in enumerate(_options(menu)):
         issuer = opt.ticket
         values = dict(context, ordinal=ordinal, fresh=opt.origin is None, label=opt.labels[0],
@@ -128,23 +118,110 @@ def advance(kernel, source, menu, past, fuel=None):
             call = cursor.call
             arg = list(call.argument) if isinstance(call.argument, tuple) else call.argument
             ask = {"option": ordinal, "op": call.operation, "arg": arg}
-            offset = len(journal)
-            if offset >= len(past) and fuel == 0:
-                return {"status": "suspended", "past": journal, "pending": ask}
-            reply = opt.reply(call.operation, arg, alternatives)
-            event = dict(ask, reply=reply)
-            if offset < len(past):
-                if packed(event) != packed(past[offset]):
-                    raise Refused("support strategy history differs from the current menu or continuation")
-            elif fuel is not None:
-                fuel -= 1
-            journal.append(event)
+            reply = yield opt, ask
             cursor = cursor.resume(kernel, reply)
         enabled, priority = cursor.value
         if enabled:
             grades.append((priority, opt))
-    if len(journal) < len(past):
-        raise Refused("support strategy history extends past its final decision")
     bank, remaining = _bank(source["order"], grades, alternatives)
-    return {"status": "uncovered" if remaining else "complete", "past": journal,
-            "bank": bank, "remaining": remaining}
+    return {"status": "uncovered" if remaining else "complete", "bank": bank, "remaining": remaining}
+
+
+def _answer(option, ask, alternatives):
+    return dict(ask, reply=option.reply(ask["op"], ask["arg"], alternatives))
+
+
+def advance(kernel, source, menu, past, fuel=None):
+    """Replay the supplied prefix and spend fuel only on new menu replies.
+
+    A prospective purchase uses the asking cut as its issuer and names the
+    authorized donor via the provider fields. caseAt enumerates the coverage
+    of the current option in receiving order.
+    """
+    sequence(past, "support strategy history")
+    if fuel is not None:
+        nat(fuel)
+    alternatives = dict(menu["claim"]["cases"])
+    election = _election(kernel, source, menu)
+    journal, reply = [], None
+    while True:
+        try:
+            option, ask = election.send(reply)
+        except StopIteration as finish:
+            if len(journal) < len(past):
+                raise Refused("support strategy history extends past its final decision")
+            return dict(finish.value, past=journal)
+        offset = len(journal)
+        if offset >= len(past) and fuel == 0:
+            return {"status": "suspended", "past": journal, "pending": ask}
+        event = _answer(option, ask, alternatives)
+        if offset < len(past):
+            if packed(event) != packed(past[offset]):
+                raise Refused("support strategy history differs from the current menu or continuation")
+        elif fuel is not None:
+            fuel -= 1
+        journal.append(event)
+        reply = event["reply"]
+
+
+def _name(option, menu):
+    # A receipt identifies the historical derivation. A prospective purchase
+    # identifies its provider, Ground and case even across receiver epochs.
+    if option.origin is not None:
+        return ["origin", option.origin]
+    return ["fresh", *menu["claim"]["scope"][5:10], option.labels[0]]
+
+
+def rebase(kernel, source, old_menu, past, new_menu):
+    """Construct the maximal reusable prefix in the new execution order.
+
+    Each named option may use only the ordered answers it acquired in the
+    earlier execution. All requests, answers and grades are computed again
+    at the destination, including any reads of ordinal or issuer epoch.
+    """
+    advance(kernel, source, old_menu, past, fuel=0)
+    old_order = [_name(o, old_menu) for o in _options(old_menu)]
+    old = {tuple(name): (i, []) for i, name in enumerate(old_order)}
+    if len(old) != len(old_order):
+        raise Refused("duplicate named option in the earlier menu")
+    for event in past:
+        old[tuple(old_order[event["option"]])][1].append(event)
+
+    alternatives = dict(new_menu["claim"]["cases"])
+    election = _election(kernel, source, new_menu)
+    journal, retained, offsets = [], [], {}
+    reply = None
+    while True:
+        try:
+            option, ask = election.send(reply)
+        except StopIteration as finish:
+            status = finish.value
+            frontier = None
+            break
+        name = _name(option, new_menu)
+        key = tuple(name)
+        previous = old.get(key)
+        offset = offsets.get(key, 0)
+        event = _answer(option, ask, alternatives)
+        before = None
+        if previous is None:
+            reason = "new-option"
+        elif offset >= len(previous[1]):
+            reason = "new-query"
+        else:
+            before = previous[1][offset]
+            if before["op"] != ask["op"] or packed(before["arg"]) != packed(ask["arg"]):
+                reason = "changed-query"
+            elif packed(before["reply"]) != packed(event["reply"]):
+                reason = "changed-answer"
+            else:
+                retained.append({"from": previous[0], "to": ask["option"], "option": name})
+                journal.append(event)
+                offsets[key] = offset + 1
+                reply = event["reply"]
+                continue
+        frontier = dict(reason=reason, option=name, before=before, after=event)
+        status = {"status": "suspended", "pending": ask}
+        break
+    return dict(status, past=journal, transport={"retained": retained, "frontier": frontier,
+                                                  "unused": len(past) - len(journal)})

@@ -26,6 +26,10 @@ class ScopedTransportRoutes:
             command["fuel"] = fuel
         return self._send(owner, command)
 
+    def rebase_scoped_strategy(self, owner, branch, ticket, fact, prior):
+        """Recover the longest still-justified strategy prefix under a fresh receiving ticket."""
+        return self._send(owner, self._strategy_command("rebase-scoped-strategy", branch, ticket, fact, None, prior))
+
     def send_scoped_strategy(self, owner, branch, ticket, fact, source=None, *, resume=None):
         """Finish the decision and issue its actual scoped proof transport."""
         command = self._strategy_command("prepare-scoped-strategy", branch, ticket, fact, source, resume)
