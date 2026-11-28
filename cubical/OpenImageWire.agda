@@ -48,24 +48,27 @@ roundtrip word a t = refl
 canonical word [] h = Empty.rec (¬nothing≡just h)
 canonical word (n ∷ w) h = cong (λ p → fst p ∷ snd p) (sym (just-inj _ _ h))
 
-pair : ∀ {A B} → Codec A → Codec B → Codec (A × B)
-put (pair p q) (a , b) t = put p a (put q b t)
-get (pair p q) w = bind (get p w) (λ z → map-Maybe (map-pair (fst z ,_)) (get q (snd z)))
-roundtrip (pair p q) (a , b) t =
-  cong (λ m → bind m (λ z → map-Maybe (map-pair (fst z ,_)) (get q (snd z))))
-       (roundtrip p a (put q b t))
-  ∙ cong (map-Maybe (map-pair (a ,_))) (roundtrip q b t)
-canonical (pair p q) w {a = ab} {t} h =
-  cong (λ z → put p (fst (fst z)) (put q (snd (fst z)) (snd z))) (sym out-path)
-  ∙ cong (put p (fst first)) (canonical q (snd first) second-path)
+dependent : ∀ {A} {B : A → Type} → Codec A → ((a : A) → Codec (B a)) → Codec (Σ A B)
+put (dependent p q) (a , b) t = put p a (put (q a) b t)
+get (dependent p q) w = bind (get p w) (λ z → map-Maybe (map-pair (fst z ,_)) (get (q (fst z)) (snd z)))
+roundtrip (dependent p q) (a , b) t =
+  cong (λ m → bind m (λ z → map-Maybe (map-pair (fst z ,_)) (get (q (fst z)) (snd z))))
+       (roundtrip p a (put (q a) b t))
+  ∙ cong (map-Maybe (map-pair (a ,_))) (roundtrip (q a) b t)
+canonical (dependent p q) w {a = ab} {t} h =
+  cong (λ z → put p (fst (fst z)) (put (q (fst (fst z))) (snd (fst z)) (snd z))) (sym out-path)
+  ∙ cong (put p (fst first)) (canonical (q (fst first)) (snd first) second-path)
   ∙ canonical p w first-path
   where
-  first-result = bind-origin (get p w) (λ z → map-Maybe (map-pair (fst z ,_)) (get q (snd z))) h
+  first-result = bind-origin (get p w) (λ z → map-Maybe (map-pair (fst z ,_)) (get (q (fst z)) (snd z))) h
   first = fst first-result
   first-path = fst (snd first-result)
-  second-result = map-origin (map-pair (fst first ,_)) (get q (snd first)) (snd (snd first-result))
+  second-result = map-origin (map-pair (fst first ,_)) (get (q (fst first)) (snd first)) (snd (snd first-result))
   second-path = fst (snd second-result)
   out-path = snd (snd second-result)
+
+pair : ∀ {A B} → Codec A → Codec B → Codec (A × B)
+pair p q = dependent p (λ _ → q)
 
 module Block {A : Type} (p : Codec A) where
   emit : List A → Words → Words
@@ -238,16 +241,19 @@ private
   at-end (a , []) = just a
   at-end (a , _ ∷ _) = nothing
 
-load : Words → Maybe Packet
-load w = bind (get packet w) at-end
+module Closed {A : Type} (c : Codec A) where
+  load : Words → Maybe A
+  load w = bind (get c w) at-end
 
-save : Packet → Words
-save p = put packet p []
+  save : A → Words
+  save p = put c p []
 
-load-save : (p : Packet) → load (save p) ≡ just p
-load-save p = cong (λ z → bind z at-end) (roundtrip packet p [])
+  load-save : (p : A) → load (save p) ≡ just p
+  load-save p = cong (λ z → bind z at-end) (roundtrip c p [])
 
-save-load : (w : Words) {p : Packet} → load w ≡ just p → save p ≡ w
-save-load w h with bind-origin (get packet w) at-end h
-... | (obj , []) , hit , same = cong save (sym (just-inj _ _ same)) ∙ canonical packet w hit
-... | (obj , _ ∷ _) , hit , bad = Empty.rec (¬nothing≡just bad)
+  save-load : (w : Words) {p : A} → load w ≡ just p → save p ≡ w
+  save-load w h with bind-origin (get c w) at-end h
+  ... | (obj , []) , hit , same = cong save (sym (just-inj _ _ same)) ∙ canonical c w hit
+  ... | (obj , _ ∷ _) , hit , bad = Empty.rec (¬nothing≡just bad)
+
+open Closed packet public
