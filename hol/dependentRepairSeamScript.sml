@@ -1,6 +1,6 @@
 Theory dependentRepairSeam
 Ancestors
-  list pair option arithmetic rich_list combin
+  list pair option arithmetic rich_list combin alist
 
 (* A donor includes whatever source scope, statement and proof its issuer
    exposes. A successful lift validates that particular donor at a slot and
@@ -468,6 +468,160 @@ Proof
   `MEM h (ds_roots nodes edges lift offers pin turn root paths)` by simp[] >>
   drule ds_filled_root >> Cases_on `ds_fill lift offers (ds_directions nodes turn paths h)` >>
   simp[] >> metis_tac[]
+QED
+
+
+(* Composing two registered itineraries keeps all their labels on the tape.
+   Its action on a witness is the partial Kleisli composite. *)
+Theorem ds_follow_append:
+  !p w. ds_follow turn (p ++ q) w =
+    case ds_follow turn p w of NONE => NONE | SOME u => ds_follow turn q u
+Proof
+  Induct >> simp[ds_follow_def] >> gen_tac >> PairCases_on `h` >>
+  gen_tac >> Cases_on `turn h0 h1 h2 w` >> simp[ds_follow_def]
+QED
+
+Theorem ds_route_append:
+  !p s. ds_route edges s (p ++ q) =
+    case ds_route edges s p of NONE => NONE | SOME t => ds_route edges t q
+Proof
+  Induct >> simp[ds_route_def] >> gen_tac >> PairCases_on `h` >>
+  gen_tac >> simp[ds_route_def] >> rw[]
+QED
+
+Theorem ds_agree_directions:
+  ds_spans nodes edges root paths /\ ds_spans nodes edges root other /\
+  MEM w (ds_roots nodes edges lift offers pin turn root paths) ==>
+  ds_directions nodes turn paths w = ds_directions nodes turn other w
+Proof
+  strip_tac >>
+  `?f. ds_ok nodes edges lift offers pin turn f /\ f root = w`
+    by metis_tac[ds_solutions] >>
+  `!v. MEM v nodes ==>
+       ds_follow turn (paths v) w = SOME (f v) /\
+       ds_follow turn (other v) w = SOME (f v)` by metis_tac[ds_forced] >>
+  simp[ds_directions_def,MAP_EQ_f,ds_result_def] >> metis_tac[]
+QED
+
+(* The recorded routes may differ. With the same registrations and root
+   their validated executions recover precisely the same source donors. *)
+Theorem ds_plan_route_independent:
+  ds_spans nodes edges root paths /\ ds_spans nodes edges root other ==>
+  ds_plan nodes edges lift offers pin turn root paths =
+  ds_plan nodes edges lift offers pin turn root other
+Proof
+  strip_tac >>
+  `ds_roots nodes edges lift offers pin turn root paths =
+   ds_roots nodes edges lift offers pin turn root other` by metis_tac[ds_route_independent] >>
+  qpat_x_assum `ds_roots _ _ _ _ _ _ _ paths = _`
+    (fn th => pure_rewrite_tac[ds_plan_def,th] >> assume_tac th) >>
+  Cases_on `ds_roots nodes edges lift offers pin turn root other` >> simp[] >>
+  `MEM h (ds_roots nodes edges lift offers pin turn root paths)`
+    by rfs[] >>
+  `ds_directions nodes turn paths h = ds_directions nodes turn other h`
+    by metis_tac[ds_agree_directions] >>
+  simp[]
+QED
+
+(* Tables represent only declared slots. Enumerate one local witness per
+   distinct slot, so a repeated address never branches independently. *)
+Definition ds_tables_def:
+  ds_tables pool [] = [[]] /\
+  ds_tables pool (v::vs) =
+    FLAT (MAP (\w. MAP (CONS (v,w)) (ds_tables pool vs)) (nub (pool v)))
+End
+
+Definition ds_table_def:
+  ds_table f nodes = MAP (\v. (v,f v)) nodes
+End
+
+Definition ds_read_def:
+  ds_read rows v = THE (ALOOKUP rows v)
+End
+
+Triviality ds_table_possible:
+  !nodes. MEM (ds_table f nodes) (ds_tables pool nodes) <=>
+          EVERY (\v. MEM (f v) (pool v)) nodes
+Proof
+  Induct >> fs[ds_tables_def,ds_table_def,ds_product_mem,MEM_nub]
+QED
+
+Theorem ds_table_reads:
+  !nodes v. MEM v nodes ==> ds_read (ds_table f nodes) v = f v
+Proof
+  Induct >> simp[ds_table_def,ds_read_def,ALOOKUP_def] >> rpt gen_tac >>
+  Cases_on `h = v` >> fs[ds_read_def,ds_table_def]
+QED
+
+(* The membership and pin checks run before the product grows. Internal
+   edge checks may involve an arbitrary partial transport and a cycle. The
+   closure below is called only on the slots it contains. *)
+Definition ds_backtrack_def:
+  ds_backtrack nodes edges lift offers pin turn =
+    MAP (\rows. ds_table (ds_read rows) nodes)
+      (FILTER (\rows. ds_ok nodes edges lift offers pin turn (ds_read rows))
+        (ds_tables (\v. FILTER (ds_local lift offers pin v) (ds_pool lift offers v))
+                   (nub nodes)))
+End
+
+Theorem ds_backtrack_exact:
+  ds_internal nodes edges ==>
+  (MEM rows (ds_backtrack nodes edges lift offers pin turn) <=>
+   ?f. ds_ok nodes edges lift offers pin turn f /\ rows = ds_table f nodes)
+Proof
+  strip_tac >> simp[ds_backtrack_def,MEM_MAP,MEM_FILTER] >> eq_tac
+  >- (strip_tac >> metis_tac[]) >>
+  disch_then (qx_choose_then `f` strip_assume_tac) >>
+  qexists_tac `ds_table f (nub nodes)` >>
+  `!v. MEM v nodes ==> ds_read (ds_table f (nub nodes)) v = f v`
+    by metis_tac[ds_table_reads,MEM_nub] >>
+  `ds_ok nodes edges lift offers pin turn (ds_read (ds_table f (nub nodes)))`
+    by metis_tac[ds_agree_on_slots] >>
+  simp[ds_table_possible,EVERY_MEM,MEM_FILTER,MEM_nub] >>
+  conj_tac
+  >- (gvs[ds_table_def] >> irule MAP_CONG >> simp[]) >>
+  fs[ds_ok_def,EVERY_MEM,ds_local_def]
+QED
+
+(* In particular the exhaustive table can decide unanchored, disconnected
+   and cyclic systems, including the empty system. *)
+Theorem ds_backtrack_exists:
+  ds_internal nodes edges ==>
+  (ds_backtrack nodes edges lift offers pin turn <> [] <=>
+   ?f. ds_ok nodes edges lift offers pin turn f)
+Proof
+  strip_tac >>
+  `!rows. MEM rows (ds_backtrack nodes edges lift offers pin turn) <=>
+     ?f. ds_ok nodes edges lift offers pin turn f /\ rows = ds_table f nodes`
+     by (gen_tac >> irule ds_backtrack_exact >> simp[]) >>
+  Cases_on `ds_backtrack nodes edges lift offers pin turn` >> simp[]
+  >- (gen_tac >> strip_tac >>
+      qpat_x_assum `!rows. _ <=> _` (qspec_then `ds_table f nodes` mp_tac) >>
+      simp[] >> qexists_tac `f` >> simp[]) >>
+  qpat_x_assum `!rows. _ <=> _` (qspec_then `h` mp_tac) >>
+  simp[] >> metis_tac[]
+QED
+
+(* A routed chart can use one finite anchor pool in place of the product
+   over every local scope, with exactly the same possible repair tables. *)
+Theorem ds_backtrack_routed:
+  ds_spans nodes edges root paths ==>
+  (MEM rows (ds_backtrack nodes edges lift offers pin turn) <=>
+   ?w. MEM w (ds_roots nodes edges lift offers pin turn root paths) /\
+       rows = ds_directions nodes turn paths w)
+Proof
+  strip_tac >>
+  `ds_internal nodes edges` by fs[ds_internal_def,ds_spans_def] >>
+  simp[ds_backtrack_exact] >> eq_tac
+  >- (disch_then (qx_choose_then `f` strip_assume_tac) >>
+      qexists_tac `f root` >> conj_tac >- metis_tac[ds_solutions] >>
+      `!v. MEM v nodes ==> ds_follow turn (paths v) (f root) = SOME (f v)`
+        by metis_tac[ds_forced] >>
+      simp[ds_directions_def,ds_table_def,ds_result_def,MAP_EQ_f]) >>
+  disch_then (qx_choose_then `w` strip_assume_tac) >>
+  qexists_tac `ds_result turn paths w` >>
+  simp[ds_directions_def,ds_table_def] >>
+  metis_tac[ds_filled_root]
 QED
 
 Theorem sx_pool_id:
