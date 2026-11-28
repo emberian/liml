@@ -453,6 +453,8 @@ class Store:
             return guarded_holes.deliver(self, language.decimal_text(nat(req["branch"])), req["reply"])
         with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "conversion-origin", "capsule-origin", "escrow-ledger")):
             result = self.dispatch(req)
+        if req["op"] == "tick" and result["op"] == "compose-fact":
+            return conversion_evidence.complete_local(self, language.decimal_text(nat(req["branch"])), result["question"])
         if req["op"] == "tick" and result["op"] == "compose-witness":
             # The issued local job is durable. Replaying a Candle certificate
             # releases the writer lock and checks the route again at admission.

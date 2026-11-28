@@ -170,7 +170,7 @@ def tick(store, branch, state):
     if status == "missing-facts":
         q = conversion_evidence.outstanding(store, branch, state, cut, result["missing_facts"])
         if q is not None:
-            return dict(result, op="ask-fact", question=q)
+            return dict(result, op="ask-fact" if q["claim"]["cases"] else "compose-fact", question=q)
     if status == "awaiting":
         case = result["missing"][0]
         pin = next((p for p in state["providers"] if p["case"] == case), None)

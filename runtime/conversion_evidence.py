@@ -5,11 +5,11 @@ from calculus.conversion import conversion_packet
 from calculus.notation import fields, nat
 from . import foliation, growing_requests as growth
 from .capsule_store import digest
-from .language import decimal_integer
+from .language import decimal_integer, decimal_text
 
 
 def configure(store, branch, state, request):
-    fields(request, ["op", "branch", "root", "key", "provider", "cases"])
+    fields(request, ["op", "branch", "root", "key", "provider", "cases"], ["premise_root"])
     root, key = nat(request["root"]), nat(request["key"])
     provider = fields(request["provider"], ["world", "root"])
     world, pin = nat(provider["world"]), nat(provider["root"])
@@ -20,7 +20,12 @@ def configure(store, branch, state, request):
     rules = state.setdefault("fact_rules", [])
     old = rule_for(state, root, key)
     body = dict(root=root, key=key, provider={"world": world, "root": pin}, cases=cases)
-    if old and all(old[k] == v for k, v in body.items()):
+    if "premise_root" in request:
+        pin = nat(request["premise_root"])
+        if publication(store, pin)["fact"][:2] != [root, key]:
+            raise ValueError("local proof premises must concern the authorized root and key")
+        body["premise_root"] = pin
+    if old and body == {k: v for k, v in old.items() if k != "version"}:
         return old
     rule = dict(body, version=old["version"] + 1 if old else 1)
     if old:
@@ -34,6 +39,17 @@ def configure(store, branch, state, request):
 
 def rule_for(state, root, key):
     return next((r for r in state.get("fact_rules", []) if (r["root"], r["key"]) == (root, key)), None)
+
+
+def publication(store, root):
+    content = store.one("SELECT content FROM roots WHERE id=?", decimal_text(root))
+    if content is None or content.get("kind") != "conversion-proofs":
+        raise ValueError("expected an immutable local publication of admitted conversion proofs")
+    return content
+
+
+def residual(cases, sources):
+    return [row for row in cases if not any(row in s["claim"]["cases"] for s in sources)]
 
 
 def binding(state):
@@ -53,12 +69,19 @@ def question(world, branch, slot, cut, rule, fact, phase, packet_hash):
                 candidate=fact[2], claim=dict(scope=scope, cases=rule["cases"]))
 
 
-def matches(store, branch, state, cut, binding_, item):
-    packet, phase, packet_hash = binding_
+def current_target(store, branch, state, cut, binding_, item):
+    _, phase, packet_hash = binding_
     fact, q = item["fact"], item["question"]
     rule = rule_for(state, *fact[:2])
-    return (rule is not None and packet == item["packet"] and
-            question(store.world, branch, q["slot"], cut, rule, fact, phase, packet_hash) == q)
+    if rule is not None:
+        return question(store.world, branch, q["slot"], cut, rule, fact, phase, packet_hash)
+    return None
+
+
+def matches(store, branch, state, cut, binding_, item):
+    q = item["question"]
+    target = dict(q, claim=item.get("target", q["claim"]))
+    return binding_[0] == item["packet"] and current_target(store, branch, state, cut, binding_, item) == target
 
 
 def effective(store, branch, state, cut):
@@ -90,16 +113,24 @@ def outstanding(store, branch, state, cut, missing):
         slot = state["next_slot"]
         q = question(store.world, branch, slot, cut, rule, fact, phase, packet_hash)
         common.validate_claim(q["claim"]["scope"], q["claim"]["cases"])
+        item = dict(packet=packet, fact=fact)
+        if "premise_root" in rule:
+            stored = publication(store, rule["premise_root"])
+            if stored["fact"] == fact:
+                claim = q["claim"]
+                missing_rows = residual(claim["cases"], stored["sources"])
+                if len(missing_rows) < len(claim["cases"]):
+                    item.update(target=claim, premise_root=rule["premise_root"])
+                    q = dict(q, claim=dict(claim, cases=missing_rows))
         state["next_slot"] += 1
-        items.append(dict(question=q, packet=packet, fact=fact))
+        items.append(dict(item, question=q))
         store.save(branch, state)
-        store.event(branch, op="ask-fact", fact=fact, question=q)
+        store.event(branch, op="ask-fact" if q["claim"]["cases"] else "compose-fact", fact=fact, question=q)
         return q
     return None
 
 
 def addressed(store, branch, state, reply):
-    fields(reply, ["question", "witness", "proof"])
     q = reply["question"]
     if not isinstance(q, dict) or (q.get("caller"), q.get("branch")) != (store.world, decimal_integer(branch)):
         raise ValueError("proof reply has a different recipient")
@@ -123,7 +154,20 @@ def still_missing(store, branch, state, item):
     return result["status"] == "missing-facts" and item["fact"] in result["missing_facts"]
 
 
+def complete_local(store, branch, q):
+    if q["claim"]["cases"]:
+        raise ValueError("local composition requires every target row to be covered")
+    return settle(store, branch, {"question": q, "local": True}, local=True)
+
+
 def receive(store, branch, reply):
+    fields(reply, ["question", "witness", "proof"])
+    if not reply["question"]["claim"]["cases"]:
+        raise ValueError("a locally covered conversion obligation accepts no donor reply")
+    return settle(store, branch, reply, local=False)
+
+
+def settle(store, branch, reply, *, local):
     """Run Candle outside the writer transaction. Recheck the exact call under lock."""
     with store.transaction(read=True):
         state = store.state(branch)
@@ -131,14 +175,23 @@ def receive(store, branch, reply):
         if "receipt" in item:
             return dict(item["receipt"], duplicate=True)
         live = still_missing(store, branch, state, item)
+        premises = (publication(store, item["premise_root"])["sources"]
+                    if live and "premise_root" in item else None)
     event = None
-    q, value = reply["question"], reply["witness"]
+    q = reply["question"]
+    value = q["candidate"] if local else reply["witness"]
+    proof = reply.get("proof")
     if live and value is not None:
         if type(value) is not int or value != q["candidate"]:
             raise ValueError("proof names a different ground witness")
         claim = q["claim"]
-        event = common.verify(claim["scope"], claim["cases"], value, reply["proof"])
-    elif live and reply["proof"] is not None:
+        if premises is None:
+            event = common.verify(claim["scope"], claim["cases"], value, proof)
+        else:
+            sources = premises if local else [*premises, dict(claim=claim, proof=proof)]
+            proof = derive_rows(item["target"], value, sources)
+            event = proof["event_sha256"]
+    elif live and proof is not None:
         raise ValueError("an unavailable witness cannot carry a proof")
     with store.transaction():
         state = store.state(branch)
@@ -150,15 +203,17 @@ def receive(store, branch, reply):
         elif value is None:
             status = "unavailable"
         else:
-            claim = q["claim"]
+            claim = item.get("target", q["claim"])
+            current = current_target(store, branch, state, growth.current_cut(store), binding(state), item)["claim"]
             if event is None or foliation.common_witness(store.kernel, value, claim["scope"],
-                                                         claim["scope"], claim["cases"]) != 0:
+                                                         current["scope"], current["cases"]) != 0:
                 raise ValueError("current receiving cases do not support the checked proof")
             status = "admitted"
         receipt = dict(op="conversion-proof", status=status, fact=item["fact"], slot=q["slot"],
                        event_sha256=event, cut_version=growth.current_cut(store)["version"], duplicate=False)
         if status == "admitted":
-            proof = reply["proof"]
+            if premises is not None:
+                item["admission_proof"] = proof
             receipt["proof_profile"] = proof["profile"]
             receipt["source_events"] = [node["event_sha256"] for node in proof.get("nodes", [])[:-1]]
         item.update(reply=reply, receipt=receipt)
@@ -171,7 +226,6 @@ def publish(store, request):
     """Seal admitted theorem receipts as reusable premises for another receiver."""
     from candle.transport import MAX_NODES
     from .capsule_store import packed
-    from .language import decimal_text
     fields(request, ["op", "root", "sources"])
     root = decimal_text(nat(request["root"]))
     refs = request["sources"]
@@ -189,7 +243,8 @@ def publish(store, request):
         if fact is not None and item["fact"] != fact:
             raise ValueError("published proof premises must establish the same ground triple")
         fact = item["fact"]
-        sources.append(dict(claim=item["question"]["claim"], proof=item["reply"]["proof"]))
+        sources.append(dict(claim=item.get("target", item["question"]["claim"]),
+                            proof=item["admission_proof"] if "admission_proof" in item else item["reply"]["proof"]))
     content = dict(kind="conversion-proofs", fact=fact, sources=sources, addresses=refs)
     known = store.one("SELECT content FROM roots WHERE id=?", root)
     if known is None:
@@ -201,18 +256,21 @@ def publish(store, request):
 
 def derive(content, question):
     """Reindex the recorded theorem graph on the target's own accepted cases."""
-    from candle.transport import compose
     claim, fact = question["claim"], content["fact"]
     scope = claim["scope"]
     if (len(scope) != 21 or scope[:2] != [28, 29] or scope[9:12] != fact
-            or question.get("candidate") != fact[2] or not claim["cases"]):
+            or question.get("candidate") != fact[2] or not claim["cases"]
+            or residual(claim["cases"], content["sources"])):
         return None, None
+    return fact[2], derive_rows(claim, fact[2], content["sources"])
+
+
+def derive_rows(claim, value, available):
+    from candle.transport import compose
     sources, picks = [], []
     for row in claim["cases"]:
-        source = next((s for s in content["sources"] if row in s["claim"]["cases"]), None)
-        if source is None:
-            return None, None
+        source = next(s for s in available if row in s["claim"]["cases"])
         if source not in sources:
             sources.append(source)
         picks.append(sources.index(source))
-    return fact[2], compose(claim, fact[2], sources, source_for_case=picks)
+    return compose(claim, value, sources, source_for_case=picks)
