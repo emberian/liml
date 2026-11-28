@@ -4,13 +4,41 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from calculus.check import check, packet
+from calculus.check import check, load, packet
 from examples.future_certificates import run
 from runtime.language import NativeKernel
 from runtime.resident import Store
 
 
 class FutureCertificates(unittest.TestCase):
+    def test_affine_guard_addresses_share_the_portable_branch_encoding(self):
+        examples = Path(__file__).resolve().parents[1] / "calculus" / "examples"
+        doc = load(examples / "future-affine.json")
+        raw = dict(doc, certificate={"uniform": {"seed": [0], "branches": [3, 7]}})
+        mixed = dict(doc, certificate={"uniform": {"seed": [0], "branches": [3], "impossible": [3]}})
+        self.assertEqual(packet(doc), packet(raw))
+        self.assertEqual(packet(mixed), packet(raw))
+        for address in (0, -1, True):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                packet(dict(doc, certificate={"uniform": {"seed": [0], "impossible": [address]}}))
+
+    def test_affine_pruning_rechecks_captured_bias_and_branch_evidence(self):
+        examples = Path(__file__).resolve().parents[1] / "calculus" / "examples"
+        simple = check(load(examples / "future-affine.json"))
+        self.assertEqual(simple["descriptor"], {"event": {"result": {"type": "Nat", "value": 7}}, "unpaid": []})
+
+        doc = load(examples / "future-affine-context.json")
+        result = check(doc)
+        event = {"result": {"type": {"ground": [3, 9]}, "value": 21}}
+        self.assertEqual(result["descriptor"], {"event": event, "unpaid": [[3, 9, 21]]})
+        reopen = {"op": doc["op"], "archive": result["archive"]}
+        paid = check(dict(reopen, facts=[*doc["facts"], [3, 9, 21]]))
+        self.assertEqual(paid["descriptor"], {"event": event, "unpaid": []})
+        for remaining in ([[11, 4, 5]], [[6, 1, 2]]):
+            with self.subTest(remaining=remaining):
+                self.assertEqual(check(dict(reopen, facts=remaining))["status"], "refused")
+        self.assertEqual(check(dict(doc, locals=[1, 5]))["status"], "refused")
+
     def test_archive_rechecks_against_the_receiving_vat(self):
         claims = run()
         self.assertEqual(claims["uniform"]["descriptor"],

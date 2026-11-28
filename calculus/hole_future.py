@@ -46,9 +46,15 @@ def _screen(screen):
 def _proof(certificate, arity):
     if isinstance(certificate, dict) and "uniform" in certificate:
         fields(certificate, ["uniform"])
-        proof = fields(certificate["uniform"], ["seed", "branches"])
+        proof = fields(certificate["uniform"], ["seed"], ["branches", "impossible"])
+        if "branches" not in proof and "impossible" not in proof:
+            raise ValueError("a uniform certificate requires branches or impossible")
         seed = sequence(proof["seed"], "seed", arity)
-        return 1, [*(nat(x) for x in seed), *_words(proof["branches"], "branches")]
+        branches = _words(proof.get("branches", []), "branches")
+        impossible = _words(proof.get("impossible", []), "impossible")
+        if 0 in impossible:
+            raise ValueError("impossible guard addresses start at 1")
+        return 1, [*(nat(x) for x in seed), *branches, *(2 * i + 1 for i in impossible)]
     fields(certificate, ["separator"])
     proof = fields(certificate["separator"], ["left", "right", "donation", "screens"])
     left, right = sequence(proof["screens"], "screens", 2)

@@ -1,0 +1,28 @@
+{
+  "op": "verify-hole-future",
+  "arity": 2,
+  "context": ["Nat", {"ground": [{"lit": 11}, {"lit": 4}]}],
+  "locals": [2, 5],
+  "facts": [[11, 4, 5], [6, 1, 2]],
+  "slots": [{"var": 1}, {"var": 0}],
+  "schema": {"read": {"as": "x", "type": "Nat", "then": {
+    "read": {"as": "y", "type": "Nat", "then": {
+      "if": {
+        "equal": [{"var": "x"}, {"var": 2}],
+        "then": {"if": {
+          "equal": [{"add": [{"var": "x"}, {"add": [{"var": "y"}, {"var": "y"}]}]}, {"lit": 3}],
+          "then": {"return": {"type": {"ground": [{"lit": 3}, {"lit": 9}]}, "term": {"known": [3, 9, 22]}}},
+          "else": {"return": {"type": {"ground": [{"lit": 3}, {"lit": 9}]},
+                              "term": {"let": [{"known": [6, 1, 2]}, {"known": [3, 9, 21]}]}}}
+        }},
+        "else": {"if": {
+          "equal": [{"add": [{"var": "x"}, {"var": "y"}]},
+                    {"add": [{"add": [{"var": "y"}, {"var": "x"}]}, {"lit": 1}]}],
+          "then": {"return": {"type": {"ground": [{"lit": 3}, {"lit": 9}]}, "term": {"known": [3, 9, 22]}}},
+          "else": {"return": {"type": {"ground": [{"lit": 3}, {"lit": 9}]}, "term": {"known": [3, 9, 21]}}}
+        }}
+      }
+    }}
+  }}},
+  "certificate": {"uniform": {"seed": [0, 0], "impossible": [2, 3]}}
+}

@@ -1,0 +1,19 @@
+{
+  "op": "verify-hole-future",
+  "arity": 1,
+  "context": [],
+  "locals": [],
+  "slots": [{"var": 0}],
+  "schema": {"read": {"as": "x", "type": "Nat", "then": {
+    "if": {
+      "equal": [{"var": "x"}, {"add": [{"var": "x"}, {"lit": 1}]}],
+      "then": {"return": {"type": "Nat", "term": {"lit": 20}}},
+      "else": {"if": {
+        "equal": [{"add": [{"var": "x"}, {"var": "x"}]}, {"lit": 1}],
+        "then": {"return": {"type": "Nat", "term": {"lit": 21}}},
+        "else": {"return": {"type": "Nat", "term": {"lit": 7}}}
+      }}
+    }
+  }}},
+  "certificate": {"uniform": {"seed": [0], "impossible": [1, 3]}}
+}
