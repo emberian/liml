@@ -11,6 +11,7 @@ from unittest.mock import patch
 from cake.replay import native_worker
 from examples.scoped_handoff import OPEN, source
 from runtime import scoped_checkpoint
+from runtime.capsule_store import digest
 from runtime.language import NativeKernel
 from runtime.mesh import Mesh, local_member
 from runtime.resident import Store
@@ -18,6 +19,14 @@ from runtime.resident import Store
 
 def except_grant(grant):
     return {"default": True, "exceptions": [grant]}
+
+
+def receipt_survey():
+    program = source()["client"]["program"]
+    survey = program["body"]["perform"]["then"]["perform"]
+    survey["arg"] = {"add": [{"receipt": ["next", 0, "answer"]},
+                             {"receipt": ["next", "return", "answer"]}]}
+    return program
 
 
 def step(mesh, world, branch, result):
@@ -106,6 +115,113 @@ class ScopedStoreHandoff(unittest.TestCase):
             step(self.mesh, 29, 8, child)
         accepted = step(self.mesh, 29, 8, restored)
         self.assertEqual((accepted["status"], accepted["revision"]), ("answered", 3))
+
+    def test_fork_edits_the_waiting_caller_and_keeps_the_receipts_of_both_open_calls(self):
+        parent = self.carry(8)
+        program = receipt_survey()
+        fork = {"op": "fork-scoped-client", "branch": 8, "ticket": parent["ticket"], "child": 9,
+                "program": program, "replay_policy": OPEN, "live_policy": OPEN}
+        child = self.mesh.invoke(29, fork)
+        self.assertEqual((child["revision"], child["pending"]), (2, parent["pending"]))
+        self.assertNotEqual(child["ticket"]["image"], parent["ticket"]["image"])
+        self.assertIsNone(child["ticket"]["origin"])
+        self.assertEqual(self.mesh.invoke(29, fork), dict(child, duplicate=True))
+        self.assertEqual(self.mesh.invoke(29, {"op": "inspect-scoped", "branch": 8}), parent)
+
+        # A distinct fork may select an independent future at the same parent cut.
+        alternative = source()["client"]["program"]
+        alternative["body"]["perform"]["then"] = {"return": {"receipt": ["next", 0, "world"]}}
+        other = self.mesh.invoke(29, dict(fork, child=10, program=alternative))
+        self.assertNotEqual(other["ticket"]["image"], child["ticket"]["image"])
+        with self.assertRaises(ValueError):
+            self.mesh.invoke(29, dict(fork, program=alternative))
+
+        returned = self.mesh.carry_scoped(29, 9, 91, 17, 13, replay_policy=OPEN, live_policy=OPEN)
+        archive = self.mesh.invoke(29, {"op": "root-info", "root": 91})["archive"]
+        self.assertIsNone(archive["parent"])
+        self.assertEqual(archive["lineage"], [{"ticket": parent["ticket"], "child": [29, 9],
+                                               "prior_program": source()["client"]["program"],
+                                               "new_program": digest(program)}])
+        self.assertEqual(child["ticket"]["lineage"], digest(archive["lineage"]))
+        self.assertEqual(returned["ticket"]["lineage"], child["ticket"]["lineage"])
+        self.assertEqual(returned["ticket"]["origin"], {"world": 29, "branch": 9, "root": 91})
+        self.assertEqual(archive["lineage"][0]["ticket"]["origin"], {"world": 17, "branch": 1, "root": 71})
+        self.assertEqual(returned["pending"], parent["pending"])
+        self.assertEqual(returned["ticket"]["image"], child["ticket"]["image"])
+        for _ in range(2):
+            parent = step(self.mesh, 29, 8, parent)
+            returned = step(self.mesh, 17, 13, returned)
+            other = step(self.mesh, 29, 10, other)
+            for result in (returned, other):
+                self.assertEqual(result["event"], parent["event"])
+                self.assertEqual(result["transits"], parent["transits"])
+
+        # Nested handler measured 8; its parent returned 15. The edited caller
+        # uses both recorded values, and the independent sibling reads the author.
+        self.assertEqual(parent["event"]["children"][0]["row"][-1], 8)
+        self.assertEqual(parent["event"]["row"][-1], 15)
+        parent = step(self.mesh, 29, 8, parent)
+        returned = step(self.mesh, 17, 13, returned)
+        other = step(self.mesh, 29, 10, other)
+        self.assertEqual((other["status"], other["event"]["value"]), ("done", 33))
+        self.assertEqual(parent["event"]["question"][-1], 15)
+        self.assertEqual(returned["event"]["question"][-1], 23)
+        for _ in range(2):
+            parent = step(self.mesh, 29, 8, parent)
+            returned = step(self.mesh, 17, 13, returned)
+        self.assertEqual((parent["event"]["value"], returned["event"]["value"]), (16, 24))
+
+    def test_second_edit_after_one_native_return_keeps_both_authors_and_their_cuts(self):
+        first = self.mesh.invoke(17, {"op": "fork-scoped-client", "branch": 1, "child": 2,
+                                     "ticket": self.nested["ticket"], "program": receipt_survey(),
+                                     "replay_policy": OPEN, "live_policy": OPEN})
+        immigrant = self.mesh.carry_scoped(17, 2, 82, 29, 6, replay_policy=OPEN, live_policy=OPEN)
+        half = step(self.mesh, 29, 6, immigrant)
+        self.assertEqual((half["status"], len(half["pending"])), ("answered", 1))
+        use_inner_receipt = receipt_survey()
+        use_inner_receipt["body"]["perform"]["then"] = {"return": {"receipt": ["next", 0, "answer"]}}
+        second = self.mesh.invoke(29, {"op": "fork-scoped-client", "branch": 6, "child": 7,
+                                      "ticket": half["ticket"], "program": use_inner_receipt,
+                                      "replay_policy": OPEN, "live_policy": OPEN})
+        home = self.mesh.carry_scoped(29, 7, 83, 17, 3, replay_policy=OPEN, live_policy=OPEN)
+        seal = self.mesh.invoke(29, {"op": "root-info", "root": 83})["archive"]
+        earlier, later = seal["lineage"]
+        self.assertEqual((earlier["child"], later["child"]), ([17, 2], [29, 7]))
+        self.assertEqual((earlier["ticket"], later["ticket"]), (self.nested["ticket"], half["ticket"]))
+        self.assertEqual((first["revision"], second["revision"]), (2, 3))
+        self.assertEqual(digest(later["prior_program"]), earlier["new_program"])
+        self.assertEqual(second["ticket"]["lineage"], digest(seal["lineage"]))
+        self.assertEqual(home["ticket"]["lineage"], second["ticket"]["lineage"])
+        self.assertEqual(home["event"], half["event"])
+        outer = step(self.mesh, 17, 3, home)
+        result = step(self.mesh, 17, 3, outer)
+        self.assertEqual((result["status"], result["event"]["value"]), ("done", 8))
+        self.assertEqual(self.mesh.invoke(29, {"op": "inspect-scoped", "branch": 6}), half)
+
+    def test_fork_requires_the_original_interface_exact_past_and_receiver_replay_authority(self):
+        good = receipt_survey()
+        incompatible = source()["client"]["program"]
+        incompatible["body"]["perform"]["arg"] = 8
+        typed = dict(good, inputs={"place": "Nat"}, body={"return": 0})
+        ask, = self.outer["grants"]
+        fork = {"op": "fork-scoped-client", "branch": 1, "ticket": self.nested["ticket"], "child": 4,
+                "program": good, "replay_policy": OPEN, "live_policy": OPEN}
+        for request in (dict(fork, program=incompatible), dict(fork, program=typed),
+                        dict(fork, replay_policy=except_grant(ask))):
+            with self.assertRaises(ValueError):
+                self.mesh.invoke(17, request)
+            with self.assertRaises(ValueError):
+                self.mesh.invoke(17, {"op": "inspect-scoped", "branch": 4})
+            self.assertEqual(self.mesh.invoke(17, {"op": "inspect-scoped", "branch": 1}), self.nested)
+        revoked = authority(self.mesh, 17, 1, self.nested, replay=except_grant(ask))
+        with self.assertRaisesRegex(ValueError, "grant refused"):
+            self.mesh.invoke(17, dict(fork, ticket=revoked["ticket"]))
+        restored = authority(self.mesh, 17, 1, revoked)
+        live_blocked = dict(fork, ticket=restored["ticket"], live_policy=except_grant(ask))
+        child = self.mesh.invoke(17, live_blocked)
+        self.assertEqual(child["pending"], self.nested["pending"])
+        with self.assertRaisesRegex(ValueError, "grant refused"):
+            step(self.mesh, 17, 4, child)
 
     def test_retries_follow_the_epoch_that_authorized_the_original_transition(self):
         self.assertEqual(step(self.mesh, 17, 1, self.start), dict(self.outer, duplicate=True))
@@ -277,6 +393,63 @@ class ScopedWriterRace(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "grant refused"):
                 invoke(dict(step, ticket=changed["ticket"]))
             self.assertEqual(invoke(inspect), changed)
+
+
+    def test_parent_revocation_during_native_edit_leaves_no_child(self):
+        world, branch, child = 31, 9, 10
+        calculated, release = Event(), Event()
+        native_edit = scoped_checkpoint.edit_client
+        original = source()
+        # The client is waiting for plan; both issued remote calls survive
+        # this replacement of the continuation after plan returns.
+        program = source()["client"]["program"]
+        program["body"]["perform"]["then"] = {"return": 9001}
+
+        def pause_after_edit(kernel, image, proposed, policy):
+            edited = native_edit(kernel, image, proposed, policy)
+            self.assertEqual(edited["source"]["client"]["program"], program)
+            self.assertEqual(edited["turns"], image["turns"])
+            self.assertEqual([turn["status"] for turn in edited["turns"]], ["asked", "asked"])
+            calculated.set()
+            if not release.wait(20):
+                raise TimeoutError("fork publication was not released")
+            return edited
+
+        with TemporaryDirectory() as directory:
+            database = Path(directory) / "lexical.db"
+            binary = native_worker()
+
+            def invoke(request):
+                with closing(Store(database, world, NativeKernel(binary))) as custodian:
+                    return custodian.turn(request)
+
+            current = invoke(dict(op="start-scoped", branch=branch, source=original, replay_policy=OPEN, live_policy=OPEN))
+            for _ in range(2):
+                current = invoke(dict(op="step-scoped", branch=branch, ticket=current["ticket"]))
+            self.assertEqual((current["status"], current["revision"], len(current["pending"])), ("asked", 2, 2))
+            fork = dict(op="fork-scoped-client", branch=branch, child=child, ticket=current["ticket"],
+                        program=program, replay_policy=OPEN, live_policy=OPEN)
+            revoke = dict(op="set-scoped-authority", branch=branch, ticket=current["ticket"],
+                          replay_policy=OPEN, live_policy={"default": False, "exceptions": []})
+            with ThreadPoolExecutor(max_workers=2) as callers, patch.object(scoped_checkpoint, "edit_client", pause_after_edit):
+                pending = callers.submit(invoke, fork)
+                try:
+                    self.assertTrue(calculated.wait(10), "the changed continuation did not replay the pending calls")
+                    # Revocation has committed before the native result returns to its publisher.
+                    changed = callers.submit(invoke, revoke).result(timeout=10)
+                    self.assertEqual((changed["revision"], changed["ticket"]["epoch"]), (2, 1))
+                finally:
+                    release.set()
+                with self.assertRaisesRegex(ValueError, "ticket|authority"):
+                    pending.result(timeout=10)
+
+            self.assertEqual(invoke(dict(op="reopen-scoped", branch=branch)), changed)
+            # A stale ticket cannot open a previously unclaimed child ID either.
+            with self.assertRaisesRegex(ValueError, "ticket|authority"):
+                invoke(dict(fork, child=child + 1))
+            for absent in (child, child + 1):
+                with self.assertRaisesRegex(ValueError, "unknown branch"):
+                    invoke(dict(op="inspect-scoped", branch=absent))
 
 
 if __name__ == "__main__":
