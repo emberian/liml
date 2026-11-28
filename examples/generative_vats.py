@@ -3,7 +3,9 @@
 Run with python3 examples/generative_vats.py on a host with Agda, cubical-0.9
 and Candle configured. The source vat publishes ordinary authored syntax.
 The CakeML worker computes the debts; the donor chooses its witness from
-its own catalog and the receiver replays the Candle certificate.
+its own catalog and the receiver replays the Candle certificate. After the
+regraft, a fresh cut supplies standing grants for both ticket facts. Two
+writers stage against that cut, and recutting its owner blocks the second.
 """
 from pathlib import Path
 import sys
@@ -27,7 +29,7 @@ REMOTE, RETURNED = [1, 10, 9], [0, 10, 8]
 
 
 def authority():
-    return dict(policy(*ISSUE), proof_rules=[
+    return dict(policy(*ISSUE, [0, 20, 6]), proof_rules=[
         {"ground": fact[:2], "provider": {"world": DONOR, "root": CATALOG},
          "cases": [[case, [fact[2]]]]}
         for case, fact in enumerate((REMOTE, RETURNED), 61)])
@@ -50,13 +52,36 @@ def select(mesh, head):
     return mesh.invoke(HOME, {"op": "select-generative", "branch": FRAME, "ticket": head["ticket"], "reply": 9})
 
 
-def readout(mesh, cut, branch=QUERY):
+def readout(mesh, cut, branch=QUERY, *, protect=False):
     signature = {"read": ("Nat", "Nat")}
-    body = call("read", var("reply"), "callback", {"return": {"add": [100, var("callback")]}})
-    score = OperationProgram.compile({"reply": "Nat"}, signature, "Nat", body)
+    payload = {"add": [100, var("callback")]}
+    result = {"pair": [{"eq": [var("callback"), 4]}, payload]} if protect else payload
+    body = call("read", var("reply"), "callback", {"return": result})
+    score = OperationProgram.compile({"reply": "Nat"}, signature, ("Pair", "Bool", "Nat") if protect else "Nat", body)
     source = {"leaves": signature, "programs": [["readout", score.source()]]}
     return mesh.invoke(HOME, {"op": "start-environment-query", "branch": branch, "stage": 2,
                               "source": source, "query": "readout", "argument": 9, "cut": cut})
+
+
+def guarded_writes(mesh, cut, owner, live):
+    # Both writes have their own key and grant. They cite the same completed
+    # judgment that the regrafted callback returned ticket 4.
+    gate = readout(mesh, cut, QUERY + 2, protect=True)
+    assert gate["value"] == [True, 104]
+    history = 75
+    mesh.invoke(HOME, {"op": "publish-history", "root": history, "events": [], "edges": []})
+    for writer, key in ((52, 62), (53, 63)):
+        stage = {"history": history, "level": 0, "group": 0, "quantifier": "all",
+                 "query": QUERY + 2, "key": key, "cite": []}
+        mesh.invoke(HOME, {"op": "start", "branch": writer, "program": [{"stage": stage}, {"regraft": {}}]})
+        mesh.invoke(HOME, {"op": "grant", "branch": writer, "key": key})
+        assert mesh.advance(HOME, writer)["op"] == "stage"
+    accepted = mesh.advance(HOME, 52)["target"]
+    assert accepted["value"] == 104 and accepted["query"]["proof"] == gate["proof"]
+    set_cut(mesh, HOME, SCOPE, owner, live, policy())
+    refusal = mesh.advance(HOME, 53)
+    assert refusal["reason"] == "query-revoked" and mesh.invoke(HOME, {"op": "target", "key": 63}) is None
+    return {"committed": accepted["value"], "refused": refusal["reason"]}
 
 
 def rejected(reason, action):
@@ -100,6 +125,13 @@ def run(directory):
         assert partial["debts"] == [RETURNED]
         complete = mesh.route_generative(HOME, FRAME, partial["ticket"], RETURNED)
         assert complete["status"] == "done" and complete["result"] == [3, 10, 10, 9, 8, 8, 3]
+        explanation = mesh.invoke(HOME, {"op": "explain-generative", "branch": FRAME, "ticket": complete["ticket"]})
+        standing = [row["fact"] for row in explanation["premises"] if row["via"] == "standing"]
+        proved = [row["receipt"] for row in explanation["premises"] if row["via"] == "candle"]
+        assert explanation["result"] == complete["result"] and len(explanation["premises"]) == 4
+        assert standing == ISSUE and [proof["fact"] for proof in proved] == [REMOTE, RETURNED]
+        assert all(proof["question"]["world"] == DONOR and proof["question"]["root"] == CATALOG
+                   and proof["event_sha256"] == proof["proof"]["event_sha256"] for proof in proved)
         observed = mesh.invoke(HOME, {"op": "renew-environment-query", "branch": QUERY,
                                       "ticket": waiting["ticket"], "cut": cut})
         assert observed["status"] == "done" and observed["value"] == 108
@@ -146,10 +178,12 @@ def run(directory):
         final_cut = [{"query": "read", "generative": {"world": HOME, "branch": FRAME,
                                                        "ticket": captured["ticket"], "component": "callback"}}]
         assert readout(mesh, final_cut, QUERY + 1)["value"] == 104
+        writes = guarded_writes(mesh, final_cut, restored, restored_policy)
 
     return {"issue_debts": pending["debts"], "after_one_proof": partial["debts"],
             "native_result": complete["result"], "derived_readout": observed["value"],
-            "fork_debts": child["debts"], "clock_rejection": stale, "revoked": revoked,
+            "necessary_standing": standing, "candle_facts": [proof["fact"] for proof in proved],
+            "write": writes, "fork_debts": child["debts"], "clock_rejection": stale, "revoked": revoked,
             "restored_clock_result": replay["result"], "regrafted_result": captured["result"]}
 
 
