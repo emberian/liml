@@ -1,7 +1,9 @@
 """Higher-order closure transport, pool hygiene, and decorated native invocation traces."""
 from copy import deepcopy
 from pathlib import Path
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +13,7 @@ from calculus.check import load
 from calculus.conversion_functions import (apply_package, form_package, link_checkpoint, mark_trace,
                                            package_type, package_words, read_package)
 from calculus.script import execute, initial_checkpoint
+from runtime import json_words
 from examples.historical_conversion import IDLE_OFFER, RETURN, SOURCE, SWAP_OFFER, WARRANT
 
 
@@ -74,6 +77,26 @@ class ConversionFunctionTests(unittest.TestCase):
         r = execute(link_checkpoint(script, self.idle), self.facts, 1)
         self.assertEqual(r["words"], RETURN)
         self.assertEqual(r["trace"][0]["origin"], SWAP_OFFER)
+
+    def test_next_cli_invocation_cannot_name_private_captures_as_relative_history(self):
+        outer = form_package({"script": "id"}, [self.swap[0]])
+        history = self.idle
+        done = mark_trace(execute(link_checkpoint(outer, history), self.facts, 1), len(history), 1)
+        self.assertEqual(done["live_frames"], len(history))
+        # Depth len(history) would physically reach outer's private swapped offer.
+        source = {"do": [{"addr": {"past": len(history) - 1}}, {"return": 21}]}
+        inner = form_package(source, [])
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "outer.json").write_text(json_words.dumps(done))
+            (path / "inner.json").write_text(json_words.dumps({"type": "Script", "words": package_words(inner)}))
+            (path / "facts.json").write_text(json_words.dumps(self.facts))
+            command = [sys.executable, "-m", "calculus.conversion_functions", "run", str(path / "inner.json"),
+                       "--live", str(path / "outer.json"), "--facts", str(path / "facts.json"), "--budget", "1"]
+            process = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
+            self.assertEqual(process.returncode, 1, process.stderr)
+            result = json_words.loads(process.stdout)
+            self.assertEqual((result["status"], result["remaining_fuel"], result["trace"]), ("missing-cut", 1, []))
 
     def test_typecheck_latent_bodies_environments_and_fuel(self):
         identity = {"lam": ["Script", {"var": 0}]}

@@ -217,7 +217,7 @@ def mark_trace(result, initial_live_length, pool_length):
         ref = decode_ref(phase_word(event["phase"]), live, size)
         trace.append(dict(event, source_phase=_reference_name(ref)))
         live += 1
-    marked = dict(result, trace=trace)
+    marked = dict(result, trace=trace, live_frames=live)
     if result["status"] != "done":
         checkpoint = result["checkpoint"]
         row = checkpoint["code"][checkpoint["pc"]]
@@ -235,7 +235,13 @@ def _load_value(path):
 def _history(path):
     saved = load(path)
     image = saved.get("checkpoint", saved)
-    return sequence(fields(image, ["code", "history", "path", "pc"])["history"], "caller history")
+    history = sequence(fields(image, ["code", "history", "path", "pc"])["history"], "caller history")
+    if "live_frames" in saved:
+        live = nat(saved["live_frames"])
+        if not len(image["path"]) < live <= len(history):
+            raise ValueError("invalid live frame count in portable invocation")
+        return history[:live]
+    return history
 
 
 def main():
