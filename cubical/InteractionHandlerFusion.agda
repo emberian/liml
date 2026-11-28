@@ -40,6 +40,27 @@ module Compose {ℓ} {S T V : RP.Signature ℓ ℓ ℓ} (L : A.Adapter S T) (R :
     H.Between.Handler.interpret Algebra.composed k o
   finite-agrees (_ , _ , _) _ = refl
 
+  finite-path : finite fused ≡ Algebra.composed
+  H.Between.Handler.State (finite-path i) = Memory fused
+  H.Between.Handler.interpret (finite-path i) k o = finite-agrees k o i
+
+  private
+    module Left = H.Between.Using S T (finite L)
+    module Compiled = H.Between.Using S V (finite fused)
+
+  -- The finite resident interpreter and the guarded live interpreter
+  -- share the compiler. This law applies to arbitrary dependent result
+  -- types and effectful tails, including programs installed at a cut.
+  programs : ∀ {a b c s t z} {X : World S → Type a} {Y : World T → Type b} {Z : World V → Type c}
+    (p : P.Program X s) (h : Memory L s t) (k : Memory R t z)
+    (f : Left.Tail X Y) (g : Right.Tail Y Z) →
+    Compiled.runWith p (t , h , k) (λ s z (t , h , k) x → Right.runWith (f s t h x) k g)
+      ≡ Right.runWith (Left.runWith p h f) k g
+  programs p h k f g =
+    (λ i → H.Between.Using.runWith S V (finite-path i) p (_ , h , k)
+       (λ s z (t , h , k) x → Right.runWith (f s t h x) k g))
+    ∙ Algebra.fusion p h k f g
+
   module Both = A.Run fused
   module Finite = Algebra
 
