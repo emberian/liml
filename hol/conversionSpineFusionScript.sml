@@ -164,3 +164,54 @@ Theorem csf_trans:
   csf_equivalent c f s e h u
 Proof metis_tac[csf_equivalent_def]
 QED
+
+(* A client can choose its next input, change its own private memory, or
+   stop after inspecting the complete transcript through the present cut. *)
+Definition csf_client_def:
+  csf_client cut step decide 0 s memory hist = hist ++ [INL (cut s)] /\
+  csf_client cut step decide (SUC n) s memory hist =
+    let seen = hist ++ [INL (cut s)] in
+    case decide memory seen of NONE => seen | SOME (i,newmem) =>
+      let seen' = seen ++ [INR (FST (step s i))] in
+      case SND (step s i) of NONE => seen' | SOME t =>
+        csf_client cut step decide n t newmem seen'
+End
+
+Theorem csf_adaptive_sound:
+  !n s t memory hist.
+    csf_equivalent cut step s cut' step' t ==>
+    csf_client cut step decide n s memory hist =
+    csf_client cut' step' decide n t memory hist
+Proof
+  Induct >> rpt gen_tac >> disch_then (assume_tac o ONCE_REWRITE_RULE [csf_unfold]) >>
+  fs[csf_law_def,csf_client_def,LET_THM] >>
+  Cases_on `decide memory (hist ++ [INL (cut' t)])` >> simp[] >>
+  PairCases_on `x` >> simp[] >> first_x_assum (qspec_then `x0` mp_tac) >>
+  Cases_on `SND (step s x0)` >> Cases_on `SND (step' t x0)` >> simp[]
+QED
+
+Definition csf_script_def:
+  csf_script [] seen = NONE /\ csf_script (i::rest) seen = SOME (i,rest)
+End
+
+Theorem csf_client_script:
+  !inputs s hist. csf_client cut step csf_script (LENGTH inputs) s inputs hist =
+                  hist ++ csf_trace cut step s inputs
+Proof
+  Induct >> simp[csf_client_def,csf_script_def,csf_trace_def,LET_THM] >>
+  rpt gen_tac >> Cases_on `SND (step s h)` >> simp[]
+QED
+
+(* List memory is sufficient for completeness because it can hold a fixed
+   input experiment. Soundness above allows any type of client memory. *)
+Theorem csf_adaptive_exact:
+  csf_equivalent cut step s cut' step' t <=>
+  !decide n (memory:'i list).
+    csf_client cut (step:'s -> 'i -> 'o # 's option) decide n s memory [] =
+    csf_client cut' step' decide n t memory []
+Proof
+  eq_tac >- metis_tac[csf_adaptive_sound] >>
+  strip_tac >> simp[csf_equivalent_def] >> gen_tac >>
+  first_x_assum (qspecl_then [`csf_script`,`LENGTH inputs`,`inputs`] mp_tac) >>
+  simp[csf_client_script]
+QED
