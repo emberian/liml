@@ -58,6 +58,55 @@ class LiveStateWire(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.state._ask([2, 1], lambda reply: True)
 
+    def test_a_token_captured_before_a_revocation_is_refused_after_the_regrant(self):
+        grant, world, authority, key = 5, 1, 2, 3
+        self.assertEqual(self.state.law_read(grant), (0, True))
+        token = (grant, world, authority, key, 0)
+        self.assertEqual(self.state.regraft(*token, 1, True, [8, 9]), (3, 0))
+        self.assertEqual(self.state.regraft(*token, 0, False, [8, 9]), (4, 0))
+        self.assertEqual(self.state.regraft(grant, world + 1, authority, key, 0, 0, False, [8]), (4, 0))
+        self.assertEqual(self.state.object_read(key), (0, []))
+        self.assertEqual(self.state.regraft(*token, 0, True, [8, 9]), (0, 1))
+        self.assertEqual(self.state.regraft(*token, 0, True, [7]), (3, 1))
+        self.assertEqual(self.state.object_read(key), (1, [8, 9]))
+        self.assertEqual(self.state.law(grant, False), (1, False))
+        self.assertEqual(self.state.regraft(*token, 1, True, [7]), (2, 1))
+        self.assertEqual(self.state.regraft(grant, world, authority, key, 1, 1, True, [7]), (2, 1))
+        self.assertEqual(self.state.law(grant, True), (2, True))
+        for _ in range(2):
+            self.assertEqual(self.state.regraft(*token, 1, True, [7]), (2, 1))
+        self.assertEqual(self.state.regraft(grant, world, authority, key, 1, 1, True, [7]), (2, 1))
+        self.assertEqual(self.state.object_read(key), (1, [8, 9]))
+        self.assertEqual(self.state.regraft(grant, world, authority, key, 2, 1, True, []), (0, 2))
+        self.assertEqual(self.state.object_read(key), (2, []))
+        self.assertEqual(self.state.object_read(key + 1), (0, []))
+
+    def test_an_accepted_custody_turn_spends_its_epoch(self):
+        endpoint = 4
+        self.assertIsNone(self.state.owner_read(endpoint))
+        self.assertIsNone(self.state.advance(endpoint, 7, 0, [2]))
+        self.assertTrue(self.state.claim(endpoint, 7, [1]))
+        self.assertFalse(self.state.claim(endpoint, 8, [1]))
+        self.assertEqual(self.state.owner_read(endpoint), (7, 0, [1]))
+        self.assertIsNone(self.state.advance(endpoint, 8, 0, [2]))
+        self.assertIsNone(self.state.advance(endpoint, 7, 1, [2]))
+        self.assertEqual(self.state.advance(endpoint, 7, 0, [2]), 1)
+        self.assertIsNone(self.state.advance(endpoint, 7, 0, [3]))
+        self.assertIsNone(self.state.delegate(endpoint, 7, 0, 9))
+        self.assertEqual(self.state.owner_read(endpoint), (7, 1, [2]))
+        self.assertEqual(self.state.delegate(endpoint, 7, 1, 9), 2)
+        self.assertEqual(self.state.owner_read(endpoint), (9, 2, [2]))
+        for epoch in (0, 1, 2):
+            self.assertIsNone(self.state.advance(endpoint, 7, epoch, [3]))
+        self.assertIsNone(self.state.delegate(endpoint, 9, 1, 7))
+        self.assertEqual(self.state.advance(endpoint, 9, 2, []), 3)
+        # The empty session is closed. Its owner cannot reopen it.
+        self.assertIsNone(self.state.advance(endpoint, 9, 3, [1]))
+        self.assertIsNone(self.state.delegate(endpoint, 9, 3, 7))
+        self.assertEqual(self.state.owner_read(endpoint), (9, 3, []))
+        self.assertEqual(self.state.exchange([10, endpoint, 9, 3, 0]), [2])
+        self.assertEqual(self.state.exchange([10, endpoint, 9, 3, 2, 1]), [2])
+
 
 class CheckedRouteTests(unittest.TestCase):
     def test_turn_produces_only_the_live_view_patch(self):
