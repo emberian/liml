@@ -3,23 +3,14 @@ module ReflectedIdentity where
 
 open import Cubical.Foundations.Prelude
 import ReflectedJudgments
+import ReflectedTermIdentity
 
 module Reflection {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
   module R = ReflectedJudgments.Tower Atom Edge
   module L = R.L
 
-  -- Eliminate the GENERATED identity of two lower terms into their own
-  -- object-language identity type. In particular this works for a witness
-  -- obtained as the last response in a dependent resident conversation.
-  internal : ∀ {Γ a} {s t : L.Tm Γ a} → s ≡ t → L.Tm Γ (L.idT a s t)
-  internal {Γ} {a} {s} = J (λ t _ → L.Tm Γ (L.idT a s t)) (L.same s)
-
-  internal-refl : ∀ {Γ a} (s : L.Tm Γ a) → internal (refl {x = s}) ≡ L.same s
-  internal-refl {Γ} {a} s = JRefl (λ t _ → L.Tm Γ (L.idT a s t)) (L.same s)
-
-  internal-square : ∀ {Γ a} {s t : L.Tm Γ a} {p q : s ≡ t} →
-                    p ≡ q → L.Tm Γ (L.idT (L.idT a s t) (internal p) (internal q))
-  internal-square h = internal (cong internal h)
+  module Id = ReflectedTermIdentity.Identity Atom Edge
+  open Id public using (internal; internal-refl; internal-square)
 
   abstract
     -- Build actual lower proof code from the particular upper program's
@@ -37,10 +28,7 @@ module Reflection {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) wh
               (point : Atom → X) (path : (a b : Atom) → Edge a b → point a ≡ point b) where
     module M = L.Model X F policy point path
 
-    exact : ∀ {Γ a} {s t : L.Tm Γ a} (p : s ≡ t) (γ : M.Env Γ) →
-            M.val (internal p) γ ≡ cong (λ z → M.val z γ) p
-    exact {s = s} p γ = J (λ t e → M.val (internal e) γ ≡ cong (λ z → M.val z γ) e)
-                          (cong (λ z → M.val z γ) (internal-refl s)) p
+    open Id.Read X F policy point path public using (exact)
 
     use-witness : ∀ {Γ a} {s t : L.Tm Γ a} (p : s ≡ t) (b : L.Ty (Γ L.▻ a))
                   (u : L.Tm Γ (L.pull b (L.single s))) (γ : M.Env Γ) →
