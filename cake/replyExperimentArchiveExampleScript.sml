@@ -25,3 +25,23 @@ in
       Unavailable {right_read,...} => ignore (save_thm ("rea_revoked_archive",right_read))
     | _ => raise Fail "the second receiver cannot re-admit this flight"
 end
+
+(* Supply independently received clocks and the open affine continuation.
+   The sender extracts the ground address after two sends from the actual
+   frames, then exhibits which donation lets both receivers finish. *)
+local
+  open replyExperimentArchiveLib
+  fun quote_checkpoint schema flight =
+    {archive= ``rp_archive 203 [] ^schema ^flight``,cut= ``ffx_cut``}
+  val left = quote_checkpoint ``rxe_left`` ``ffx_flight 2 [T;F]``
+  val right = quote_checkpoint ``rxe_right`` ``ffx_flight 3 [F;T]``
+in
+  val _ = case COMPARE left right of
+      Different {tape,separation,left_replay,right_replay,...} =>
+        if aconv tape ``[RPASend 0; RPASend 17; RPADonate [(5,17,0)]; RPASend 0]`` then
+          (ignore (save_thm ("rea_affine_separation",separation));
+           ignore (save_thm ("rea_affine_left_replay",left_replay));
+           ignore (save_thm ("rea_affine_right_replay",right_replay)))
+        else raise Fail "expected the least numerical witness and its dependent funding"
+    | _ => raise Fail "the paired affine continuations should separate"
+end
