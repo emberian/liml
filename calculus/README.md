@@ -12,6 +12,21 @@ python3 -m calculus.check calculus/examples/convert-ground.json
 
 Each context and argument list is newest first. A variable in a context entry refers to that entry's older tail. The declared result and the term refer to the whole context. A let body's variable 0 refers to the let-bound value. A type is `"Nat"` or `{"ground": [root, statement]}` with two natural-valued terms. Terms are single-key objects with `var`, `lit`, `add`, `let`, `known`, or `seal`. A `known` literal cites three naturals, the root, statement and proof. A `seal` checks the indices on an existing evidence term.
 
+## Carry a generative request between vats
+
+A closed Agda symbol of type `List ℕ` can supply the image words. The exporter checks its type in a safe wrapper and normalizes it with Agda. The native worker opens the image at issue, then reopens the saved offer when a new reply and a new fact table arrive. Only the export step needs Agda and cubical-0.9.
+
+```sh
+python3 -m calculus.generative_frame export cubical/GenerativeNativeImage.agda example -o image.json
+python3 -m calculus.generative_frame issue image.json --fact 0 10 4 --fact 1 10 5 -o offer.json
+python3 -m calculus.generative_frame deliver offer.json --reply 9 \
+    --fact 0 10 4 --fact 1 10 5 --fact 1 10 9 --fact 0 10 8
+```
+
+The result `[3,10,10,9,8,8,3]` records the source and destination keys, remote reply, transported reply, callback output and clock code after the success tag. Omit the current fact `(0,10,8)` and the worker returns `[2]` with exit status 1. Malformed input at the native boundary returns `[0]`. A refusal preserves any existing output file. Use `-I DIR` for additional Agda module roots and `CUBICAL_DIR` for an unregistered cubical-0.9 checkout. An exported list can also come from a trusted hand-written module. Native checking still runs over its contents.
+
+For a frame authored as an untyped tree, the `compile` command takes JSON and invokes the Cubical source checker. [Source grammar and a complete example](GENERATIVE-FRAMES.md)
+
 ## Run a resident on a Candle receipt
 
 Use a saved capture containing `claim.json` and `certificate.json`. To produce one with the repository's two vats and a configured Candle backend, run the first command with a fresh directory.
