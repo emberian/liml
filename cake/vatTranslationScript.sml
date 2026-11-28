@@ -292,6 +292,32 @@ val _ = map translate [
   fieldRegraftServiceTheory.frg_serve_def, fieldRegraftServiceTheory.frg_wire_def
 ];
 
+(* Portable certificates of observations over completions and donated facts. *)
+val _ = List.app (ignore o translate o REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO]) [
+  residentCalculusTheory.rc_sem_type_def,
+  replyProtocolObservationTheory.rpo_address_def,replyProtocolObservationTheory.rpo_event_def,
+  replyProtocolObservationTheory.rpo_describe_def,replyProtocolObservationTheory.rpo_at_def,
+  holeDonationTheory.hd_residue_def,holeDonationTheory.hd_outstanding_def,holeDonationTheory.hd_probe_def,
+  holeProtocolTheory.hp_env_def,holeProtocolTheory.hp_term_def,holeProtocolTheory.hp_type_def,
+  holeProtocolTheory.hp_ground_def,holeProtocolTheory.hp_fact_def,holeProtocolTheory.hp_field_def,
+  holeProtocolTheory.hp_addr_def,holeProtocolTheory.hp_expose_def,holeProtocolTheory.hp_run_def,
+  holeProtocolTheory.hp_build_def,holeProtocolTheory.hp_compile_def,holeProtocolTheory.hp_pack_def,
+  rich_listTheory.REPLICATE, listTheory.FIND_thm, holeFutureCertificateTheory.hfc_locals_def,holeFutureCertificateTheory.hfc_enter_def,
+  holeFutureCertificateTheory.hfc_view_def,
+  holeFutureUniformTheory.hfu_number_def, holeFutureUniformTheory.hfu_learn_def,
+  holeFutureUniformTheory.hfu_same_def, holeFutureUniformTheory.hfu_guard_def,
+  holeFutureUniformTheory.hfu_terms_def, holeFutureUniformTheory.hfu_head_terms_def,
+  holeFutureUniformTheory.hfu_components_def, holeFutureUniformTheory.hfu_val_def,
+  holeFutureUniformTheory.hfu_addr_def, holeFutureUniformTheory.hfu_fact_def,
+  holeFutureUniformTheory.hfu_descriptor_def, holeFutureUniformTheory.hfu_leaf_def,
+  holeFutureUniformTheory.hfu_tree_def, holeFutureUniformTheory.hfu_check_def,
+  holeFutureWordsTheory.hfw_address_def,holeFutureWordsTheory.hfw_event_def,
+  holeFutureWordsTheory.hfw_facts_def,holeFutureWordsTheory.hfw_screen_def,
+  holeFutureWordsTheory.hfw_descriptor_def,holeFutureWordsTheory.hfw_context_def,
+  holeFutureWordsTheory.hfw_slots_def,holeFutureWordsTheory.hfw_decode_def,
+  holeFutureWordsTheory.hfw_claim_def, holeFutureWordsTheory.hfw_neg_check_def,holeFutureWireTheory.hfw_serve_def,
+  holeFutureWireTheory.hfw_wire_def];
+
 val _ = next_ml_names := ["vat_wire"];
 val wire_cert = translate vatWireTheory.vat_wire_def;
 (* Keep the machine's total calling convention observable here. A translation
