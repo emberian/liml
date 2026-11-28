@@ -1,4 +1,4 @@
-"""Move sealed generative callbacks and route their addressed Candle questions."""
+"""Route pre-issue cursor forks, sealed callbacks and addressed Candle questions."""
 
 from calculus.notation import fields, nat, sequence
 from candle.common import validate_claim
@@ -8,9 +8,12 @@ from .capsule_store import digest, packed
 GENERATIVE_PRIVATE = frozenset({
     "seal-generative", "install-generative", "answer-generative",
     "recall-generative", "deliver-generative",
+    "export-generative-cursor", "install-generative-cursor", "request-generative-resume",
+    "derive-generative-resume", "issue-generative-resume",
 })
 GENERATIVE_ROUTES = frozenset({
     "carry-generative", "send-generative", "receive-generative", "route-generative",
+    "carry-generative-cursor", "resume-generative-cursor",
 })
 
 
@@ -37,7 +40,77 @@ def _check_reply(reply, question):
         raise ValueError("generative donor has no matching reply for this full question")
 
 
+def _cursor_origin(record):
+    origin = fields(record["origin"], ["world", "root"])
+    nat(origin["world"])
+    nat(origin["root"])
+    return origin
+
+
 class GenerativeRoutes:
+    def carry_generative_cursor(self, world, root, target, as_root):
+        """Copy the pre-issue checkpoint while retaining its original author address."""
+        for address in (world, root, target, as_root):
+            nat(address)
+        if world not in self.members or target not in self.members:
+            raise ValueError("generative cursor custody requires configured members")
+        envelope = self._send(world, {"op": "export-generative-cursor", "root": root})
+        fields(envelope, ["world", "root", "origin", "checkpoint", "digest"])
+        if (nat(envelope["world"]), nat(envelope["root"])) != (world, root):
+            raise ValueError("checkpoint was exported from a different cursor root")
+        origin = _cursor_origin(envelope)
+        checkpoint = envelope["checkpoint"]
+        if not isinstance(checkpoint, dict) or any(
+                nat(checkpoint.get(k)) != origin[k] for k in ("world", "root")):
+            raise ValueError("exported cursor checkpoint differs from its original author or root")
+        if envelope["digest"] != digest({k: v for k, v in envelope.items() if k != "digest"}):
+            raise ValueError("cursor envelope differs from the exporting vat's digest")
+        installed = self._send(target, {"op": "install-generative-cursor", "root": as_root,
+                                        "envelope": envelope})
+        expected = {"world": target, "root": as_root, "origin": origin,
+                    "checkpoint_digest": digest(checkpoint)}
+        if packed(installed) != packed(expected):
+            raise ValueError("receiving cursor root does not retain the exported checkpoint")
+        return installed
+
+    def resume_generative_cursor(self, world, root, branch, owner, extension, regraft=None, further=None):
+        """Have the original author reopen the cursor, then issue at the receiving cut."""
+        for address in (world, root, branch):
+            nat(address)
+        if world not in self.members:
+            raise ValueError("generative cursor has no configured receiving vat")
+        request = {"op": "request-generative-resume", "root": root,
+                   "branch": branch, "owner": owner, "extension": extension}
+        if regraft is not None:
+            request["regraft"] = regraft
+        if further is not None:
+            request["further"] = further
+        q = self._send(world, request)
+        fields(q, ["world", "root", "branch", "origin", "checkpoint_digest", "owner_digest",
+                   "extension", "regraft", "further"])
+        origin = _cursor_origin(q)
+        expected = {"world": world, "root": root, "branch": branch, "owner_digest": digest(owner),
+                    "extension": extension, "regraft": regraft, "further": [] if further is None else further}
+        if packed({k: q[k] for k in expected}) != packed(expected):
+            raise ValueError("receiving vat requested a different cursor continuation or owner")
+        author = origin["world"]
+        if author not in self.members:
+            raise ValueError("the original cursor author has no configured vat")
+        derived = self._send(author, {"op": "derive-generative-resume", "question": q})
+        fields(derived, ["question", "publication"])
+        if packed(derived["question"]) != packed(q):
+            raise ValueError("author's cursor publication answers a different resume request")
+        publication = derived["publication"]
+        if not isinstance(publication, dict) or nat(publication.get("world")) != author:
+            raise ValueError("resumed publication came from another cursor author")
+        issued = self._send(world, {"op": "issue-generative-resume", "owner": owner,
+                                    "question": q, "publication": publication})
+        parent = {"kind": "generative-cursor-resume/1", "world": world, "root": root,
+                  "origin": origin, "checkpoint_digest": q["checkpoint_digest"], "question_digest": digest(q)}
+        if not isinstance(issued, dict) or packed(issued.get("parent")) != packed(parent):
+            raise ValueError("receiving branch lost the addressed cursor continuation")
+        return issued
+
     def carry_generative(self, world, branch, root, target, child, owner):
         """Install a frozen offer or selected callback with its exact source pin."""
         for address in (world, branch, root, target, child):
@@ -90,7 +163,14 @@ class GenerativeRoutes:
 
     def generative_route(self, request):
         op = request["op"]
-        if op == "carry-generative":
+        if op == "resume-generative-cursor":
+            required = ["world", "root", "branch", "owner", "extension"]
+            fields(request, ["op", *required], ["regraft", "further"])
+            return self.resume_generative_cursor(*(request[key] for key in required),
+                                                 regraft=request.get("regraft"), further=request.get("further"))
+        if op == "carry-generative-cursor":
+            names, route = ["world", "root", "target", "as_root"], self.carry_generative_cursor
+        elif op == "carry-generative":
             names = ["world", "branch", "root", "target", "child", "owner"]
             route = self.carry_generative
         elif op in ("send-generative", "route-generative"):
