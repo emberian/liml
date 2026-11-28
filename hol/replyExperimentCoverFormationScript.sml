@@ -1,6 +1,6 @@
 Theory replyExperimentCoverFormation
 Ancestors
-  replyExperimentCoverSource holeProtocol replyProtocolObservation replyProtocolCut replyProtocol residentCalculus
+  replyExperimentCover replyExperimentCoverSource replyAdaptive holeProtocol replyProtocolObservation replyProtocolCut replyProtocol residentCalculus
   residentConvertedTyping residentConversion requestTransport presentationAdmission
   list rich_list arithmetic pair option combin
 
@@ -90,4 +90,38 @@ Proof
        cv_infer_def,hp_raw_if] >>
   Cases_on `hp_raw (rec_compile p) vs xs` >> simp[hp_push_def] >>
   PairCases_on `x` >> simp[hp_push_def,nub_def]
+QED
+
+(* A static quotient of reply values must preserve visible results and
+   admission at every cut. These two residents violate the obligations
+   separately. The ground field returns the same constant either way. *)
+Triviality rec_echo_view:
+  rpa_pin [] [] (RPRead RNat (RPReturn RNat (RVar 0))) [] ([x],[]) =
+    RPOOpen (RPOResult NONE x)
+Proof EVAL_TAC
+QED
+
+Theorem rec_echo_no_finite_cover:
+  !tags. ~rec_covered tags (rpa_pin [] [] (RPRead RNat (RPReturn RNat (RVar 0))) [])
+Proof
+  gen_tac >> strip_tac >> fs[rec_covered_def] >>
+  qspec_then `tags` strip_assume_tac (GEN_ALL rec_fresh_witness) >>
+  first_x_assum (qspecl_then [`[x]`,`[rec_pick tags x]`,`[]`] mp_tac) >>
+  simp[rec_echo_view]
+QED
+
+Triviality rec_ground_view:
+  rpa_pin [] [] (RPRead (RGround (RLit 0) (RLit 0)) (RPReturn RNat (RLit 7)))
+    [] ([],[(0,0,x)]) = RPOOpen (RPOField (SOME (0,0)))
+Proof EVAL_TAC
+QED
+
+Theorem rec_ground_no_finite_cover:
+  !tags. ~rec_covered tags
+    (rpa_pin [] [] (RPRead (RGround (RLit 0) (RLit 0)) (RPReturn RNat (RLit 7))) [])
+Proof
+  gen_tac >> strip_tac >> fs[rec_covered_def] >>
+  qspec_then `tags` strip_assume_tac (GEN_ALL rec_fresh_witness) >>
+  first_x_assum (qspecl_then [`[]`,`[(0,0,x)]`,`SOME (0,0)`,`x`] mp_tac) >>
+  simp[rec_ground_view]
 QED

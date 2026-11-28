@@ -27,6 +27,14 @@ Proof simp[rec_pick_def,rec_alphabet_def,MEM_nub,rec_equal_def] >> rw[] >>
   metis_tac[rec_bound,DECIDE ``~(SUC n <= n)``]
 QED
 
+Theorem rec_fresh_witness:
+  ?x. rec_pick tags x <> x /\ rec_equal tags x (rec_pick tags x)
+Proof
+  qexists_tac `SUC (SUC (SUM tags))` >>
+  `~MEM (SUC (SUC (SUM tags))) tags` by metis_tac[rec_bound,DECIDE ``~(SUC (SUC n) <= n)``] >>
+  conj_tac >- simp[rec_pick_def] >> metis_tac[rec_pick_class]
+QED
+
 Theorem rec_classes_exact:
   rec_equal tags x y <=> rec_pick tags x = rec_pick tags y
 Proof
