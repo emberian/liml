@@ -113,8 +113,11 @@ private
                           (ua (rotate z)) (lift base , tt*))
                 ∙ uaβ (rotate z) base ∙ right-unit z
 
+delivered-loop : LiveSheet → base ≡ base
+delivered-loop surface = subst (λ z → z ≡ z) (output-line base) (cong delivered surface)
+
 read-delivery : LiveSheet → ℤ
-read-delivery surface = C.winding (subst (λ z → z ≡ z) (output-line base) (cong delivered surface))
+read-delivery surface = C.winding (delivered-loop surface)
 
 delivers : (n : ℤ) → read-delivery (live n) ≡ n
 delivers n = cong C.winding (fromPathP {A = λ i → output-line base i ≡ output-line base i}
