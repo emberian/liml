@@ -1,5 +1,5 @@
 Theory holeResidentAdmission
-Ancestors holeResident holeObservation holeResidual holeProtocol
+Ancestors holeDonation holeResident holeObservation holeResidual holeProtocol
   replyProtocolObservation replyProtocol residentCalculus
 
 (* Slot one already contains a ground reply. Its statement must be admitted
@@ -31,3 +31,19 @@ val _ = case #verdict (holeResidentLib.RUN {arity=1,permit=``λw:num list. F``,
                  program= #program args,channel=``hpo_preview``}) of
     holeResidentLib.Inconsistent proof => ignore (save_thm ("hpr_held_impossible",proof))
   | _ => raise Fail "empty family of completions";
+
+(* The cut-robust operation finds the latent difference without being told
+   which statement to donate. *)
+val _ = case #stability (holeResidentLib.FUTURE
+  {arity=1,program= #program args,permit= #permit args,base=``[]:(num#num#num) list``}) of
+    holeResidentLib.Distinguished {gift,proof,least,...} =>
+      if aconv gift ``[(4n,8n,11n)]`` then
+        (ignore (save_thm ("hpr_held_separating_donation",proof));
+         ignore (save_thm ("hpr_held_least_donation",least)))
+      else raise Fail "expected the unique missing statement"
+  | _ => raise Fail "an evidence extension should separate 0 from 1";
+
+val _ = case #stability (holeResidentLib.FUTURE
+  {arity=1,program= #program args,permit=``λw:num list. HD w > 0``,base=``[]:(num#num#num) list``}) of
+    holeResidentLib.Stable {proof,...} => ignore (save_thm ("hpr_held_stable_after_each_donation",proof))
+  | _ => raise Fail "positive fillings all select the second branch";
