@@ -149,6 +149,35 @@ short-answer = refl
 long-answer : Protocol.value Repair.program long .fst ≡ false
 long-answer = refl
 
+-- A donor can also grant the permit. Both ways of obtaining it restore
+-- the same source answer, middle and outer worlds, and private memories.
+via-permit : Protocol.Play Repair.program
+via-permit = (inr permit , tt) , inr true , ((true , refl) , refl) , tt*
+
+outcome : Protocol.Play Repair.program → Σ Outside.Stage (H.Adapter.Reply Combined.fused false false)
+outcome p = Protocol.end Repair.program p , Protocol.value Repair.program p
+
+same-outcome : outcome short ≡ outcome via-permit
+same-outcome = refl
+
+same-resident : read (Repair.receipt short) ≡ read (Repair.receipt via-permit)
+same-resident = Repair.repaired short ∙ sym (Repair.repaired via-permit)
+
+was-delegated : Protocol.Play Repair.program → Bool
+was-delegated ((inl _ , _) , _) = false
+was-delegated ((inr _ , _) , _) = true
+
+different-histories : short ≡ via-permit → ⊥
+different-histories h = false≢true (cong was-delegated h)
+
+Permitted = Σ[ p ∈ Protocol.Play Repair.program ] Protocol.value Repair.program p .fst ≡ true
+immediate-permit donor-permit : Permitted
+immediate-permit = short , refl
+donor-permit = via-permit , refl
+
+different-permits : immediate-permit ≡ donor-permit → ⊥
+different-permits h = different-histories (cong fst h)
+
 pause : T.Prefix (react fused (inr true))
 pause = T.event (inr veto , tt) (T.event (inr true) T.here)
 compiled-capture = Fused.capture-repair (resident false) initial-memory (inr true) pause
