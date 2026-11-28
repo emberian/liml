@@ -19,6 +19,7 @@ from calculus.conversion import FRAME_OPS, conversion_packet, conversion_verdict
 from calculus.requests import (case_pairs, growth_branch, growth_packet, growth_verdict,
                                profile, request_packet, term, ticket_receipt, ty)
 from calculus.notation import fields, nat, sequence
+from calculus.regraft import regraft_packet, regraft_verdict
 from calculus.reply import field_packet, field_verdict
 
 
@@ -100,6 +101,8 @@ def packet(doc):
     if not isinstance(doc, dict):
         raise ValueError("expected a judgment")
     op = doc.get("op")
+    if op == "regraft-fields":
+        return regraft_packet(doc)
     if op == "receive-fields":
         return field_packet(doc)
     if op in COORDINATE_OPS:
@@ -203,6 +206,8 @@ def check(doc, *, backend="native", receipt=None, quotation=None, kernel=None):
     else:
         raise ValueError("unknown backend")
     result = {"op": op, "backend": backend}
+    if op == "regraft-fields":
+        return dict(result, **regraft_verdict(doc, reply))
     if op == "receive-fields":
         return dict(result, **field_verdict(doc, reply))
     if op in COORDINATE_OPS:
@@ -269,7 +274,8 @@ def main():
         if args.frame is not None:
             key = {"resume-conversion": "frame", "issue-conversion": "frame",
                    "return-conversion": "issued", "seal-coordinate": "issued",
-                   "return-coordinate": "frame", "observe-coordinate": "frame"}.get(judgment.get("op"))
+                   "return-coordinate": "frame", "observe-coordinate": "frame",
+                   "regraft-fields": "archive"}.get(judgment.get("op"))
             if judgment.get("op") == "receive-fields":
                 key = "issued" if "schema" in judgment else "archive"
             if key is None or key in judgment:

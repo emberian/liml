@@ -51,14 +51,18 @@ def encode_schema(schema):
     return [len(rows), *(word for row in rows for word in (len(row), *row))]
 
 
+def new_field_archive(issued, reply, schema):
+    flight = [nat(x) for x in sequence(issued, "issued")]
+    return [nat(reply), 0, *encode_schema(schema), *flight]
+
+
 def field_packet(doc):
     if "archive" in doc:
         fields(doc, ["op", "archive"], ["facts", "extra"])
         archive = [nat(x) for x in sequence(doc["archive"], "archive")]
     else:
         fields(doc, ["op", "issued", "reply", "schema"], ["facts", "extra"])
-        issued = [nat(x) for x in sequence(doc["issued"], "issued")]
-        archive = [nat(doc["reply"]), 0, *encode_schema(doc["schema"]), *issued]
+        archive = new_field_archive(doc["issued"], doc["reply"], doc["schema"])
     facts = sequence(doc.get("facts", []), "facts")
     extra = [nat(x) for x in sequence(doc.get("extra", []), "extra")]
     return [32, len(facts), len(extra), *profile(facts), *extra, *archive]
