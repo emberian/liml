@@ -28,23 +28,30 @@ def _observation(item, ordinal, row):
              "occurrence": proof["occurrence"]}, hops)
 
 
-def _accept(kernel, program, old, new):
+def open_admission(kernel, program, old, new):
     values = {side + "-" + k: v for side, (row, _) in (("old", old), ("new", new)) for k, v in row.items()}
     routes = {"old-hop": old[1], "new-hop": new[1]}
-    cursor = program.cursor(kernel, values)
-    while isinstance(cursor, OperationCursor):
+    return program.cursor(kernel, values), routes
+
+
+def walk_hops(kernel, cursor, routes):
+    while isinstance(cursor, OperationCursor) and cursor.call.operation in routes:
         hops, i = routes[cursor.call.operation], cursor.call.argument
         cursor = cursor.resume(kernel, (True, hops[i]) if i < len(hops) else (False, (0, 0)))
-    return cursor.value
+    return cursor
+
+
+def _accept(kernel, program, old, new):
+    cursor, routes = open_admission(kernel, program, old, new)
+    return walk_hops(kernel, cursor, routes).value
 
 
 def _section(store, root):
     return observation_arena.at_root(store, store.world, nat(root), section.KIND)
 
 
-def publish(store, req):
-    fields(req, ["op", "root", "current", "position", "obligations"])
-    root, position = nat(req["root"]), nat(req["position"])
+def open_cohort(store, req, operations):
+    position = nat(req["position"])
     target = _section(store, req["current"])
     observation_arena._current(store, target["owner"])
     future = section.selected_class(target, position)
@@ -69,9 +76,15 @@ def publish(store, req):
         if basis is not None and basis != seed:
             raise Refused("the saved continuations refer to different original observations")
         basis = seed
-        program = OperationProgram.compile(INPUTS, OPS, "Bool", entry["accept"])
+        program = OperationProgram.compile(INPUTS, operations, "Bool", entry["accept"])
         saved.append((case, _observation(old, ordinal, row), program))
-    offers = section.basis_rows(target, future, basis)
+    return target, basis, saved, section.basis_rows(target, future, basis)
+
+
+def publish(store, req):
+    fields(req, ["op", "root", "current", "position", "obligations"])
+    root, position, obligations = nat(req["root"]), nat(req["position"]), req["obligations"]
+    target, basis, saved, offers = open_cohort(store, req, OPS)
     observations = [_observation(target, index, row) for index, row in offers]
     cases, common = [], set(range(len(offers)))
     for case, old, policy in saved:

@@ -135,7 +135,8 @@ def handle(store, req):
             return dict(before["result"], offer="unavailable", duplicate=False)
 
     content, answer = _checked_content(store, row, question, carried, edges, reply)
-    installed = {key: row[key] for key in ("query", "argument", "root", "claim", "clock_choice", "section_route", "shared_route") if key in row}
+    installed = {key: row[key] for key in ("query", "argument", "root", "claim", "clock_choice", "section_route",
+                                            "shared_route", "strategy_question") if key in row}
     cut = [installed if r is row else r for r in before["cut"]]
     renew = {"op": "renew-environment-query", "branch": req["branch"], "ticket": before["ticket"], "cut": cut}
     new = environment_store._candidate(store, renew, before, prepared=(row["root"], row["claim"], answer))
