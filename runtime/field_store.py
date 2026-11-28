@@ -394,6 +394,8 @@ def handle(store, branch, state, req):
         return state["completed"]
     if req["op"] == "seal-fields":
         return seal(store, branch, state, req["root"])
+    if req["op"] == "supply-field" and "field_resident" in state:
+        raise ValueError("supply this paired field through its addressed resident")
     if req["op"] in ("supply-field", "tick"):
         return advance(store, branch, state, req)
     raise ValueError("unknown field resident operation")
