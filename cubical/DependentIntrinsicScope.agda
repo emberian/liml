@@ -7,6 +7,7 @@ import PureLambdaNormal as L
 import PureLambdaStructure as St
 import PureLambdaSubstitutions as N
 import DependentIntrinsicTelescope
+import DependentInterfaceNormalization
 
 -- Recover the actual program over only the declarations written after the
 -- seed cut. Its normal code embeds into the semantic scope by the same
@@ -56,3 +57,38 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
   no-key-at-seed : ∀ {Γ} (Ω : P.I.Context Γ) {A : P.I.Family Ω L.key} {x} → P.Expr (P.seed Ω) A x → ⊥
   no-key-at-seed Ω e with L.nf (program e)
   ... | L.atomK n = no-head n
+
+  -- A compact cut keeps the whole world and its live evidence. Arity lookup
+  -- exposes only the authored slots. Families depending on host context,
+  -- including hidden values and paths in that context, still typecheck.
+  compact-cut : (t : P.Tel) → P.I.Context (written t)
+  compact-cut t = P.I.context (P.I.World (P.cut t))
+    (λ γ → P.I.D.renEnv (include t) (P.I.env (P.cut t) γ))
+
+  module Compile {t a} (A : P.I.Family (P.cut t) a) where
+    module Norm = DependentInterfaceNormalization.Model K T
+    module Full = Norm.At (P.cut t) A
+    module Small = Norm.At (compact-cut t) A
+
+    environment-path : ∀ {x} (e : P.Expr t A x) (γ : P.I.World (P.cut t)) →
+      P.I.D.eval (fst x) (P.I.env (P.cut t) γ) ≡
+      P.I.D.eval (program e) (P.I.env (compact-cut t) γ)
+    environment-path e γ = cong (λ s → P.I.D.eval s (P.I.env (P.cut t) γ)) (sym (reconstruct e))
+      ∙ P.I.D.rename-eval (include t) (program e) (P.I.env (P.cut t) γ)
+
+    witnessed : ∀ {x} → P.Expr t A x → Small.Raw
+    witnessed {x} e = program e , λ γ → subst (A γ) (environment-path e γ) (snd x γ)
+
+    executes : ∀ {x} (e : P.Expr t A x) → Full.observe x ≡ Small.observe (witnessed e)
+    executes {x} e i γ = environment-path e γ i , subst-filler (A γ) (environment-path e γ) (snd x γ) i
+
+    readback : ∀ {x} → P.Expr t A x → Small.Normal
+    readback e = Small.normalize (witnessed e)
+
+    normal-code : ∀ {x} (e : P.Expr t A x) →
+      fst (Full.normalize x) ≡ L.renNf (include t) (fst (readback e))
+    normal-code = normalized-scope
+
+    normal-executes : ∀ {x} (e : P.Expr t A x) → Full.observe (Full.emit (Full.normalize x)) ≡
+      Small.observe (Small.emit (readback e))
+    normal-executes {x} e = sym (Full.observes x) ∙ executes e ∙ Small.observes (witnessed e)
