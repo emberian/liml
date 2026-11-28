@@ -2,10 +2,10 @@
 module DependentInterfaceTrackedConversion where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
-open import Cubical.Foundations.HLevels using (isSet→SquareP)
 import DependentInterface
 import DependentInterfaceNormalization
 import PureLambdaFullCoherence
+import PureLambdaMixedCoherence
 import PureLambdaNormal as L
 import PureLambdaStructure as St
 import PureLambdaSoundness as S
@@ -15,35 +15,7 @@ module Model {ℓ} (K T : Type ℓ) where
   module D = I.D
   module N = DependentInterfaceNormalization.Model K T
   module H = PureLambdaFullCoherence.Model K T
-  module G = H.G
-
-  -- Several terms and environments can share a chart. A syntactic
-  -- substitution gives the source variables executable meanings in that chart.
-  graph-eval : ∀ {w Γ a} (t : L.Term Γ a) {γ : D.Env Γ} →
-    G.Env⁺ w γ → H.Graph w a
-  graph-eval {a = a} t {γ} η = D.eval t γ , H.reify a (G.eval⁺ t η)
-
-  graph-sound : ∀ {w Γ a} {t u : L.Term Γ a} (e : t L.≈ u)
-    {γ : D.Env Γ} (η : G.Env⁺ w γ) → graph-eval t η ≡ graph-eval u η
-  graph-sound {a = a} e {γ} η i = D.sound e γ i , H.reify a (G.sound⁺ e η i)
-
-  graph-sub : ∀ {w Γ Δ a} (σ : L.Sub Γ Δ) (t : L.Term Γ a)
-    {δ : D.Env Δ} (η : G.Env⁺ w δ) →
-    graph-eval (L.substT σ t) η ≡ graph-eval t (λ v → G.eval⁺ (σ v) η)
-  graph-sub {a = a} σ t {δ} η i =
-    D.substitution σ t δ i , H.reify a (λ r → G.sub⁰ σ t (G.weaken η r) i)
-
-  substitution-conversion : ∀ {Γ Δ a} (σ : L.Sub Γ Δ) {t u : L.Term Γ a}
-    (e : t L.≈ u) (δ : D.Env Δ) →
-    Square (D.sound (St.subst-eq σ e) δ) (D.sound e (D.subEnv σ δ))
-      (D.substitution σ t δ) (D.substitution σ u δ)
-  substitution-conversion {Δ = Δ} {a} σ {t} {u} e δ i j = fst (square i j)
-    where
-    η = H.context δ
-    square = isSet→SquareP (λ _ _ → H.graphSet (Δ , δ) a)
-      (graph-sound (St.subst-eq σ e) η)
-      (graph-sound e (λ v → G.eval⁺ (σ v) η))
-      (graph-sub σ t η) (graph-sub σ u η)
+  private module Mixed = PureLambdaMixedCoherence.Model K T
 
   -- A tracked map adds an actual environment path after the syntactic
   -- substitution. Sweeping the source conversion along that path pastes
@@ -53,7 +25,7 @@ module Model {ℓ} (K T : Type ℓ) where
     Square (D.sound (St.subst-eq (I.syntax-map θ) e) (I.env Θ δ))
       (D.sound e (I.env Ω (I.on θ δ))) (I.value-sub θ t δ) (I.value-sub θ u δ)
   tracked-conversion {Θ = Θ} θ e δ i j =
-    ((λ k → substitution-conversion (I.syntax-map θ) e (I.env Θ δ) k j)
+    ((λ k → Mixed.substitute-square (I.syntax-map θ) e (I.env Θ δ) k j)
     ∙ (λ k → D.sound e (I.tracks θ δ k) j)) i
 
   module Tracked {Γ Δ a} {Ω : I.Context Γ} {Θ : I.Context Δ}
