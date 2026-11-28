@@ -27,11 +27,17 @@ module Model {ℓ} (Key Ticket : Type ℓ) (E : Key → Ticket → Type ℓ)
   module Call = RequestConversion.At Key F (λ _ q → q)
   private module Higher = GenerativeKeyTraceCoherence.Model Key Ticket E
 
-  module Run {im} (o : Image.Origin im) (ρ : D.Env (Image.Image.spine im))
-    (η : W.WEnv (Scope.scope (Image.Origin.scope o)) ρ)
-    (x : Key) (A : Key → Type ℓ) (continue : (k : Key) → F k → Program.Program A k) where
+  -- A history is an addressed word sequence together with evidence that the
+  -- sequence replays from this exact origin. Only such a value can enter a
+  -- receiving continuation.
+  History : ∀ {im} → Image.Origin im → Type ℓ
+  History o = Lift {j = ℓ} (Σ (List Trace.Stop) (Trace.Trail o))
 
-    Origin = Lift {j = ℓ} (Σ (List Trace.Stop) (Trace.Trail o))
+  module ByHistory {im} (o : Image.Origin im) (ρ : D.Env (Image.Image.spine im))
+    (η : W.WEnv (Scope.scope (Image.Origin.scope o)) ρ)
+    (x : Key) (A : Key → Type ℓ) (continue : History o → (k : Key) → F k → Program.Program A k) where
+
+    Origin = History o
     Payload = Call.Payload x A
 
     module Packet (h : Origin) where
@@ -64,7 +70,11 @@ module Model {ℓ} (Key Ticket : Type ℓ) (E : Key → Ticket → Type ℓ)
         stop : (i : Interval) → F (route i) → Key
         stop i r = dest (fst (extract i r))
         next : (a : Ticket) → E (dest a) (output a) → Program.Program A (dest a)
-        next a h = continue (dest a) (fst (receipt (dest a)) (output a , h))
+        next a w = continue h (dest a) (fst (receipt (dest a)) (output a , w))
+
+      -- The callback's actual output receipt, indexed at its new destination.
+      paid : (r : F (route i1)) → F (stop i1 r)
+      paid r = let a , w = extract i1 r in fst (receipt (dest a)) (output a , current a w)
 
       start : Payload (route i0)
       start = grant i0 , stop i0 , λ r → let a , w = extract i0 r in next a (initial a w)
@@ -104,3 +114,8 @@ module Model {ℓ} (Key Ticket : Type ℓ) (E : Key → Ticket → Type ℓ)
       module Report {v} (policy : (a : Machine.Frame.Point) (r : Machine.C.reply a) →
         Program.Play (Machine.C.callback a r) → Type v) where
         open Trip.Report policy public using (module H; restore; in-stages)
+
+  module Run {im} (o : Image.Origin im) (ρ : D.Env (Image.Image.spine im))
+    (η : W.WEnv (Scope.scope (Image.Origin.scope o)) ρ)
+    (x : Key) (A : Key → Type ℓ) (continue : (k : Key) → F k → Program.Program A k) where
+    open ByHistory o ρ η x A (λ _ → continue) public
