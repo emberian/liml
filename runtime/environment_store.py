@@ -1,5 +1,6 @@
 """Durable current-cut reacquisition of typed query images in a trusted vat."""
 from calculus.notation import fields, nat, sequence
+from . import environment_witness
 from .capsule_store import digest, packed
 from .environment_cut import TableQueryCut
 from .environment_queries import QueryNetwork
@@ -26,19 +27,37 @@ def _candidate(store, req, old):
         base = graph.open(old["archive"])
         key = base.root
 
-    pins = {}
+    pins, witnesses = {}, {}
     for row in sequence(req["cut"], "receiving query cut"):
-        name, arg, root, method = sequence(row, "receiving query observation", 4)
-        address = graph.address(name, arg)
-        if address in pins:
+        if isinstance(row, dict):
+            fields(row, ["query", "argument", "root", "claim"])
+            address = graph.address(row["query"], row["argument"])
+            if address[0] not in graph.leaves or graph.signatures[address[0]][1] != "Nat":
+                raise Refused("a Candle primitive query must return the chosen natural witness")
+            destination = nat(row["root"]), environment_witness.claim(row["claim"])
+            selected = witnesses
+        else:
+            name, arg, root, method = sequence(row, "receiving query observation", 4)
+            address = graph.address(name, arg)
+            destination = store.world, nat(root), nat(method)
+            selected = pins
+        if address in pins or address in witnesses:
             raise Refused("duplicate receiving query observation")
-        pins[address] = (store.world, nat(root), nat(method))
+        selected[address] = destination
 
     def publication(world, root):
         return store.one("SELECT content FROM roots WHERE id=?", decimal_text(root))
 
     cut = TableQueryCut(graph, pins, publication)
-    image = graph.start(*key, cut) if base is None else base.repair(cut)
+    def read(name, argument):
+        address = name, argument
+        if address in witnesses:
+            cut.reads.append(address)
+            root, expected = witnesses[address]
+            return environment_witness.read(store, root, expected)
+        return cut(name, argument)
+
+    image = graph.start(*key, read) if base is None else base.repair(read)
     archive = image.archive()
     ticket = {"world": store.world, "branch": req["branch"], "revision": 0 if old is None else old["ticket"]["revision"] + 1,
               "image": digest(archive), "cut": digest(req["cut"])}
@@ -62,8 +81,10 @@ def _previous(req, state):
 
 
 def handle(store, req):
-    branch = decimal_text(nat(req.get("branch")))
     op = req["op"]
+    if op == "publish-environment-witness":
+        return environment_witness.publish(store, req)
+    branch = decimal_text(nat(req.get("branch")))
     if op in ("start-environment-query", "renew-environment-query"):
         if op == "start-environment-query":
             fields(req, ["op", "branch", "source", "query", "argument", "cut"], ["archive"])

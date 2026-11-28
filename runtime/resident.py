@@ -532,7 +532,7 @@ class Store:
     def turn(self, req):
         if not isinstance(req, dict) or not isinstance(req.get("op"), str):
             raise ValueError("expected a request object")
-        if req["op"].endswith("-environment-query"):
+        if req["op"].endswith("-environment-query") or req["op"] == "publish-environment-witness":
             from . import environment_store
             return environment_store.handle(self, req)
         if req["op"] == "fork-scoped-client":

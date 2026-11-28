@@ -6,6 +6,7 @@ A resident asks for a shipment’s item number. The western depot answers from i
 python3 examples/environment_queries.py
 python3 examples/query_citations.py
 python3 examples/query_vat_handoff.py
+python3 examples/query_candle_leaf.py
 ```
 
 In the first example, the original desk shows `(42, true)`. Its source reads depot 10 and its permit for statement 301. The receiver chooses a different publication. It reads depot 20, the new manifest, the same price for item 7, and the permit for statement 302. Its cut initially withholds that last read. The archived continuation parks at `desk(1) → audit(1) → permit(302)`. Both of the pricing client’s previous reply continuations survive. The audit client must follow its new reply. Once the receiver supplies the new permit, cold opening the parked graph and renewing its leaves yields the same graph as a fresh run, with display `(42, false)`. The originating vat is offline throughout. [Executable desk](examples/environment_queries.py)
@@ -33,6 +34,14 @@ Two unary declarations illustrate the distinction. A resident may call either de
 Both return a pair containing the typed item value. The second field of `what` names the judgment with its installed source, query, argument, result type, and result. The second field of `why` names the derivation of that judgment, including its ordered premise references and any public origin words supplied at a primitive. `image.resolve(reference)` opens the corresponding record. Repeated references can be followed through the graph. At a new cut the reviewer asks about the particular new derivation of `item(1) = 7`, while retaining its previous continuation for the statement. The old approval cannot answer the request for the new derivation. [Source-level proof-sensitive reviewer](examples/query_citations.py)
 
 References use SHA-256 over canonical, domain-tagged records. Genuine issuance comes from the receiving computation. Reopening the source and renewing its selected leaf publications establishes what it can reference at its current cut. Each evaluation rejects different observed preimages that acquire one identifier, including a conflict between its admitted old and current derivations. An isolated identifier grants no read or write. An archive contains its reached primitive values and public origins. Sharing that archive discloses those observations to its recipient.
+
+HOL4 characterizes exactly what can be opened through such a reference. Once both finite collections pass the shared collision check, equal registered statements have equal tagged payloads. Two registered proof roots compare equal exactly when their complete finite unfoldings agree on the statement, origin and ordered list of premise proofs at each vertex. The DAGs can share subderivations differently and use different vertex indices. Repetition and order of premises remain observable. This argument needs injectivity only on the admitted records, which the local collision check establishes. [Registration and cutoff](hol/derivedQueryCitationScript.sml) · [DAG identity](hol/derivedQueryDagScript.sml)
+
+## Grounding a primitive in a Candle theorem
+
+A receiving vat can interpret a named natural-valued primitive at one argument as a common witness for a selected finite family. Its cut names the exact expected scope and case table and an immutable local proof root. When the program demands the leaf, the vat independently replays the offered certificate with Candle and places the exported theorem's digest in the primitive's query proof. Two clients asking for the statement and the proof of that leaf share one replay at the cut. Withdrawing the pin parks the callers, even if the branch still contains the successful old image. [Witness admission](runtime/environment_witness.py)
+
+The executable starts with witness 7 for case 41. The receiving fiber adds case 53, with alternatives in a different order. A transport proof combines the carried row with a proof for the new row. The receiving vat opens the same query statement and a different query proof. It rejects both the original one-row theorem offered against the enlarged scope and a substituted theorem identifier. The named primitive's application-level meaning comes from the receiver selecting this interpretation. Candle checks membership in its supplied finite table. Completeness of a database extraction would require further evidence from that database. [Two-vat Candle handoff](examples/query_candle_leaf.py) · [Closed Candle proof transport](candle/transport.py)
 
 ## What a change preserves
 
