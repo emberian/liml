@@ -242,9 +242,7 @@ class InteractionNet:
             if not callable(self._machine):
                 raise Refused("installing a resident requires a machine worker")
             machine = interaction_machine.Mounted.install(name, options, self._machine)
-            self._residents[name] = machine
-            self._ticket_origins[name] = self.origin
-            port.value, port.revision = machine.ticket(self.origin), 1
+            return self._attach_resident(name, port, machine)
         elif op == "count":
             port.value, port.revision = 0, 1
         elif op == "lookup":
@@ -321,6 +319,33 @@ class InteractionNet:
     def mount(self, name, resident, *, wires=(), entry=0):
         """Compile a guarded process and private wire stack into a live graph node."""
         return self.node(name, "resident", resident=resident, wires=wires, entry=entry)
+
+    def _attach_resident(self, name, port, machine):
+        if name in self._ports:
+            raise Refused("choose a fresh port name")
+        self._residents[name] = machine
+        self._ticket_origins[name] = self.origin
+        port.value, port.revision = machine.ticket(self.origin), 1 + len(machine.history)
+        self._ports[name] = port
+        return name
+
+    def capture_resident(self, name):
+        """Serialize a running resident with its private recipe and admitted replies."""
+        from .interaction_package import ResidentPackage
+        port = self._port(name)
+        if port.op != "resident":
+            raise Refused("only a live resident can be packaged")
+        return ResidentPackage.capture(self._residents[name], port.options)
+
+    def prepare_resident(self, name, package, *, allowed):
+        """Audit a package without installing it. The returned commit claims a fresh name."""
+        if not identifier(name) or name in self._ports or not callable(self._machine):
+            raise Refused("prepare a fresh resident on a graph with a machine worker")
+        options = package.options
+        inputs, output = signature("resident", options)
+        port = Port("resident", options, *output, {s: Slot(*t) for s, t in inputs.items()})
+        machine = package.restore(name, self._machine, allowed=allowed)
+        return machine, lambda: self._attach_resident(name, port, machine)
 
     def machine_state(self, name):
         self._port(name)
