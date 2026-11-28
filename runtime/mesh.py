@@ -49,6 +49,9 @@ class Mesh(MembraneRoutes):
                 raise
 
     def invoke(self, world, request):
+        if (isinstance(request, dict) and request.get("op") == "accept-membrane-return"
+                and ("generation" in request or "delegate" in request)):
+            raise ValueError("route a membrane writer turn from its addressed custodian")
         if not isinstance(request, dict) or request.get("op") in (
                 "install-membrane", "seal-membrane", "import-membrane-proposal", "membrane-question",
                 "deliver-membrane", "read-channel", "recall-channel",

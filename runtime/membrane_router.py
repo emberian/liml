@@ -62,8 +62,7 @@ class MembraneRoutes:
         return self._send(nat(q["caller"]), {"op": "deliver-membrane", "branch": nat(q["branch"]),
                                               "index": nat(ticket["index"]), "offer": offer})
 
-    def return_membrane(self, world, branch, root, target, owner, source_root):
-        """Pin an actual remote proposal, then consume the owner's independent return stage."""
+    def _return_turn(self, world, branch, root, target, owner, source_root, options):
         for word in (target, owner, source_root):
             nat(word)
         image = self._membrane_image(world, branch, root)
@@ -71,4 +70,17 @@ class MembraneRoutes:
             raise ValueError("returned membrane does not address its separate origin custodian")
         self._send(target, {"op": "import-membrane-proposal", "image": image})
         return self._send(target, {"op": "accept-membrane-return", "branch": owner, "root": source_root,
-                                   "candidate": {"world": world, "root": root}})
+                                   "candidate": {"world": world, "root": root}, **options})
+
+    def return_membrane(self, world, branch, root, target, owner, source_root, *, generation=None):
+        """Enact this pinned candidate using the writer generation carried by its request."""
+        options = {} if generation is None else {"generation": nat(generation)}
+        return self._return_turn(world, branch, root, target, owner, source_root, options)
+
+    def delegate_membrane_return(self, world, branch, root, target, owner, source_root,
+                                 to_world, to_branch, *, generation):
+        """Move this sender's writer claim at the origin; the pinned residual can still be read."""
+        if nat(to_world) == target or to_world not in self.members:
+            raise ValueError("the next membrane writer must belong to another configured vat")
+        options = {"generation": nat(generation), "delegate": {"world": to_world, "branch": nat(to_branch)}}
+        return self._return_turn(world, branch, root, target, owner, source_root, options)
