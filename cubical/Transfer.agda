@@ -24,3 +24,6 @@ import EffectFiniteIterationExample
 import EffectFiniteIterationRelation
 import ProductiveClockHandler
 import ProductiveCofinality
+
+-- Portable words, covering the loaded machine and its reachable editor cuts.
+import OpenImagePacket
