@@ -96,6 +96,20 @@ module Frame {Γ Δ} (T : Tel Γ) (U : Tel Δ) (v : Valid T) (w : Valid U)
   callback-ancestry : reply (term (Tr.Ren.expr (L.liftR r) destination)) ≡ renTy (L.liftR r) (reply (term destination))
   callback-ancestry = cong reply (R.expr (L.liftR r) destination)
 
+  ahead : Old.Receipt → New.Receipt
+  ahead q = New.checked (Base.ahead key name refl checked-key)
+    (Base.ahead permit (reply (term key)) key-ancestry checked-permit)
+    (Next.ahead destination name refl checked-destination)
+    (Next.ahead callback (reply (term destination)) callback-ancestry checked-callback)
+    where open Old.Receipt q
+
+  behind : New.Receipt → Old.Receipt
+  behind q = Old.checked (Base.behind key name refl checked-key)
+    (Base.behind permit (reply (term key)) key-ancestry checked-permit)
+    (Next.behind destination name refl checked-destination)
+    (Next.behind callback (reply (term destination)) callback-ancestry checked-callback)
+    where open New.Receipt q
+
   private
     module RD = Trace.For Old.KeyOK Old.WarrantOK Old.DestinationOK Old.CallbackOK (Source.Request T) Old.request-at
     module RU = Trace.For New.KeyOK New.WarrantOK New.DestinationOK New.CallbackOK (Source.Request U) New.request-at
