@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS scoped_ground_transports (
 
 
 def prepare(store, req):
-    fields(req, ["op", "branch", "ticket", "fact"])
+    fields(req, ["op", "branch", "ticket", "fact"], ["bank"])
     branch = decimal_text(nat(req["branch"]))
     state = store.state(branch)
     fact = req["fact"]
@@ -24,8 +24,13 @@ def prepare(store, req):
     donor = {k: target[k] for k in ("world", "root")}
     available = scoped_ground_origins.eligible(store, branch, state, fact, donor)
     maps = scoped_ground.rule_for(state["live_policy"], fact[:2]).get("row_maps", [])
+    explicit = "bank" in req
+    if explicit:
+        from . import scoped_supports
+        available = scoped_supports.selected(target, available, maps, req["bank"])
     selected, _, missing = scoped_ground_candle.plan(target, available, row_maps=maps)
-    claim = {"scope": scoped_ground_candle.delta_scope(target, selected, row_maps=maps), "cases": missing}
+    scope = scoped_ground_candle.delta_scope(target, selected, row_maps=maps, pin_proofs=explicit)
+    claim = {"scope": scope, "cases": missing}
     question, fresh = scoped_ground.reserve(store, branch, dict(target, claim=claim))
     if not fresh:
         return question
@@ -34,6 +39,8 @@ def prepare(store, req):
     # Record this choice at issue so replay preserves those earlier results.
     job = {"derivation_format": scoped_ground_origins.EDGE_FORMAT, "revision": len(state["image"]["turns"]),
            "target": target, "sources": selected, "question": question}
+    if explicit:
+        job["pin_proofs"] = True
     if maps:
         job["row_maps"] = maps
     store.db.execute("INSERT INTO scoped_ground_transports(branch,slot,job) VALUES (?,?,?)", (branch, slot, packed(job)))
@@ -89,7 +96,8 @@ def receive(store, req):
             raise Refused("a negative donor reply cannot carry a proof")
         proof = None
     else:
-        proof = scoped_ground_candle.compose(job["target"], job["sources"], reply, row_maps=job.get("row_maps"))
+        proof = scoped_ground_candle.compose(job["target"], job["sources"], reply, row_maps=job.get("row_maps"),
+                                            pin_proofs=job.get("pin_proofs", False))
     claim = job["target"]["claim"]
     fact = claim["scope"][7:10]
     requested = [label for label, _ in job["question"]["claim"]["cases"]]
@@ -105,6 +113,8 @@ def receive(store, req):
                   "claim": claim, "proof": proof, "event_sha256": proof["event_sha256"] if proof else None,
                   "reused": [label for label, _ in claim["cases"] if label not in requested_labels],
                   "requested": requested, "ticket": scoped_store.ticket(store, branch, state), "duplicate": False}
+        if job.get("pin_proofs"):
+            result["origins"] = [scoped_ground_origins._receipt_id(source) for source in job["sources"]]
         store.db.execute("UPDATE scoped_ground_offers SET reply=?,result=? WHERE branch=? AND slot=?",
                          (packed(reply), packed(result), branch, slot))
         store.event(branch, op=req["op"], slot=slot, status=result["status"],

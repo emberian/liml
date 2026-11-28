@@ -537,6 +537,9 @@ class Store:
             return environment_store.handle(self, req)
         if req["op"] == "fork-scoped-client":
             return scoped_store.fork_client(self, req)
+        if req["op"] == "scoped-support-menu":
+            from . import scoped_supports
+            return scoped_supports.query(self, req)
         if req["op"] == "publish-scoped-map-audit":
             from . import scoped_map_audit
             return scoped_map_audit.publish(self, req)

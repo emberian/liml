@@ -125,6 +125,8 @@ def _records(store, branch):
                 # Roots can change as a receipt travels. Pin the exact input
                 # derivation by its proof bytes and statement instead.
                 derivation = {"sources": [_receipt_id(s) for s in job["sources"]], "residual": None}
+                if job.get("pin_proofs"):
+                    derivation["pin_proofs"] = True
                 if job["question"]["claim"]["cases"]:
                     delta = json_words.loads(reply)
                     derivation["residual"] = _receipt_id({"claim": delta["question"]["claim"], "proof": delta["proof"]})
@@ -308,7 +310,9 @@ def _check_derivation(item, registry, image):
         # A donor can supply an exact theorem directly. Legacy projected
         # receipts can also lack a durable account of the scoped steps.
         return
-    meta = fields(item.get("derivation"), ["sources", "residual"], ["residual_proof"])
+    meta = fields(item.get("derivation"), ["sources", "residual"], ["residual_proof", "pin_proofs"])
+    if "pin_proofs" in meta and meta["pin_proofs"] is not True:
+        raise Refused("invalid explicit proof selection marker")
     sources = []
     refs = sequence(meta["sources"], "mapped ground source references")
     if len(refs) >= transport.MAX_NODES:
@@ -332,7 +336,7 @@ def _check_derivation(item, registry, image):
     mapped = any(edge is not None and row[0] in declared for row, edge in zip(claim["cases"], edges))
     pending = [(i, row) for i, row in enumerate(claim["cases"]) if edges[i] is None]
     if pending:
-        expected = {"scope": scoped_ground_candle.delta_scope(target, sources, maps),
+        expected = {"scope": scoped_ground_candle.delta_scope(target, sources, maps, pin_proofs=meta.get("pin_proofs", False)),
                     "cases": [row for _, row in pending]}
         graphs.append(_residual_graph(expected, witness, meta, actual))
         for row_index, (index, row) in enumerate(pending):

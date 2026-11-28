@@ -95,8 +95,8 @@ def plan(target, sources, row_maps=None):
     return selected, reuse, delta
 
 
-def delta_scope(target, selected, row_maps=None):
-    """Bind the residual request to the complete edition and chosen sequents."""
+def delta_scope(target, selected, row_maps=None, *, pin_proofs=False):
+    """Bind the request to the edition, including selected derivations for an explicit bank."""
     from .scoped_ground import _digest_words
 
     claim = target["claim"]
@@ -106,11 +106,13 @@ def delta_scope(target, selected, row_maps=None):
     if row_maps:
         _, edges = projection_edges(target, selected, row_maps)
         binding.extend([row_maps, edges])
-    suffix = _digest_words(binding)
-    return [54, 2, *claim["scope"][2:], *suffix]
+    if pin_proofs:
+        from .scoped_ground_origins import _receipt_id
+        binding.append([_receipt_id(source) for source in selected])
+    return [54, 4 if pin_proofs else 2, *claim["scope"][2:], *_digest_words(binding)]
 
 
-def compose(target, sources, delta_reply=None, row_maps=None):
+def compose(target, sources, delta_reply=None, row_maps=None, *, pin_proofs=False):
     """Replay the selected Candle graphs and construct the full target proof."""
     selected, edges = projection_edges(target, sources, row_maps)
     claim, witness = target["claim"], target["candidate"]
@@ -129,7 +131,7 @@ def compose(target, sources, delta_reply=None, row_maps=None):
         question = delta_reply["question"]
         fields(question, ["caller", "branch", "slot", "world", "root", "candidate", "claim"])
         slot = nat(question["slot"])
-        expected_claim = dict(scope=delta_scope(target, selected, row_maps), cases=delta)
+        expected_claim = dict(scope=delta_scope(target, selected, row_maps, pin_proofs=pin_proofs), cases=delta)
         expected = dict(target, slot=target.get("slot", slot), claim=expected_claim)
         if packed(expected) != packed(question) or nat(delta_reply["witness"]) != witness:
             raise ValueError("residual proof has a different scoped question or witness")

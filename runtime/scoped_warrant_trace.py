@@ -94,7 +94,8 @@ def trace_case(registry, subject, label):
             # The delta belongs to this occurrence. Its scoped receipt ID
             # authenticates the particular picks even after graph contraction.
             unpaid = [i for i, route in enumerate(edges) if route is None]
-            claim = dict(scope=planner.delta_scope(target, sources, maps), cases=[cases[i] for i in unpaid])
+            scope = planner.delta_scope(target, sources, maps, pin_proofs=derivation.get("pin_proofs", False))
+            claim = dict(scope=scope, cases=[cases[i] for i in unpaid])
             nodes = origins._residual_graph(claim, target["candidate"], derivation, proof["nodes"])
             leaf = nodes[-1]
             if "picks" not in leaf:

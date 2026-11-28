@@ -4,9 +4,11 @@ from calculus.notation import fields, nat
 
 
 class ScopedTransportRoutes:
-    def send_scoped_transport(self, owner, branch, ticket, fact):
-        question = self._send(owner, {"op": "prepare-scoped-transport", "branch": branch,
-                                      "ticket": ticket, "fact": fact})
+    def send_scoped_transport(self, owner, branch, ticket, fact, *, bank=None):
+        command = {"op": "prepare-scoped-transport", "branch": branch, "ticket": ticket, "fact": fact}
+        if bank is not None:
+            command["bank"] = bank
+        question = self._send(owner, command)
         remote = bool(question["claim"]["cases"])
         if remote:
             self._obtain(owner, branch, "witness", question)
