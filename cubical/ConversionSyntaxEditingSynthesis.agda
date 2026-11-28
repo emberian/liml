@@ -22,6 +22,11 @@ scope : Cover → Script
 scope (leaf s) = s
 scope (join l r) = scope l ∪ scope r
 
+data Member : Cover → Script → Type₀ where
+  here : ∀ {s} → Member (leaf s) s
+  left : ∀ {l r s} → Member l s → Member (join l r) s
+  right : ∀ {l r s} → Member r s → Member (join l r) s
+
 module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
   module E = ConversionSyntaxEditing.At X F gate
   module M = ConversionSyntaxEditingMerge.At X F gate
@@ -78,6 +83,29 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
       Fits : D (scope l) → D (scope r) → Type (ℓ-suc ℓ)
       Fits a b = M.shared (scope l) (scope r) true a ≡ M.shared (scope l) (scope r) false b
 
+    reported : ∀ {c s} → Member c s → fst (presentation c) → D s
+    reported here d = d
+    reported (left i) d = reported i (fst d)
+    reported (right i) d = reported i (fst (snd d))
+
+    independent : ∀ {c s} (i : Member c s) (d : fst (presentation c)) (b : Source) →
+      fst (snd (presentation c)) d ≡ fst (E.cut (scope c) b) → reported i d ≡ fst (E.cut s b)
+    independent here d b p = p
+    independent (left {l} {r} i) (a , v , seam) b p =
+      independent i a b
+        (sym (cong fst (secEq seam-equiv combined))
+         ∙ cong (λ h → fst (fst seam-equiv h)) p ∙ M.audit-left (scope l) (scope r) b)
+      where
+      seam-equiv = M.intersection {Γ = Γ} {x} {A} (scope l) (scope r)
+      combined = fst (snd (presentation l)) a , fst (snd (presentation r)) v , seam
+    independent (right {l} {r} i) (a , v , seam) b p =
+      independent i v b
+        (sym (cong (λ t → fst (snd t)) (secEq seam-equiv combined))
+         ∙ cong (λ h → fst (snd (fst seam-equiv h))) p ∙ M.audit-right (scope l) (scope r) b)
+      where
+      seam-equiv = M.intersection {Γ = Γ} {x} {A} (scope l) (scope r)
+      combined = fst (snd (presentation l)) a , fst (snd (presentation r)) v , seam
+
     module For (c : Cover) where
       Documents = fst (presentation c)
       assemble = snd (presentation c)
@@ -95,6 +123,13 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
       checked d u = cong (λ b → invEq assemble (fst (E.cut (scope c) b))) (P.rebuilds doc u)
         ∙ cong (invEq assemble) (cong fst (E.cut-reclose doc u)) ∙ retEq assemble d
         where doc = fst assemble d
+
+      read-leaf : ∀ {s} (i : Member c s) (b : Source) → reported i (inspect b) ≡ fst (E.cut s b)
+      read-leaf i b = independent i (inspect b) b (secEq assemble (fst (E.cut (scope c) b)))
+
+      audit-leaf : ∀ {s} (i : Member c s) (d : Documents) (u : Outstanding d) →
+        fst (E.cut s (synthesize d u)) ≡ reported i d
+      audit-leaf i d u = sym (read-leaf i (synthesize d u)) ∙ cong (reported i) (checked d u)
 
       exact : (d : Documents) → Outstanding d ≃ fiber inspect d
       exact d = (λ u → synthesize d u , checked d u) , Proof.exact d
