@@ -11,11 +11,15 @@ invocation. The report cites the policy, publications and middle receipt.
 Enactment requires its own current authority check.
 """
 from calculus.notation import fields, nat
-from . import json_words, scoped_observation, scoped_store
+from . import json_words, observer_representatives, scoped_observation, scoped_store
 from .capsule_store import digest, packed
 from .language import decimal_text
+from .operation_program import OperationProgram
 from .scoped_family import current_grounds
 from .vat import Refused
+
+_NO_CONSUMER = object()
+_INPUTS = dict.fromkeys(("candidate", "position", "reading"), "Nat")
 
 
 def _leg(store, spec, verified):
@@ -51,13 +55,29 @@ def _authorized(kernel, cut, root, source, targets):
     return [fact[2] for fact in required if fact not in unpaid]
 
 
-def compare(store, *, first, second, owner, origin):
+def _readout(kernel, program, end, direct, middle):
+    readings = []
+    for k in direct:
+        candidate, reading = end["pairs"][k]
+        word = program.run(kernel, {"candidate": candidate, "position": k, "reading": reading}).value
+        if not 0 <= word < 2**64:
+            raise Refused("consumer reading exceeds the observation word range")
+        readings.append([k, word])
+    for row in middle:
+        row["readout_missing"] = observer_representatives.missing(readings, row["covered"])
+    return {"program": program.source()["body"], "readings": readings,
+            "uniform": [row["position"] for row in middle if not row["readout_missing"]]}
+
+
+def compare(store, *, first, second, owner, origin, consumer=_NO_CONSUMER):
     """Return absolute occurrence positions in each publication's table order.
 
     Each admitted middle lists all second-leg ends and the direct ends it
     covers or misses. A uniform middle covers every direct end by itself.
     An unliftable direct end is missed even when the middle may depend on it.
+    A supplied consumer may identify several of those ends by one result.
     """
+    program = None if consumer is _NO_CONSUMER else OperationProgram.compile(_INPUTS, {}, "Nat", consumer)
     first, second, owner = json_words.loads(packed([first, second, owner]))
     fields(owner, ("branch", "ticket", "roots"))
     branch = decimal_text(nat(owner["branch"]))
@@ -100,7 +120,10 @@ def compare(store, *, first, second, owner, origin):
             middle.append({"position": position, "ends": replies,
                            "covered": [k for k in direct if k in admitted],
                            "missing": [k for k in direct if k not in admitted]})
-    return {"owner": owner, "publications": [left, right], "origin": origin,
-            "tables": [start, outgoing, end], "direct": direct, "middle": middle,
-            "uniform": [row["position"] for row in middle if not row["missing"]],
-            "unliftable": [k for k in direct if k not in reachable]}
+    result = {"owner": owner, "publications": [left, right], "origin": origin,
+              "tables": [start, outgoing, end], "direct": direct, "middle": middle,
+              "uniform": [row["position"] for row in middle if not row["missing"]],
+              "unliftable": [k for k in direct if k not in reachable]}
+    if program is not None:
+        result["consumer"] = _readout(store.kernel, program, end, direct, middle)
+    return result

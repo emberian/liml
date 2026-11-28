@@ -43,9 +43,29 @@ class ObservationFactor(unittest.TestCase):
         return self.store.turn({"op": "set-scoped-authority", "branch": 1, "ticket": ticket,
                                 "live_policy": policy(*facts), "replay_policy": policy()})["ticket"]
 
-    def compare(self, owner, first, second):
+    def compare(self, owner, first, second, **options):
         return self.store.turn({"op": "factor-scoped-observations", "first": first, "second": second,
-                                "owner": {"branch": 1, "ticket": owner, "roots": ROOTS}, "origin": 0})
+                                "owner": {"branch": 1, "ticket": owner, "roots": ROOTS}, "origin": 0, **options})
+
+    def test_consumer_evaluates_only_a_directly_authorized_endpoint(self):
+        ticket = self.start(source())["ticket"]
+        first, second = leg(ticket, 80, reverse=True), leg(ticket, 81)
+        # A native read of missing journal evidence would fail at position 0.
+        # Initially the direct relation admits only position 1.
+        body = {"if": [{"eq": [{"param": "position"}, 1]}, {"return": {"param": "candidate"}},
+                       {"return": {"evidence": [0, "answer"]}}]}
+        result = self.compare(ticket, first, second, consumer=body)
+        self.assertEqual(result["consumer"], {"program": body, "readings": [[1, 7]], "uniform": []})
+        self.assertEqual(result["middle"][0]["readout_missing"], [{"reading": 7, "positions": [1]}])
+        wider = self.recut(ticket, [*STANDING, [401, 0, 0]])
+        with self.assertRaisesRegex(Refused, "missing evidence row"):
+            self.compare(wider, first, second, consumer=body)
+        with self.assertRaisesRegex(Refused, "word range"):
+            self.compare(wider, first, second, consumer={"return": 2**64})
+        empty = self.recut(wider, [])
+        self.assertEqual(self.compare(empty, first, second, consumer=body)["consumer"]["readings"], [])
+        with self.assertRaisesRegex(Refused, "wrong result type"):
+            self.compare(empty, first, second, consumer={"return": True})
 
     def test_parked_payment_does_not_become_a_standing_gate(self):
         family = ["Family", "Nat", 0, [[41, True, *SECOND_EDGE]]]

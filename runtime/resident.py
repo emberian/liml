@@ -545,9 +545,8 @@ class Store:
             return scoped_map_audit.publish(self, req)
         if req["op"] == "factor-scoped-observations":
             from . import observation_factor
-            request_fields(req, ("op", "first", "second", "owner", "origin"))
-            return observation_factor.compare(self, first=req["first"], second=req["second"],
-                                              owner=req["owner"], origin=req["origin"])
+            request_fields(req, ("op", "first", "second", "owner", "origin"), ("consumer",))
+            return observation_factor.compare(self, **{k: v for k, v in req.items() if k != "op"})
         if req["op"] in ("publish-scoped-observation", "verify-scoped-observation"):
             from . import scoped_observation
             if req["op"] == "publish-scoped-observation":
