@@ -12,7 +12,7 @@ from runtime.mesh import Mesh, local_member
 
 
 def run(directory):
-    home, receiver, donor = 71, 72, 73
+    home, receiver, donor, onward = 71, 72, 73, 74
     root, catalogue = 61, 12
     mapped_branch, uncovered_branch = 3, 4
     witness = WEST_FACT[-1]
@@ -29,7 +29,7 @@ def run(directory):
         return dict(policy(), proof_rules=[proof_rule])
 
     worker = str(native_worker())
-    members = {w: local_member(w, directory / f"{w}.sqlite") for w in (home, receiver, donor)}
+    members = {w: local_member(w, directory / f"{w}.sqlite") for w in (home, receiver, donor, onward)}
     for member in members.values():
         member["argv"].extend(["--kernel", worker])
 
@@ -92,25 +92,55 @@ def run(directory):
         assert proof["nodes"][-1]["from"] == [[0, 0, [1, 0]], [0, 0, [2, 1]]]
         assert proof["nodes"][0]["event_sha256"] == event
 
+    # Publish the mapped proof while its parked return can still be re-opened.
+    with Mesh({w: members[w] for w in (receiver, onward)}) as mesh:
+        moved = mesh.carry_scoped(receiver, mapped_branch, 62, onward, 5, replay_policy=replay,
+                                  live_policy=rule(new_cases))
+        seal = mesh.invoke(receiver, {"op": "root-info", "root": 62})["archive"]
+        origins = {row["proof"]["event_sha256"]: row for row in seal["ground_origins"]}
+        assert origins[event]["source"] == {"world": home, "branch": 1, "root": root}
+        assert origins[settled["event_sha256"]]["source"] == moved["ticket"]["origin"]
+        assert origins[settled["event_sha256"]]["rule"]["row_maps"] == maps
+
+    def finish(mesh, world, branch, funded):
+        answer = step(mesh, world, branch, funded)
+        assert answer["event"]["row"] == parked["event"]["row"]
+        assert answer["event"]["proof"]["claims"] == claims
+        callback = step(mesh, world, branch, answer)
+        assert callback["status"] == "asked" and callback["event"]["question"][-1] == witness
+        measured = step(mesh, world, branch, callback)
+        done = step(mesh, world, branch, measured)
+        assert done["status"] == "done" and done["event"]["value"] == witness + 1
+        return done["event"]
+
     with Mesh(local) as mesh:
         checked = common.verify(**settled["claim"], witness=witness, certificate=proof)
         assert checked == settled["event_sha256"]
         assert mesh.receive_scoped_transport(token) == dict(settled, duplicate=True)
         reopened = mesh.invoke(receiver, {"op": "reopen-scoped", "branch": mapped_branch})
         assert reopened["ticket"] == settled["ticket"]
-        answer = step(mesh, receiver, mapped_branch, reopened)
-        assert answer["event"]["row"] == parked["event"]["row"]
-        assert answer["event"]["proof"]["claims"] == claims
-        callback = step(mesh, receiver, mapped_branch, answer)
-        assert callback["status"] == "asked" and callback["event"]["question"][-1] == witness
-        measured = step(mesh, receiver, mapped_branch, callback)
-        done = step(mesh, receiver, mapped_branch, measured)
-        assert done["status"] == "done" and done["event"]["value"] == witness + 1
+        result = finish(mesh, receiver, mapped_branch, reopened)
+
+    # Vat 74 has neither a proof donor nor a new row map. Its tables now
+    # agree exactly with the conclusion proved by 72 from the older tables.
+    with Mesh({onward: members[onward]}) as mesh:
+        cold = mesh.invoke(onward, {"op": "reopen-scoped", "branch": 5})
+        assert cold == moved
+        request = mesh.send_scoped_transport(onward, 5, cold["ticket"], WEST_FACT)
+        assert not request["remote"]
+        again = mesh.receive_scoped_transport(request)
+        assert (again["reused"], again["requested"]) == ([41, 53], [])
+        assert again["claim"]["cases"] == new_cases
+        assert again["claim"]["scope"] != settled["claim"]["scope"]
+        assert again["event_sha256"] != settled["event_sha256"]
+        assert finish(mesh, onward, 5, again) == result
 
     return {"old_cases": old_cases, "new_cases": new_cases, "destination_maps": maps,
             "proof_profile": rowmap.PROFILE, "receiving_event": checked,
             "reused": settled["reused"], "requested": settled["requested"],
-            "unavailable_donor_cases": question["claim"]["cases"], "callback_value": done["event"]["value"]}
+            "unavailable_donor_cases": question["claim"]["cases"],
+            "onward_event": again["event_sha256"], "onward_reused": again["reused"],
+            "callback_value": result["value"]}
 
 
 if __name__ == "__main__":
