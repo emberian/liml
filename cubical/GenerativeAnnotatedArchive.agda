@@ -4,6 +4,8 @@ module GenerativeAnnotatedArchive where
 open import Cubical.Foundations.Prelude
 open import Cubical.Foundations.Equiv using (_≃_)
 open import Cubical.Foundations.Path using (compPathl-cancel)
+open import Cubical.Foundations.GroupoidLaws using (symDistr)
+open import Cubical.Foundations.Transport using (substComposite; substSubst⁻)
 open import Cubical.Data.Sum.Base using (_⊎_; inl; inr)
 import GenerativeRequestArchive as Machine
 import GenerativeAnnotatedRequest as Raw
@@ -55,32 +57,65 @@ module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ)
       module Source = Host.SourceAt (origin s) using (key; key-path)
       module Route = Trace.Archive s using (at-cut; prefix; module Resume)
 
-      restored : ∀ {y} → Source.key-path i1 ≡ y → Raw.Operands Γ
-      restored p = open-wire (Route.Resume.Move.arrived p)
+      abstract
+        restored : ∀ {y} → Source.key-path i1 ≡ y → Raw.Operands Γ
+        restored p = open-wire (Route.Resume.Move.arrived p)
 
-      at-normal : F (Source.key-path i1)
-      at-normal = Trace.C.warrant (Route.at-cut i1)
+        at-normal : F (Source.key-path i1)
+        at-normal = Trace.C.warrant (Route.at-cut i1)
 
-      grant-at : ∀ {y} → Source.key-path i1 ≡ y → F y
-      grant-at p = Trace.C.warrant (Route.Resume.Move.arrived p)
+        grant-at : ∀ {y} → Source.key-path i1 ≡ y → F y
+        grant-at p = Trace.C.warrant (Route.Resume.Move.arrived p)
 
-      carries-grant : ∀ {y} (p : Source.key-path i1 ≡ y) → grant-at p ≡ subst F p at-normal
-      carries-grant p = refl
+        carries-grant : ∀ {y} (p : Source.key-path i1 ≡ y) → grant-at p ≡ subst F p at-normal
+        carries-grant p = refl
 
-      -- All four restored raw programs, including the annotation trees,
-      -- identify their authored pre-normal forms after an arbitrary retarget.
-      restored-wire : ∀ {y} (p : Source.key-path i1 ≡ y) →
-        restored p ≡ wire s
-      restored-wire p = cong wire (Route.Resume.old-origin p)
+        -- All four restored raw programs, including the annotation trees,
+        -- identify their authored pre-normal forms after an arbitrary retarget.
+        restored-wire : ∀ {y} (p : Source.key-path i1 ≡ y) →
+          restored p ≡ wire s
+        restored-wire p = cong wire (Route.Resume.old-origin p)
 
-      observed : ∀ {y} → Source.key-path i1 ≡ y → Source.key ≡ y
-      observed p = cong (M.R.R.request-key x) (C.resumed (Route.Resume.whole p))
+        observed : ∀ {y} → Source.key-path i1 ≡ y → Source.key ≡ y
+        observed p = cong (M.R.R.request-key x) (C.resumed (Route.Resume.whole p))
 
-      -- Removal of the normalizer's own prefix recovers the external path.
-      -- In particular a receiver can distinguish two loops at the same cut.
-      residual : ∀ {y} (p : Source.key-path i1 ≡ y) → sym Source.key-path ∙ observed p ≡ p
-      residual p = cong (sym Source.key-path ∙_) (Route.Resume.exact-clock p) ∙
-        compPathl-cancel (sym Source.key-path) p
+        -- Removal of the normalizer's own prefix recovers the external path.
+        -- In particular a receiver can distinguish two loops at the same cut.
+        residual : ∀ {y} (p : Source.key-path i1 ≡ y) → sym Source.key-path ∙ observed p ≡ p
+        residual p = cong (sym Source.key-path ∙_) (Route.Resume.exact-clock p) ∙
+          compPathl-cancel (sym Source.key-path) p
 
-      reflects-clock : ∀ {y} (p q : Source.key-path i1 ≡ y) → observed p ≡ observed q → p ≡ q
-      reflects-clock p q equality = sym (residual p) ∙ cong (sym Source.key-path ∙_) equality ∙ residual q
+        reflects-clock : ∀ {y} (p q : Source.key-path i1 ≡ y) → observed p ≡ observed q → p ≡ q
+        reflects-clock p q equality = sym (residual p) ∙ cong (sym Source.key-path ∙_) equality ∙ residual q
+
+        -- Follow an independently supplied answer back to the suspended
+        -- callback. Rereading at the parked cut removes only the first leg.
+        incoming : ∀ {y} → Source.key-path i1 ≡ y → F y → F Source.key
+        incoming p v = Trace.C.ReplyAt.received (Route.Resume.whole p) v
+
+        reread : F Source.key → F (Source.key-path i1)
+        reread = subst F Source.key-path
+
+        incoming-at-park : ∀ {y} (p : Source.key-path i1 ≡ y) (v : F y) →
+          reread (incoming p v) ≡ subst F (sym p) v
+        incoming-at-park p v = cong reread
+          (cong (λ e → subst F e v) (symDistr Source.key-path p) ∙
+           substComposite F (sym p) (sym Source.key-path) v)
+          ∙ substSubst⁻ F Source.key-path (subst F (sym p) v)
+
+      -- These equalities expose the concrete machine fields to clients
+      -- without normalizing an entire sealed typing derivation at each use.
+      module AtClock {y} (p : Source.key-path i1 ≡ y) where
+        private module R = Route.Resume p using (module Move; whole)
+        abstract
+          wire-at-cut : restored p ≡ open-wire R.Move.arrived
+          wire-at-cut = refl
+
+          grant-at-cut : grant-at p ≡ Trace.C.warrant R.Move.arrived
+          grant-at-cut = refl
+
+          clock-of-program : observed p ≡ cong (M.R.R.request-key x) (C.resumed R.whole)
+          clock-of-program = refl
+
+          delivered-to-program : (v : F y) → incoming p v ≡ Trace.C.ReplyAt.received R.whole v
+          delivered-to-program _ = refl
