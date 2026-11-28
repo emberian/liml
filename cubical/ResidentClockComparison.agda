@@ -2,13 +2,13 @@
 module ResidentClockComparison where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; fiber; idEquiv; isEquiv; isPropIsEquiv)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; fiber; idEquiv; isEquiv; isPropIsEquiv; invEquiv)
 open import Cubical.Foundations.Transport using (funTypeTransp; substComposite)
 open import Cubical.Foundations.Path using (PathP≃Path; compPathlEquiv)
 open import Cubical.Foundations.HLevels
 open import Cubical.Foundations.Univalence using (ua; uaIdEquiv)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
-open import Cubical.Data.Sigma using (_×_; Σ-contractSnd)
+open import Cubical.Data.Sigma using (_×_; Σ-contractSnd; Σ-cong-equiv-fst; fiberProjEquiv; ≃-×)
 import ResidentClockPresentation as Presentation
 import RequestConversion
 import ResidentLanguage
@@ -114,6 +114,24 @@ module Clock {ℓ r m} {Cut : Type ℓ} {Name : Cut → Cut → Type ℓ}
       Warrant.rectify (cong warrant-keys (word w)) (snd (u (G.Free.node a))) ≡ snd (u (G.Free.node b))
     warrant-word w u = fst (Warrant.comparison (cong warrant-keys (word w)) _ _) (λ i → snd (u (G.route w i)))
 
+    -- The word may be stored as actual reflected Key syntax in any
+    -- contextual environment. Decoding that code preserves its route,
+    -- and hence preserves its particular conjugated reply map.
+    module Reflected (Γ : G.Free.S.Con) (γ : G.Free.M.Env Γ) where
+      module K = G.Free.In Γ γ
+
+      code : ∀ {a b} → G.Word a b → G.Free.S.atom {Γ} a ≡ G.Free.S.atom b
+      code w = cong K.embed (G.route w)
+
+      reconstruct : ∀ {a b} (w : G.Word a b) → cong K.observe (code w) ≡ G.route w
+      reconstruct w i j = K.retract (G.route w j) i
+
+      read-reply : ∀ {a b} (w : G.Word a b) (u : Ad.Before) →
+        Reply.rectify (cong (λ k → reply-keys (L.keep (K.observe k))) (code w)) (fst (u (G.Free.node a)))
+        ≡ fst (u (G.Free.node b))
+      read-reply {a} w u = cong (λ p → Reply.rectify (cong (λ x → reply-keys (L.keep x)) p) (fst (u (G.Free.node a))))
+        (reconstruct w) ∙ reply-word w u
+
     before : Ad.Before → Src.Before → Dst.Before
     before u d k = run (L.keep k) (u k) (d k)
 
@@ -130,6 +148,58 @@ module Clock {ℓ r m} {Cut : Type ℓ} {Name : Cut → Cut → Type ℓ}
         (λ _ → Request.enact ((before u d) (G.Free.node (G.Equation.start (law j)))))
         (λ _ → Request.enact ((before u d) (G.Free.node (G.Equation.finish (law j)))))
     enacted-cell {u} {d} u₂ d₂ j i k = Request.enact {q = new (L.cell j i k)} (adapt-cell {u} {d} u₂ d₂ j i k)
+
+    -- Starting with independently saved adapters at the cuts has an
+    -- earlier obligation. A pair of conjugacy witnesses must be chosen
+    -- for every named edge before its composites can pay any relation.
+    Points = (x : Cut) → Adapter (L.keep (G.Free.node x))
+
+    line : ∀ {a b} → Name a b → L.keep (G.Free.node a) ≡ L.keep (G.Free.node b)
+    line e = cong L.keep (G.Free.edge _ _ e)
+
+    Edge : Points → ∀ {a b} → Name a b → Type m
+    Edge u {a} {b} e = PathP (λ i → Adapter (line e i)) (u a) (u b)
+
+    edge-payments : (u : Points) {a b : Cut} (e : Name a b) →
+      Edge u e ≃ ((Reply.rectify (cong reply-keys (line e)) (fst (u a)) ≡ fst (u b))
+               × (Warrant.rectify (cong warrant-keys (line e)) (snd (u a)) ≡ snd (u b)))
+    edge-payments u {a} {b} e = isoToEquiv (iso split glue (λ _ → refl) (λ _ → refl))
+      ∙ₑ ≃-× (Reply.comparison (cong reply-keys (line e)) _ _)
+             (Warrant.comparison (cong warrant-keys (line e)) _ _)
+      where
+      Lines =
+        PathP (λ i → Reply.Map (reply-keys (line e i))) (fst (u a)) (fst (u b))
+        × PathP (λ i → Warrant.Map (warrant-keys (line e i))) (snd (u a)) (snd (u b))
+      split : Edge u e → Lines
+      split s = (λ i → fst (s i)) , (λ i → snd (s i))
+      glue : Lines → Edge u e
+      glue (r , w) i = r i , w i
+
+    Edges = λ (u : Points) → (a b : Cut) (e : Name a b) → Edge u e
+
+    trace : (u : Points) → Edges u → Ad.Before
+    trace u w (G.Free.node a) = u a
+    trace u w (G.Free.edge a b e i) = w a b e i
+
+    choices : Points → Type (ℓ-max (ℓ-max ℓ r) m)
+    choices = λ u → Σ[ w ∈ Edges u ] Ad.Guards (trace u w)
+    at-cuts : Ad.After → Points
+    at-cuts h a = h (L.keep (G.Free.node a))
+
+    from-cuts : (u : Points) → fiber at-cuts u ≃ choices u
+    from-cuts u = invEquiv (Σ-cong-equiv-fst {B = λ h → at-cuts h ≡ u} install)
+      ∙ₑ invEquiv (fiberProjEquiv Points choices u)
+      where
+      read : Ad.Before → Σ Points Edges
+      read h = (λ x → h (G.Free.node x)) , (λ a b e i → h (G.Free.edge a b e i))
+      η : (h : Ad.Before) → trace (fst (read h)) (snd (read h)) ≡ h
+      η h i (G.Free.node x) = h (G.Free.node x)
+      η h i (G.Free.edge a b e j) = h (G.Free.edge a b e j)
+      graph = isoToEquiv (iso (λ { (v , w) → trace v w }) read η (λ _ → refl))
+      assemble : Σ Points choices ≃ Σ (Σ Points Edges) (λ k → Ad.Guards (trace (fst k) (snd k)))
+      assemble = isoToEquiv (iso (λ { (v , w , s) → (v , w) , s })
+        (λ { ((v , w) , s) → v , w , s }) (λ _ → refl) (λ _ → refl))
+      install = assemble ∙ₑ Σ-cong-equiv-fst {B = Ad.Guards} graph ∙ₑ invEquiv Ad.coordinates
 
     -- A receipt can pin the old reply, a selected route, or its payment.
     -- Only a coherent family of named filler squares completes THIS map.
