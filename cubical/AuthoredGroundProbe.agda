@@ -4,12 +4,10 @@ module AuthoredGroundProbe where
 open import Cubical.Foundations.Prelude
 open import Cubical.Data.Bool.Base using (Bool)
 open import Cubical.Data.Nat.Base using (suc)
-open import Cubical.Data.List.Base using (List; []; _∷_)
 import AuthoredResidentSyntax as F
 import AuthoredResidentScope as Scope
 import AuthoredResidentPublication as Pub
 import AuthoredResidentElaboration as El
-import AuthoredMethodReceipt as Receipt
 import InternalOperationResident as Resident
 import ScopedOperation as O
 
@@ -30,10 +28,6 @@ move-ground {X = X} {u = u} p x = J
   (λ z q → P.move {A = λ _ → X} q (P.ret x) ≡ P.ret x)
   (substRefl {B = P.Program (λ _ → X)} (P.ret x)) p
 
-groundWords : F.Mode → Bool → Scope.Fields → List Bool
-groundWords F.scalar z (badge , t) = z ∷ t ∷ badge ∷ []
-groundWords F.packet z (key , t) = z ∷ key ∷ t ∷ []
-
 module At (s : F.Mode) (k w a : Bool) where
   Result = El.Method.Result s k w a
   Method = O.One.Method S (Scope.op s k)
@@ -47,9 +41,3 @@ module At (s : F.Mode) (k w a : Bool) where
   exec m ρ suggested = cong (P.bind (m w (El.argument s k w a)))
     (funExt λ z → funExt λ rr → move-ground (fst (snd rr)) (read z rr))
 
--- Specialization of the ground fields to the fixed ABI recovers the
--- normalizer's full receipt observation at this reached world.
-read-exact : (s : F.Mode) (k w a z : Bool) (rr : El.Method.Result s k w a z) →
-  groundWords s z (At.read s k w a z rr) ≡ Receipt.At.read s k w a z rr
-read-exact F.scalar k w a z rr = refl
-read-exact F.packet k w a z rr = refl
