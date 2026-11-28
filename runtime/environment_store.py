@@ -17,12 +17,15 @@ def _state(store, branch):
 
 
 def _cut_reader(store, graph, rows, prepared):
-    from . import environment_observation, environment_questions
+    from . import environment_fiber_store, environment_observation, environment_questions
     pins, witnesses, offers = {}, {}, {}
-    methods, observation_cache, exact_names = {}, {}, set()
+    methods, observation_cache, family_cache, exact_names = {}, {}, {}, set()
     for row in sequence(rows, "receiving query cut"):
-        if isinstance(row, dict) and "observation" in row:
-            name, method = environment_observation.bind(store, graph, row, observation_cache)
+        if isinstance(row, dict) and ("observation" in row or "family" in row):
+            if "family" in row:
+                name, method = environment_fiber_store.bind(store, graph, row, _cut_reader, family_cache)
+            else:
+                name, method = environment_observation.bind(store, graph, row, observation_cache)
             if name in methods or name in exact_names:
                 raise Refused("duplicate receiving query method")
             methods[name] = method
@@ -142,6 +145,9 @@ def handle(store, req):
     op = req["op"]
     if op == "publish-environment-witness":
         return environment_witness.publish(store, req)
+    if op == "publish-family-environment-query":
+        from . import environment_fiber_store
+        return environment_fiber_store.publish(store, req, _cut_reader)
     if op in ("question-environment-query", "deliver-environment-query", "reuse-environment-query"):
         from . import environment_questions
         return environment_questions.handle(store, req)
