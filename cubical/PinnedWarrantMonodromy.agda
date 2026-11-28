@@ -43,9 +43,12 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
 
     -- Go from the chosen source value back to the receiving one along p,
     -- then forward to the same source value along q. The warrant lives there.
-    fixes : (p q : Track) → O.Raw → Type ℓ
-    fixes p q (t , h) = (ω : I.World Ω) →
+    fixes-at : (p q : Track) → O.Raw → I.World Ω → Type ℓ
+    fixes-at p q (t , h) ω =
       subst (A (m ω)) (sym (value-line p t ω) ∙ value-line q t ω) (h (m ω)) ≡ h (m ω)
+
+    fixes : (p q : Track) → O.Raw → Type ℓ
+    fixes p q x = (ω : I.World Ω) → fixes-at p q x ω
 
     raw-exact : (p q : Track) (x : O.Raw) →
       (B.normalize (read p x) ≡ B.normalize (read q x)) ≃ fixes p q x
