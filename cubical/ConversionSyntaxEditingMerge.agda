@@ -2,7 +2,7 @@
 module ConversionSyntaxEditingMerge where
 
 open import Cubical.Foundations.Prelude hiding (Sub; empty)
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; invEq; secEq)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; invEq; secEq; equiv-proof; fiber)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv; invIso)
 open import Cubical.Data.Sigma.Properties using (Σ-cong-iso-fst; Σ-cong-equiv-fst; Σ-cong-equiv-snd; Σ-contractFst; ≃-×)
 open import Cubical.Data.Sigma.Base using (_×_)
@@ -405,3 +405,16 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
 
     completions : (Σ[ a ∈ Agreements ] Fill (stitch a)) ≃ Body Γ x A
     completions = Σ-cong-equiv-fst {B = Fill} (invEquiv (intersection s t)) ∙ₑ invEquiv (C.decompose (s ∪ t))
+
+    inspect-both : Body Γ x A → Agreements
+    inspect-both b = fst (intersection s t) (fst (C.cut (s ∪ t) b))
+
+    -- For these particular input documents and this chosen seam, the type
+    -- of realizations is equivalent to the type of admissible fillings.
+    -- This applies even when no resident realizes the uninspected holes.
+    realizations : (a : Agreements) → fiber inspect-both a ≃ Fill (stitch a)
+    realizations a = Σ-cong-equiv-fst {B = λ d → observe (fst d) ≡ a} (C.decompose (s ∪ t))
+      ∙ₑ isoToEquiv (iso (λ { ((d , u) , p) → (d , p) , u }) (λ { ((d , p) , u) → (d , u) , p })
+                          (λ _ → refl) (λ _ → refl))
+      ∙ₑ Σ-contractFst {B = λ z → Fill (fst z)} (equiv-proof (snd (intersection s t)) a)
+      where observe = fst (intersection {Γ = Γ} {x} {A} s t)
