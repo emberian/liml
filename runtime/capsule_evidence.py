@@ -129,8 +129,8 @@ def _at_pin(store, pin):
                      "ORDER BY rowid LIMIT 1", *(decimal_text(pin[k]) for k in ("world", "root", "key")))
 
 
-def admit(store, reply):
-    """Remember an offer received from a trusted member or sealed archive."""
+def check_offer(store, reply):
+    """Check historical issuance and any known slot or root without changing the cut."""
     fields(reply, ["question", "row"])
     q, row = reply["question"], reply["row"]
     _question(q)
@@ -142,13 +142,20 @@ def admit(store, reply):
     intent = tuple(decimal_text(q[k]) for k in ("world", "caller", "branch", "slot"))
     previous = store.one("SELECT offer FROM capsule_observations "
                          "WHERE producer=? AND caller=? AND branch=? AND slot=?", *intent)
-    if previous is not None:
-        if previous != reply:
-            raise ValueError("received conflicting offers for the same producer slot")
-        return previous
+    if previous is not None and previous != reply:
+        raise ValueError("received conflicting offers for the same producer slot")
     pinned = _at_pin(store, q)
     if pinned is not None and pinned["row"] != row:
         raise ValueError("received conflicting observations at an immutable pin")
+    return intent, previous
+
+
+def admit(store, reply):
+    """Remember an offer received from a trusted member or sealed archive."""
+    intent, previous = check_offer(store, reply)
+    if previous is not None:
+        return previous
+    q = reply["question"]
     store.db.execute("INSERT INTO capsule_observations VALUES (?,?,?,?,?,?,?)",
                      (*intent, decimal_text(q["root"]), decimal_text(q["key"]), dumps(reply)))
     return reply

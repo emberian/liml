@@ -85,7 +85,12 @@ def callback_from_run(store, run, case):
         nat(run[key])
     # A query can be asked more than once. The read model has one physical
     # fact for the key, while the logical clock keeps every observation.
-    facts = [list(row) for row in dict.fromkeys(map(tuple, run["raw_prefix"]))]
+    observed = dict.fromkeys(map(tuple, sequence(run["raw_prefix"], "physical history")))
+    facts = [list(row) for row in observed]
+    for offer in sequence(run.get("evidence", []), "historical capsule offers"):
+        capsule_evidence.check_offer(store, offer)
+        if tuple(offer["row"]) not in observed:
+            raise ValueError("historical offer supplied an unobserved row")
     receipt = check({"op": "resume-capsule", "program": run["program"], "entry": run["entry"],
                      "prefix": run["prefix"], "facts": facts, "grants": run["grants"],
                      "charts": run["charts"], "budget": 0}, kernel=store.kernel)
