@@ -16,14 +16,23 @@ def _state(store, branch):
     return state
 
 
+def witness_guard(store, row):
+    from . import clock_port, clock_section
+    if "clock_choice" in row:
+        clock_port.require_obligation(store, row)
+    if "section_route" in row:
+        clock_section.require_route(store, row)
+
+
 def _cut_reader(store, graph, rows, prepared):
     from functools import partial
     from . import clock_port, clock_section, environment_fiber_store, environment_history, environment_knowledge
-    from . import environment_observation, environment_questions, observation_arena
+    from . import environment_observation, environment_questions, observation_arena, section_view
     # Each method family shares its replay cache across aliases in this evaluation.
     bindings = {
         "clock_port": partial(clock_port.bind, store, graph, cache={}),
         "clock_section": partial(clock_section.bind, store, graph, cache={}),
+        "section_view": partial(section_view.bind, store, graph, cache={}),
         "family": partial(environment_fiber_store.bind, store, graph, cut_reader=_cut_reader, cache={}),
         "historical": partial(environment_history.bind, store, graph, cache={}),
         "knowledge": partial(environment_knowledge.bind, store, graph),
@@ -43,7 +52,7 @@ def _cut_reader(store, graph, rows, prepared):
             methods[name] = method
             continue
         if isinstance(row, dict):
-            fields(row, ["query", "argument", "root", "claim"], ["ask", "carry", "row_maps", "clock_choice"])
+            fields(row, ["query", "argument", "root", "claim"], ["ask", "carry", "row_maps", "clock_choice", "section_route"])
             address = graph.address(row["query"], row["argument"])
             if address[0] not in graph.leaves or graph.signatures[address[0]][1] != "Nat":
                 raise Refused("a Candle primitive query must return the chosen natural witness")
@@ -51,6 +60,11 @@ def _cut_reader(store, graph, rows, prepared):
                 fields(row["clock_choice"], ["world", "root"])
                 if graph.signatures[address[0]][0] != clock_port.PAIR:
                     raise Refused("a clock choice requires a stamped class address")
+                debts[address] = row
+            if "section_route" in row:
+                fields(row["section_route"], ["world", "root", "previous", "position"])
+                if graph.signatures[address[0]][0] != ("Pair", "Nat", clock_port.PAIR):
+                    raise Refused("a route choice requires a position and a saved proof handle")
                 debts[address] = row
             destination = nat(row["root"]), environment_witness.claim(row["claim"])
             selected = witnesses
@@ -79,7 +93,7 @@ def _cut_reader(store, graph, rows, prepared):
             cut.reads.append(address)
             return methods[name](argument)
         if address in debts:
-            clock_port.require_obligation(store, debts[address])
+            witness_guard(store, debts[address])
         if address in witnesses:
             cut.reads.append(address)
             root, expected = witnesses[address]
@@ -171,10 +185,11 @@ def _candidate(store, req, old, *, prepared=None):
 def confirm_cut(store, state):
     # Most evidence names immutable roots. Survey game methods also cite a
     # mutable owner ticket, which must survive until this result is committed.
-    from . import clock_port, clock_section, observation_arena
+    from . import clock_port, clock_section, observation_arena, section_view
     observation_arena.check_consumed(store, state, {"survey_game": observation_arena.KIND,
                                                    "clock_port": clock_port.KIND, "clock_choice": clock_port.KIND,
-                                                   "clock_section": clock_section.KIND})
+                                                   "clock_section": clock_section.KIND, "section_route": clock_section.KIND})
+    section_view.check_consumed(store, state)
 
 
 def seal(store, state, root):

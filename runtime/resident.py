@@ -52,13 +52,14 @@ class Store:
         self.db = sqlite3.connect(path, timeout=20, isolation_level=None)
         try:
             self.db.execute("PRAGMA synchronous=FULL")
+            from . import section_view
             self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA + escrow.SCHEMA
                                   + growing_requests.SCHEMA + capsule_evidence.SCHEMA + capsule_store.SCHEMA
                                   + conversion_store.SCHEMA + script_store.SCHEMA + field_store.SCHEMA
                                   + coordinate_store.SCHEMA + function_store.SCHEMA
                                   + membrane_channels.SCHEMA + membrane_store.SCHEMA + membrane_return.SCHEMA
                                   + scoped_store.SCHEMA + scoped_ground.SCHEMA + scoped_ground_origins.SCHEMA
-                                  + scoped_ground_transport.SCHEMA + scoped_strategy_store.SCHEMA)
+                                  + scoped_ground_transport.SCHEMA + scoped_strategy_store.SCHEMA + section_view.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (language.decimal_text(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != language.decimal_text(world):
@@ -546,6 +547,9 @@ class Store:
         if req["op"] in ("export-clock-section", "install-clock-section", "align-clock-section"):
             from . import clock_section_transfer
             return clock_section_transfer.handle(self, req)
+        if req["op"] == "publish-section-view":
+            from . import section_view
+            return section_view.publish(self, req)
         if req["op"] == "publish-clock-section":
             from . import clock_section
             return clock_section.publish(self, req)

@@ -51,9 +51,8 @@ def _plan(store, state):
                 and packed([r["query"], r["argument"]]) == address), None)
     if row is None:
         raise Refused("the waiting primitive has no selected witness donor")
-    if "clock_choice" in row:
-        from .clock_port import require_obligation
-        require_obligation(store, row)
+    from .environment_store import witness_guard
+    witness_guard(store, row)
     ticket = state["ticket"]
     target = row["claim"]
     question = {"caller": store.world, "branch": ticket["branch"], "slot": ticket["revision"],
@@ -136,7 +135,7 @@ def handle(store, req):
             return dict(before["result"], offer="unavailable", duplicate=False)
 
     content, answer = _checked_content(store, row, question, carried, edges, reply)
-    installed = {key: row[key] for key in ("query", "argument", "root", "claim", "clock_choice") if key in row}
+    installed = {key: row[key] for key in ("query", "argument", "root", "claim", "clock_choice", "section_route") if key in row}
     cut = [installed if r is row else r for r in before["cut"]]
     renew = {"op": "renew-environment-query", "branch": req["branch"], "ticket": before["ticket"], "cut": cut}
     new = environment_store._candidate(store, renew, before, prepared=(row["root"], row["claim"], answer))

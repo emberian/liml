@@ -144,6 +144,37 @@ def basis(proof):
     return int(digest({k: v for k, v in proof.items() if k not in ("route", "hops")}), 16)
 
 
+def route_obligation(previous, current, old_position, address):
+    """Price only the available itineraries of the actual archived source proof."""
+    pos, handle = sequence(address, "receiving route request", 2)
+    token, seed = (nat(v) for v in sequence(handle, "saved proof handle", 2))
+    def cell(section, at):
+        if nat(at) >= len(section["labels"]):
+            raise Refused("route endpoint is outside the rooted clock")
+        rep = section["labels"][at]
+        return next(row for row in section["classes"] if row["representative"] == rep)
+    past, future = cell(previous, old_position), cell(current, pos)
+    original = next((ref for _, _, ref in past["rows"] if int(ref, 16) == token), None)
+    if original is None or basis(previous["proofs"][original]) != seed:
+        raise Refused("the original section did not expose the named proof and origin")
+    eligible = [ref for _, _, ref in future["rows"] if basis(current["proofs"][ref]) == seed]
+    if not eligible or original in eligible:
+        raise Refused("the current section has no outstanding route selection for that proof")
+    key = digest(["choose-clock-route/1", digest(previous), digest(current), old_position, address, eligible])
+    return {"scope": [56, 1, *[int(key[i:i + 16], 16) for i in range(0, 64, 16)]],
+            "cases": [[pos, list(range(len(eligible)))]]}
+
+
+def require_route(store, row):
+    spec = fields(row["section_route"], ["world", "root", "previous", "position"])
+    target = observation_arena.at_root(store, nat(spec["world"]), nat(spec["root"]), KIND)
+    previous = observation_arena.at_root(store, store.world, nat(spec["previous"]), KIND)
+    observation_arena._current(store, target["owner"])
+    claim = route_obligation(previous, target, nat(spec["position"]), row["argument"])
+    if claim != row["claim"]:
+        raise Refused("route offer differs from its inherited proof and receiving itineraries")
+
+
 def bind(store, graph, row, cache):
     fields(row, ["query", "clock_section"])
     spec = fields(row["clock_section"], ["world", "root", "component"])
