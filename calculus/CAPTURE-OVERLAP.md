@@ -1,6 +1,6 @@
 # What survives when two captures meet
 
-Suppose one vat keeps a region's access key, a reply witness and a camera state. Another keeps the same key, a reply witness and a position estimate. Each can omit an unrelated field. If the witness type reads the key, retaining that witness also retains the key. A **closed mask** expresses this condition for every retained declaration, including dependencies inside its type annotation. [Scope closure](../attic/cubical/GenerativeSupportClosure.agda)
+Suppose one vat keeps a region's access key, a reply witness and a camera state. Another keeps the same key, a reply witness and a position estimate. Each can omit an unrelated field. If the witness type reads the key, retaining that witness also retains the key. A **closed mask** expresses this condition for every retained declaration, including dependencies inside its type annotation. [Scope closure](../cubical/GenerativeSupportClosure.agda)
 
 ## Written programs
 

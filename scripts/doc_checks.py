@@ -73,6 +73,10 @@ def fix(base):
         if fields[0].startswith("R"):
             renames[fields[1]] = fields[2]
     old_home = {new: old for old, new in renames.items()}
+    by_name = {}
+    listing = subprocess.run(["git", "ls-files"], cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True)
+    for tracked in listing.stdout.splitlines():
+        by_name.setdefault(Path(tracked).name, []).append(tracked)
     for doc in tracked_markdown():
         now = doc.relative_to(ROOT).as_posix()
         before = Path(old_home.get(now, now)).parent
@@ -86,7 +90,11 @@ def fix(base):
             old = os.path.normpath((before / path).as_posix())
             new = renames.get(old, old)
             if not (ROOT / new).exists():
-                return match.group(0)
+                # Moved more than once: find the file by name if the name is unique.
+                found = by_name.get(Path(path).name, [])
+                if len(found) != 1 or (doc.parent / path).exists():
+                    return match.group(0)
+                new = found[0]
             return match.group(1) + os.path.relpath(ROOT / new, doc.parent) + anchor + match.group(3)
 
         text = doc.read_text(encoding="utf-8")
