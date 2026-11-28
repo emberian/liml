@@ -5,15 +5,17 @@ private resident, connects its signal and event inputs, and rebinds the hold.
 The native machine checks the source, wire stack and receiving replay cut.
 Registry grants are local synchronous decisions; snapshots contain data only.
 """
-from dataclasses import asdict, dataclass, field
 from collections import deque
+from dataclasses import asdict, dataclass, field
 from uuid import uuid4
 
 from . import json_words
 from .interaction_contract import InteractionContract
 from .interaction_machine import ReplayRefused, _nat, _offer
 from .interaction_net import Delivery, InteractionNet, Route, identifier
-from .interaction_package import ResidentPackage, _Reader
+from .interaction_package import (
+    EnvelopedPackage, ReplayStages, ResidentPackage, _Reader, decode_package, replay_rows,
+)
 from .vat import Refused
 
 
@@ -53,7 +55,7 @@ class Target:
             raise Refused("unknown installation protocol")
         target = cls(_name(reader), reader.word(), _name(reader), reader.word(),
                      reader.take(reader.word()), reader.word() if version == 2 else None)
-        return target, ResidentPackage.from_words(reader.take(len(reader.words) - reader.pos))
+        return target, decode_package(reader.take(len(reader.words) - reader.pos))
 
 
 @dataclass(frozen=True)
@@ -61,18 +63,20 @@ class Request:
     target: Target
     route: Route
     cursor: int
-    package: ResidentPackage
+    package: ResidentPackage | EnvelopedPackage
 
 
 @dataclass(frozen=True)
 class Lease:
     request: Request
-    allowed: tuple
+    allowed: tuple | ReplayStages
 
     @classmethod
     def issue(cls, request, allowed):
         """Supply independently authorized issuing controls and full replay messages."""
-        return cls(request, tuple((_nat(pc), tuple(map(_nat, msg))) for pc, msg in allowed))
+        if isinstance(allowed, ReplayStages):
+            return cls(request, allowed)
+        return cls(request, replay_rows(allowed))
 
 
 @dataclass(frozen=True)
@@ -114,6 +118,7 @@ class Registry:
         self._incarnation = uuid4().int
         self._slots = {}
         self._addresses = {}
+        self._boundaries = {}
         self._ready = deque()
         self.outcomes = ()
 
@@ -128,6 +133,8 @@ class Registry:
 
     def capture(self, resident):
         """Capture the recipe and the exact running private control of a mounted port."""
+        if resident in self._boundaries:
+            return self._boundaries[resident].capture(self.net._residents[resident])
         return self.net.capture_resident(resident)
 
     def open(self, name, original_port, *, ingress, signal=None, event=None, signature=None,
@@ -219,6 +226,8 @@ class Registry:
             return result("deferred")
         if not isinstance(lease, Lease) or lease.request != request:
             return result("denied")
+        if isinstance(package, EnvelopedPackage) != isinstance(lease.allowed, ReplayStages):
+            return result("denied", "the replay grant must match the package's wire stages")
         if socket.signature is not None and not socket.signature.issuperset(package.signature):
             return result("incompatible")
         next_name = self._private(name, f"{socket.generation + 1}/{self._incarnation}")
@@ -240,6 +249,8 @@ class Registry:
         if self.net._permit(request.route) is not True:
             return result("denied")
         install()
+        if isinstance(package, EnvelopedPackage):
+            self._boundaries[next_name] = package
         for mode in ("event", "signal"):
             route = self.net.route(socket.active, mode)
             if route is not None:
@@ -298,8 +309,12 @@ class Registry:
         if data["version"] != 1:
             raise Refused("unknown installation image")
         home = json_words.loads(data["graph"])["origin"]
-        net = InteractionNet.resume(data["graph"], permit, origin=origin,
-                                    machine_cut={} if machine_cut is None else machine_cut, **workers)
+        receiving = {} if machine_cut is None else machine_cut
+        if not isinstance(receiving, dict):
+            raise Refused("a receiving cut maps resident names to replay grants")
+        active_cut = {n: cut.outer if isinstance(cut, ReplayStages) else cut
+                      for n, cut in receiving.items()}
+        net = InteractionNet.resume(data["graph"], permit, origin=origin, machine_cut=active_cut, **workers)
         registry = cls(net, authority)
         if net.origin == home:
             registry._incarnation = _nat(data["incarnation"])
@@ -322,6 +337,21 @@ class Registry:
             if (any(e.route.sink != inbox or e.route.slot != "value" for e in deferred + receipts)
                     or len(receipts) != _nat(row["generation"])):
                 raise Refused("invalid installation receipt journal")
+            for generation, envelope in enumerate(receipts):
+                target, package = Target.decode(envelope.value)
+                if target.socket != name or target.generation != generation:
+                    raise Refused("the installed package is recorded at another socket generation")
+                resident = registry._private(name, f"{generation + 1}/{target.incarnation}")
+                mounted = net._residents.get(resident)
+                if mounted is None or tuple(mounted.history[:len(package.history)]) != package.history:
+                    raise Refused("the installed package is missing from this resident's history")
+                staged = isinstance(package, EnvelopedPackage)
+                cut = receiving.get(resident, ReplayStages((), ()) if staged else ())
+                admitted = package.restore(resident, net._machine, allowed=cut)
+                if (admitted.entry, admitted.code) != (mounted.entry, mounted.code):
+                    raise Refused("installation receipt no longer matches the live resident")
+                if staged:
+                    registry._boundaries[resident] = package
             s = registry._slots[name] = _Socket(active, menu, inbox, len(receipts), deferred, receipts,
                                                 contract)
             s.checkpoint(row.get("start_world"), _nat(row.get("start_after", 0)))
@@ -329,6 +359,9 @@ class Registry:
                 raise Refused("the reopened resident exceeds its receiving public world")
             registry._addresses[inbox] = name
         registry._ready = deque(map(_delivery, data["ready"]))
+        if any(isinstance(cut, ReplayStages) and n not in registry._boundaries
+               for n, cut in receiving.items()):
+            raise Refused("staged receiving grants require a matching installed wire boundary")
         if any(e.route.sink not in registry._addresses for e in registry._ready):
             raise Refused("unaddressed saved installation")
         return registry
