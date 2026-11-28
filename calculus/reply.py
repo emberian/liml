@@ -21,7 +21,7 @@ def scoped(node, names):
     return {tag: scoped(arg, names) for tag, arg in node.items()}
 
 
-def encode_schema(schema):
+def encode_schema(schema, outer_names=("result", "source_reply", "source_warrant", "clock", "source_port")):
     rows = []
 
     def visit(node, names):
@@ -47,7 +47,7 @@ def encode_schema(schema):
         else:
             raise ValueError(f"unknown reply schema constructor {tag!r}")
 
-    visit(schema, ("result", "source_reply", "source_warrant", "clock", "source_port"))
+    visit(schema, outer_names)
     return [len(rows), *(word for row in rows for word in (len(row), *row))]
 
 

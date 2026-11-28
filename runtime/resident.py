@@ -6,6 +6,8 @@ import sqlite3
 import subprocess
 import sys
 
+from calculus.check import check as check_judgment
+from calculus.notation import fields as request_fields
 from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
 from . import coordinate_instruments, coordinate_store, field_regraft, field_store, function_store, script_store
 
@@ -308,6 +310,11 @@ class Store:
             return conversion_replies.answer(self, req["question"])
         if op == "recall-flight":
             return conversion_replies.recall(self, req["caller"], req["branch"], req["slot"])
+        if op == "verify-hole-future":
+            request_fields(req, ["op", "archive"])
+            cut = growing_requests.current_cut(self)
+            verdict = check_judgment(dict(req, facts=cut["facts"]), kernel=self.kernel)
+            return dict(verdict, cut_version=cut["version"])
         if op == "growth-cut":
             return growing_requests.change_cut(self, req)
         if op == "publish-run-callback":
@@ -472,7 +479,7 @@ class Store:
             return conversion_evidence.receive(self, language.decimal_text(nat(req["branch"])), req["reply"])
         if req["op"] == "deliver-witness":
             return guarded_holes.deliver(self, language.decimal_text(nat(req["branch"])), req["reply"])
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "observe-coordinate", "coordinate-observers", "conversion-origin", "capsule-origin", "escrow-ledger")):
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "observe-coordinate", "verify-hole-future", "coordinate-observers", "conversion-origin", "capsule-origin", "escrow-ledger")):
             result = self.dispatch(req)
         if req["op"] == "tick" and result["op"] == "compose-fact":
             return conversion_evidence.complete_local(self, language.decimal_text(nat(req["branch"])), result["question"])
