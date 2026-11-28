@@ -17,6 +17,23 @@ private
     EquivJ (λ A e → isEquiv (λ (f : (b : _) → P b) (a : A) → f (fst e a)))
       (snd (idEquiv _)) e
 
+-- A compiler from inspected documents and their residuals is globally
+-- invertible. If reading its result returns the submitted document, the
+-- compiler at that document also classifies every source yielding it.
+module Exact {i j k} {D : Type i} (Residual : D → Type j) {Source : Type k}
+       (emit : Σ D Residual ≃ Source) (inspect : Source → D)
+       (reads : (p : Σ D Residual) → inspect (fst emit p) ≡ fst p) where
+  build : (d : D) → Residual d → fiber inspect d
+  build d u = fst emit (d , u) , reads (d , u)
+
+  exact : (d : D) → isEquiv (build d)
+  exact = Family.fiberEquiv Residual (fiber inspect) build
+    (subst isEquiv (funExt moved) (snd bundle))
+    where
+    bundle = emit ∙ₑ Bundle.totalEquiv inspect
+    moved : (p : Σ D Residual) → fst bundle p ≡ (fst p , build (fst p) (snd p))
+    moved p i = reads p i , fst emit p , λ j → reads p (i ∧ j)
+
 module At {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
   module E = ConversionSyntaxEditing.At X F gate
   open E
@@ -40,13 +57,8 @@ module At {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → 
   -- Track the path witnessing the edited document. Contracting it in the
   -- total space identifies this very implementation as a fiberwise equivalence.
   rebuild-equiv : ∀ {G} {Γ : Con G} {x A s} (d : Doc Γ x A s) → isEquiv (rebuild d)
-  rebuild-equiv {Γ = Γ} {x} {A} {s} = Family.fiberEquiv Fill (fiber (view s)) rebuild
-    (subst isEquiv (funExt moved) (snd e))
-    where
-    e = invEquiv (decompose {Γ = Γ} {x} {A} s) ∙ₑ Bundle.totalEquiv (view s)
-    moved : (p : Image Γ x A s) → fst e p ≡ (fst p , rebuild (fst p) (snd p))
-    moved (d , u) i = p i , reclose d u , λ j → p (i ∧ j)
-      where p = cong fst (cut-reclose d u)
+  rebuild-equiv {Γ = Γ} {x} {A} {s} = Exact.exact Fill
+    (invEquiv (decompose {Γ = Γ} {x} {A} s)) (view s) (λ { (d , u) → cong fst (cut-reclose d u) })
 
   -- The target may use a different telescope, cut, answer type and script.
   -- Its prescribed edit on visible syntax can both invent and remove holes.
