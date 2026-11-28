@@ -2,6 +2,14 @@
 
 A survey resident must choose a particular proof before it knows which question another vat will ask. Two proofs can both fund every question and still fail to supply a choice. If an allowed chart change leaves the resident’s information unchanged and exchanges those proofs, choosing either name would let a caller distinguish the chart. A commitment already stored in the screenshot creates a different game state. The receiver can check whether *that* proof survives each challenge under its current grants. [Runnable survey](examples/committed_survey.py) · [Survey criterion](hol/chartSafetySurveyScript.sml)
 
+## Running the suspended survey
+
+Run `python3 examples/committed_survey.py` on a configured Candle host. Two independently sealed surveys supply the original middle occurrences. The verifier checks the archived payments. The receiving owner supplies three current relations governing the initial commitment and later challenges. A resident program reads each physical route name and generates a change of chart. The vat checks that the resulting maps are permutations, preserve the published readings, and act on the complete game, including its permissions.
+
+In the run, middle 0 is selected under the original chart. The next chart exchanges 0 and 1 and fixes the public starting state. Its checked refusal gives a word moving each possible fresh selection. The previously selected middle still covers both callbacks. Its continuation suspends on the question itself. Two children reopen that same sealed frame and choose different questions. Both succeed. Following the authored chart and its inverse visits 1 and returns to 0.
+
+The owner then withdraws the first grant for 0. The earlier game cannot authorize a fresh evaluation. Under the replacement cut, both the saved commitment’s coverage and its first callback fail, and the resident can select 1. Withholding the historical proof suspends the caller at its request for the saved commitment. The published result describes the owner’s cut. Every reached game method checks the owner again under the transaction that records the consumer’s answer. A read-only historical result has its own explicitly granted query binding. [Resident and forks](examples/committed_survey.py) · [Game admission](runtime/observation_arena.py) · [Historical binding](runtime/environment_history.py)
+
 ## Declaring an arena
 
 A state row has the form `[kind, safe, actions]`. The state’s ordinal names the receiving cut and all the admissible memory represented there. Each action `[consent, successors]` has a local ordinal. Different ordinals can name different proofs even when their successors agree. An action is available when the current cut grants it and its list of possible outcomes is nonempty. All legal outcomes are adversarial.
