@@ -53,7 +53,7 @@ class Mesh(MembraneRoutes):
                 and ("generation" in request or "delegate" in request)):
             raise ValueError("route a membrane writer turn from its addressed custodian")
         if not isinstance(request, dict) or request.get("op") in (
-                "install-membrane", "seal-membrane", "import-membrane-proposal", "membrane-question",
+                "install-circle-warrant", "install-membrane", "seal-membrane", "import-membrane-proposal", "membrane-question",
                 "deliver-membrane", "read-channel", "recall-channel",
                 "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness",
                 "deliver-callback", "answer-callback", "recall-callback",
@@ -67,6 +67,14 @@ class Mesh(MembraneRoutes):
                 "deliver-fact", "answer-fact", "recall-fact"):
             raise ValueError("use the mesh to route private member operations")
         return self._send(world, request)
+
+    def copy_circle_warrant(self, world, root, target, as_root):
+        """Bind an immutable source judgment to a destination-local evidence root."""
+        image = self.invoke(world, {"op": "root-info", "root": root})
+        if (not isinstance(image, dict) or image.get("kind") != "circle-warrant"
+                or image.get("origin") != {"world": world, "root": root}):
+            raise ValueError("circle warrant must be obtained at its originating root")
+        return self._send(target, {"op": "install-circle-warrant", "root": as_root, "image": image})
 
     def _obtain(self, world, branch, kind, question):
         if (not isinstance(question, dict)
