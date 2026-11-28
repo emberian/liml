@@ -2,7 +2,8 @@
 from calculus.check import check
 from calculus.framed_future import certified_field
 from calculus.notation import fields, nat
-from . import field_provenance, field_store, growing_requests, json_words, observed_run
+from . import field_forecast_donor, field_forecast_store as forecast, field_provenance, field_store
+from . import growing_requests, json_words, observed_run
 from .capsule_store import first_event, packed
 from .language import decimal_text
 
@@ -19,7 +20,7 @@ def initial(store, state, birth):
                 or packed(image["base"]) != packed(base) or packed(image["schema"]) != packed(state["schema"])):
             raise ValueError("field branch has no matching import")
         field_store.validate(store, image)
-        return image["revision"], image["archive"], None
+        return image["revision"], image["archive"], None, image.get("forecast_guard"), image.get("forecast_receipts", [])
     if birth["op"] == "regraft-fields":
         edge = state["regraft"]
         field_store.validate(store, edge["source"])
@@ -34,14 +35,26 @@ def initial(store, state, birth):
     if any(packed(result.get(key)) != packed(value) for key, value in decision.items() if key != "op"):
         raise ValueError("field registration differs from its original decision")
     field_store.check_receipt(base, decision)
-    return result["revision"], decision.get("archive"), result if decision["status"] == "returned" else None
+    inherited = state["regraft"]["source"].get("forecast_guard") if birth["op"] == "regraft-fields" else None
+    return result["revision"], decision.get("archive"), result if decision["status"] == "returned" else None, inherited, []
 
 
 def replay(store, branch, state, *, at_revision=None):
-    start, archive, completed = initial(store, state, first_event(store, branch))
+    start, archive, completed, guard, inherited = initial(store, state, first_event(store, branch))
     pinned = archive if start == at_revision else None
     revision = start
     turns = []
+    receipts = list(inherited)
+    spent = None
+
+    # Reconstruct the question from the field prefix at registration. The
+    # donor's recorded offer must belong to this particular custodian and run.
+    def open_guard(spec):
+        snapshot = dict(archive=archive, revision=revision, completed=completed)
+        forecast.inherit(store, branch, snapshot, spec)
+        return snapshot.get("forecast_guard")
+
+    guard = open_guard(guard)
     runs = {entry["index"]: entry["run"] for entry in state.get("input_runs", [])}
     if len(runs) != len(state.get("input_runs", [])):
         raise ValueError("duplicate producing run for a field index")
@@ -50,6 +63,30 @@ def replay(store, branch, state, *, at_revision=None):
     events = store.db.execute("SELECT event FROM journal WHERE branch=? ORDER BY sequence", (branch,))
     for (payload,) in events:
         event = json_words.loads(payload)
+        if event["op"] == "guard-field-forecast":
+            if guard is not None or spent is not None or event["revision"] != revision:
+                raise ValueError("forecast guard does not address a fresh open revision")
+            guard = open_guard(forecast.portable({"forecast_guard": {"question": event["question"]}}))
+            if packed(guard["question"]) != packed(event["question"]):
+                raise ValueError("forecast registration names a different field checkpoint")
+            continue
+        if event["op"] == "deliver-field-forecast":
+            if guard is None or guard["reply"] is not None or spent is not None or event["revision"] != revision:
+                raise ValueError("forecast offer has no matching open guard")
+            cut = growing_requests.current_cut(store, event["cut_version"])
+            delivery = field_forecast_donor.recheck(store, guard["question"], event["reply"], cut["facts"])
+            if not forecast.retain_offer(delivery):
+                raise ValueError("archived forecast offer was inadmissible at delivery")
+            guard["reply"] = event["reply"]
+            continue
+        if event["op"] == "field-forecast-spent":
+            record = event["record"]
+            if (spent is not None or record["revision"] != revision or record["world"] != store.world
+                    or decimal_text(record["branch"]) != branch
+                    or packed(guard) != packed(record["guard"])):
+                raise ValueError("spent forecast does not match the guard on this field")
+            spent = record
+            continue
         if event["op"] != "supply-field":
             continue
         if completed is not None or event["revision"] != revision:
@@ -59,19 +96,30 @@ def replay(store, branch, state, *, at_revision=None):
         if slot is None:
             raise ValueError("accepted field has no retry receipt")
         intent = json_words.loads(slot[0])
-        if type(intent) is dict:
-            fields(intent, ["from_capsule"])
+        if isinstance(intent, dict):
+            source = "from_capsule" if "from_capsule" in intent else "value"
+            fields(intent, [source, "filling"] if spent is not None else [source])
+            if source == "value" and spent is None:
+                raise ValueError("unguarded literal field turn has a malformed retry receipt")
+        if isinstance(intent, dict) and "from_capsule" in intent:
             run = runs.get(revision)
             if run is None or (run["world"], run["branch"]) != (store.world, nat(intent["from_capsule"])):
                 raise ValueError("field turn does not identify its producing run")
             value = observed_run.verify(store, run)["value"]
         else:
-            value = nat(intent)
+            value = nat(intent["value"] if isinstance(intent, dict) else intent)
             if revision in runs:
                 raise ValueError("literal field turn cites a producing run")
         if value != event["value"]:
             raise ValueError("submitted field differs from the observed value")
         cut = growing_requests.current_cut(store, event["cut_version"])
+        if guard is not None or spent is not None:
+            if (spent is None or not isinstance(intent, dict) or packed(intent.get("filling")) != packed(spent["filling"])
+                    or packed(dict(cut, world=store.world)) != packed(spent["cut"])):
+                raise ValueError("guarded turn lacks its exact filling and current-cut receipt")
+            forecast.audit_spent(store, spent, archive, value, state["base"])
+            receipts.append(spent)
+            guard = spent = None
         asked = field_store.judge(store, cut, [], archive=archive)
         if asked["status"] != "awaiting-field":
             raise ValueError("accepted field had no open question at its recorded cut")
@@ -92,7 +140,9 @@ def replay(store, branch, state, *, at_revision=None):
             pinned = archive
         completed = outcome if decision["status"] == "returned" else None
     count, = store.db.execute("SELECT count(*) FROM field_inputs WHERE branch=?", (branch,)).fetchone()
-    if (count != len(turns) or revision != state["revision"] or archive != state["archive"]
+    if (spent is not None or packed(guard) != packed(state.get("forecast_guard"))
+            or packed(receipts) != packed(state.get("forecast_receipts", []))
+            or count != len(turns) or revision != state["revision"] or archive != state["archive"]
             or packed(completed) != packed(state["completed"])):
         raise ValueError("the persisted field branch differs from its replay")
     history = dict(op="field-history", inherited_revision=start, revision=revision,

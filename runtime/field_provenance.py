@@ -21,7 +21,7 @@ def _links(image):
     seen = set()
     while True:
         fields(image, ["world", "branch", "root", "base", "schema", "revision", "archive", "last_cut"],
-               ["input_runs", "regraft", "origin"])
+               ["input_runs", "regraft", "origin", "forecast_guard", "forecast_receipts"])
         address = nat(image["world"]), nat(image["root"])
         nat(image["branch"])
         if address in seen:
@@ -75,7 +75,7 @@ def _check_cut(store, cut, versions):
 
 def verify(store, image):
     """Verify each source before its successor, returning the tip's native checkpoint."""
-    from .field_store import check_receipt, verify_checkpoint
+    from .field_store import check_inherited_guard, check_receipt, verify_checkpoint
 
     chain = list(_links(image))
     versions = {}
@@ -85,6 +85,8 @@ def verify(store, image):
         _check_pin(store, node, require_local=node is not image)
         if "regraft" in node:
             _check_cut(store, node["regraft"]["cut"], versions)
+        for receipt in node.get("forecast_receipts", []):
+            _check_cut(store, receipt["cut"], versions)
         _check_cut(store, node["last_cut"], versions)
         historical = verify_checkpoint(store, node)
         if "regraft" not in node:
@@ -101,4 +103,7 @@ def verify(store, image):
             raise ValueError("transport produces a different inherited field prefix")
         if any(item["index"] < len(prefix) for item in node.get("input_runs", [])):
             raise ValueError("a direct field input claims an inherited transport index")
+        if any(item["revision"] < len(prefix) for item in node.get("forecast_receipts", [])):
+            raise ValueError("a direct forecast receipt claims an inherited transport index")
+        check_inherited_guard(edge["source"], node)
     return historical

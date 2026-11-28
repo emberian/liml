@@ -3,6 +3,7 @@ from calculus.check import check
 from calculus.notation import fields, nat, sequence
 from calculus.reply import archive_parts
 from . import conversion_replies, field_provenance, growing_requests as growth, json_words, observed_run
+from . import field_forecast, field_forecast_store as forecast
 from .capsule_store import digest, packed
 from .conversion_store import previous
 from .language import decimal_integer, decimal_text
@@ -87,15 +88,25 @@ def start(store, branch, req):
 def advance(store, branch, state, req):
     supply = req["op"] == "supply-field"
     source = "from_capsule" if "from_capsule" in req else "value"
-    fields(req, ["op", "branch", "revision", source] if supply else ["op", "branch"])
+    fields(req, ["op", "branch", "revision", source] if supply else ["op", "branch"],
+           ["filling"] if supply else [])
     revision = state["revision"]
     if supply:
         expected, supplied = nat(req["revision"]), nat(req[source])
         # A retry must name the same producing run, even when two runs yielded the same number.
-        intent = packed({"from_capsule": supplied}) if source == "from_capsule" else decimal_text(supplied)
+        if "filling" in req:
+            filling = [nat(n) for n in sequence(req["filling"], "forecast filling")]
+            intent = packed({source: supplied, "filling": filling})
+        else:
+            intent = packed({"from_capsule": supplied}) if source == "from_capsule" else decimal_text(supplied)
         if expected != revision:
             prior = store.db.execute("SELECT submission,outcome FROM field_inputs WHERE branch=? AND revision=?",
                                      (branch, decimal_text(expected))).fetchone()
+            if prior and "filling" not in req:
+                record = next((r for r in state.get("forecast_receipts", []) if r["revision"] == expected), None)
+                if record is not None:
+                    arity = record["guard"]["question"]["arity"]
+                    intent = packed({source: supplied, "filling": field_forecast.input_filling(arity, record["value"], None)})
             if prior and prior[0] == intent:
                 return dict(json_words.loads(prior[1]), duplicate=True)
             raise ValueError("field revision already consumed another value or is outside this custodian's history")
@@ -111,11 +122,18 @@ def advance(store, branch, state, req):
             run = observed_run.capture(store, supplied)
             supplied = observed_run.verify(store, run)["value"]
         extra = [supplied]
+    suspended = forecast.before_advance(store, branch, state, req, cut, supplied if supply else None)
+    if suspended is not None:
+        return suspended
     decision = judge(store, cut, extra, archive=state["archive"])
     out = result(decision, cut, revision)
     if not supply or decision["status"] not in ("returned", "awaiting-field"):
         return out
     check_receipt(state["base"], decision)
+    guard_record = forecast.spent(store, branch, state, revision, req, cut, supplied, decision)
+    if guard_record is not None:
+        state.setdefault("forecast_receipts", []).append(guard_record)
+        intent = packed({source: req[source], "filling": guard_record["filling"]})
     out["revision"] = revision + 1
     state.update(revision=out["revision"], archive=decision.get("archive"), last_cut=dict(cut, world=store.world))
     if run is not None:
@@ -140,7 +158,19 @@ def checkpoint(store, branch, state, root):
         image["origin"] = state["origin"]
     if "regraft" in state:
         image["regraft"] = state["regraft"]
+    guard = forecast.portable(state)
+    if guard is not None:
+        image["forecast_guard"] = guard
+    if state.get("forecast_receipts"):
+        image["forecast_receipts"] = state["forecast_receipts"]
     return image
+
+
+def check_guard_pin(image, state):
+    guard = forecast.portable(state)
+    if (guard is not None and image["revision"] == state["revision"]
+            and packed(image.get("forecast_guard")) != packed(guard)):
+        raise ValueError("this immutable root predates the guard on the current revision; seal a new root")
 
 
 def seal(store, branch, state, root):
@@ -148,6 +178,7 @@ def seal(store, branch, state, root):
     known = store.one("SELECT content FROM roots WHERE id=?", root_id)
     if known is not None:
         if known["kind"] == "fields" and known["archive"]["branch"] == decimal_integer(branch):
+            check_guard_pin(known["archive"], state)
             return known["archive"]
         raise ValueError("immutable root already has different contents")
     image = checkpoint(store, branch, state, root)
@@ -178,8 +209,25 @@ def verify_origin(store, image, received):
     if ((prior["world"], prior["branch"], prior["root"]) != (world, branch, root)
             or prefix != received[:len(prefix)]
             or packed(prior.get("input_runs", [])) != packed(inherited_runs)
+            or packed(prior.get("forecast_receipts", [])) != packed(
+                [r for r in image.get("forecast_receipts", []) if r["revision"] < len(prefix)])
             or any(packed(prior.get(k)) != packed(image.get(k)) for k in ("base", "schema", "regraft"))):
         raise ValueError("field handoff differs from its pinned source checkpoint")
+    check_inherited_guard(prior, image)
+
+
+def check_inherited_guard(source, image):
+    spec = source.get("forecast_guard")
+    if spec is None:
+        return
+    revision = source["revision"]
+    if revision == image["revision"]:
+        target = image.get("forecast_guard")
+    else:
+        record = next((r for r in image.get("forecast_receipts", []) if r["revision"] == revision), None)
+        target = forecast.portable({"forecast_guard": record["guard"]}) if record is not None else None
+    if packed(target) != packed(spec):
+        raise ValueError("field ancestry lost the experiment or provider of the inherited forecast")
 
 
 def verify_checkpoint(store, image):
@@ -210,6 +258,20 @@ def verify_checkpoint(store, image):
     if packed(replay) != packed(historical) or packed(historical["archive"]) != packed(image["archive"]):
         raise ValueError("field archive differs from its issued request, schema or input prefix")
     check_receipt(base, historical)
+    if "forecast_guard" in image:
+        forecast.validate_spec(image["forecast_guard"])
+    prefix = historical["received_fields"]
+    prior_revision = -1
+    for record in sequence(image.get("forecast_receipts", []), "forecast receipts"):
+        revision = nat(record["revision"])
+        if not prior_revision < revision < len(prefix):
+            raise ValueError("forecast receipts must name distinct consumed fields in order")
+        prior_revision = revision
+        cut = record["cut"]
+        before = judge(store, cut, prefix[:revision], base=base, schema=image["schema"])
+        if before["status"] != "awaiting-field":
+            raise ValueError("forecast receipt does not identify an open predecessor at its recorded cut")
+        forecast.audit_spent(store, record, before["archive"], prefix[revision], base)
     seen = set()
     for item in sequence(image.get("input_runs", []), "field input origins"):
         fields(item, ["index", "run"])
@@ -231,7 +293,7 @@ def validate(store, image):
 def install(store, branch, req):
     fields(req, ["op", "branch", "archive"])
     image = fields(req["archive"], ["world", "branch", "root", "base", "schema", "revision", "archive", "last_cut"],
-                   ["input_runs", "origin", "regraft"])
+                   ["input_runs", "origin", "regraft", "forecast_guard", "forecast_receipts"])
     origin = {k: nat(image[k]) for k in ("world", "branch", "root")}
     if origin["world"] == store.world:
         raise ValueError("field handoff requires a different custodian")
@@ -251,6 +313,10 @@ def install(store, branch, req):
     state.update(kind="fields", completed=None, origin=origin, input_runs=image.get("input_runs", []))
     if "regraft" in image:
         state["regraft"] = image["regraft"]
+    if image.get("forecast_receipts"):
+        state["forecast_receipts"] = image["forecast_receipts"]
+    if "forecast_guard" in image:
+        forecast.inherit(store, branch, state, image["forecast_guard"])
     cut = growth.current_cut(store)
     live = judge(store, cut, [], archive=state["archive"])
     out = dict(op=req["op"], status="installed", origin=origin, revision=state["revision"],

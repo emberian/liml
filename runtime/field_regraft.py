@@ -1,6 +1,6 @@
 """Regraft a sealed open field prefix onto another locally completed flight."""
 from calculus.notation import fields, nat
-from . import field_provenance, field_store, growing_requests as growth, json_words
+from . import field_forecast_store, field_provenance, field_store, growing_requests as growth, json_words
 from .capsule_store import digest
 from .conversion_store import previous
 from .language import decimal_text
@@ -22,6 +22,7 @@ def source_checkpoint(store, pin):
     if (image["world"], image["branch"], image["root"], image["revision"]) != (
             store.world, number, root, revision):
         raise ValueError("source pin identifies another open field checkpoint")
+    field_store.check_guard_pin(image, store.state(branch))
     events = store.db.execute(
         "SELECT event FROM journal WHERE branch=? AND json_extract(event,'$.op')='seal-fields'", (branch,))
     for (raw,) in events:
@@ -58,6 +59,8 @@ def start(store, branch, req):
     if len(mapped) != revision or mapped != moved["received_fields"]:
         raise ValueError("transport did not account for every old field")
     done = moved["status"] == "returned"
+    if done and "forecast_guard" in image:
+        raise ValueError("regraft would terminate before consuming the guarded field")
     out["revision"] = revision
     # A failed edit leaves the root free. On success the source seal and new
     # child share the same store transaction, even if the target is terminal.
@@ -66,6 +69,8 @@ def start(store, branch, req):
     state = dict(kind="fields", base=base, schema=schema, revision=revision, input_runs=[],
                  origin=None, regraft=dict(source=image, program=program, cut=cut),
                  archive=moved.get("archive"), last_cut=cut, completed=out if done else None)
+    if "forecast_guard" in image:
+        field_forecast_store.inherit(store, branch, state, image["forecast_guard"])
     store.new_branch(branch, state)
     store.event(branch, op=req["op"], registration=registration, result=out)
     if done:
