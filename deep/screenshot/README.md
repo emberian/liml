@@ -47,6 +47,19 @@ some run, between the start and the end of the actual one). It is stated for thi
 `mrun`, so it holds of any CakeML program with `vat_tree`. `cut_reachable_from` is the form that survives a
 change of code.
 
+**Cluster** (`vatCluster`).
+```
+cluster_step:     (∀v. vat_tree (roots v)) ∧ related roots c m ∧ cstep roots c c2 ⇒
+                  ∃m2. (m2 = m ∨ ∃l. mstep l m m2) ∧ related roots c2 m2
+cluster_refines:  (∀v. vat_tree (roots v)) ∧ RTC (cstep roots) (cinit roots) c ⇒
+                  ∃m. reach roots m ∧ m.out = c.spool ∧ ∀v. m.hist v = MAP FST (c.node v).journal
+cluster_complete: (∀v. vat_tree (roots v)) ∧ related roots c m ∧ mstep l m m2 ⇒
+                  ∃c2. RTC (cstep roots) c c2 ∧ related roots c2 m2
+restored_related: a cluster freshly started on the journals and spools of a state is related to that state
+```
+The replayed-emit case (`sim_emit_old`) is where deduplication is used: what a restarted node emits again is
+what its spool already holds.
+
 **Frozen and live** (`vatLive`).
 ```
 frozen_stays:   msteps a f ⇒ ∀s. a = frozen s ⇒ same_logs f s ∧ f.pos = K Div ∧ s.out usr ≼ f.out usr

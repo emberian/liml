@@ -122,12 +122,15 @@ whole journal.
 Status: open
 
 Narrowed: one node with a journal that may crash at any step refines one sequential run
-(`crash_refinement`, `vat_prog_crash_refinement`, `deep/hol/node/`), at the level of the source tree. A
-specification machine for several vats exchanging messages is written
-(`deep/screenshot/hol/sys/vatSysScript.sml`, not yet built). Left: build it; a cluster of journalling nodes
-with a network that drops, repeats and reorders refines it; moving a vat between nodes while messages are in
-flight is invisible; every message to a live vat is eventually delivered under a fairness assumption. The
-journal write is atomic in the model and a torn record is handled only in C.
+(`crash_refinement`, `vat_prog_crash_refinement`, `deep/hol/node/`), at the level of the source tree. The
+specification machine for several vats exchanging messages is built (`deep/screenshot/hol/sys/vatSysScript.sml`),
+and a cluster of journalling nodes that crash at any step, with a spool transport that drops a repeated emit
+by sender and index and delivers in any order, refines it and is refined by it (`cluster_refines`,
+`cluster_step`, `cluster_complete`, `deep/screenshot/hol/sys/vatClusterScript.sml`). Left: a network that
+drops (the spool is a durable queue in the model); the trusted C transport is the model only by reading;
+moving a vat between nodes while messages are in flight; every message to a live vat is eventually delivered
+under a fairness assumption; the machine-level statement. The journal write is atomic in the model and a torn
+record is handled only in C.
 
 ## O10. Theorems as values
 Status: open
@@ -230,8 +233,15 @@ For a set of vats behind one interface: a restore from saves that form a cut giv
 cut; saves that do not form a cut correspond to no state the system was in; a restore whose references to
 other vats point at the live ones behaves as the original paused since the save. And the negative half,
 about a real interface program: two states that draw the same pixels and answer the next click differently,
-so that the theorem says what a save must hold beyond the picture. Not started beyond the specification
-machine of O9.
+so that the theorem says what a save must hold beyond the picture.
+
+Narrowed (`deep/screenshot/`, see its `README.md` and `OPEN.md`): `cut_reachable` and `cut_inconsistent`
+(a consistent cut of a run restores to a state of the system from which the actual state is reachable; an
+inconsistent one restores to no state), instantiated for the running three-vat board (`board_live_restore`);
+`same_pixels_different_click` for that program; counterexamples to four natural claims (`vatWitness`); a
+capture taken on one machine with messages in flight and restored on a second and on another instruction
+set (`deep/screenshot/board/DEMO.md`). Left: a restore of some vats with the others left live; taking a cut
+without stopping the vats; the same for the display of O21; the machine-level statement.
 
 ## O21. A display in verified code
 Status: open

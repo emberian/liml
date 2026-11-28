@@ -22,11 +22,12 @@ Hard items that remain, and what turned out false. "Built" means compiled on the
 
 ## Open
 
-1. **Cluster refinement (root O9).** `hol/sys/vatCluster` states the journalling cluster with crashes and
-   spool deduplication, the relation to the machine, and `cluster_step`, `cluster_refines`,
-   `cluster_refines_from`, `restored_related`, `cluster_complete`. Definitions and invariants are built; the
-   simulation proofs are written and not yet built. Until they are, the link from the running processes to
-   `vatSys` is the per-vat `board_prog_crash_refinement` only.
+1. **Cluster refinement (root O9): built for the model, not for the C.** `hol/sys/vatCluster`:
+   `cluster_step`, `cluster_refines`, `cluster_refines_from`, `restored_related`, `cluster_complete` (journalling
+   nodes with crashes at any step, deduplication by sender and index, acknowledgement by journal entry, any
+   delivery order; `related` is a weak bisimulation with crash and replay silent). Left: a network that drops
+   (the spool is a durable queue here), vats on different machines while running, migration with messages in
+   flight, the machine-level trees (out of memory), and item 4.
 2. **Bisimilarity, not reachability.** `cut_reachable` says the restore is a state of the system from which
    the actual state is reachable. "Bisimilar to the original continued from the cut" then needs a definition
    of the original *at* the cut; with `logs_determine` the restore *is* that state, so the statement is
