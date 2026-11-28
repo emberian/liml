@@ -16,6 +16,8 @@ A receiving vat can now open a portable instruction table, replay its consumed r
 
 A request can also stop inside its key comparison or just after sending its warrant. A receiving vat can grow the reply family and use a callback selected by a previous run. Source conversion scripts can branch on an earlier clock and resume at a saved instruction after evidence changes. [Portable dependent requests](DEPENDENT-FRAMES.md) · [Conversion scripts](CONVERSION-SCRIPTS.md)
 
+A donor can send a proof about the next field of an open screenshot. The receiving vat checks the proof against a particular journal revision and its current warrants. Two archived runs that both show 47 today can verify different predictions for tomorrow's input. [Forecasts for a saved continuation](DEPENDENT-FRAMES.md#what-a-donor-can-predict-about-an-open-revision)
+
 ## Try changing the instrument
 
 From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make. The packaged CakeML kernel links locally on supported arm64 and x86-64 hosts.
