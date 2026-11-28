@@ -1,3 +1,10 @@
+trying to explore the idea of "why did the computer die when you took a screenshot of it and why isn't there a way to not do that"
+
+
+i still want to explore some of the constructions and techniques more but this is a canonical example repo of gpt-6.2-astra being almost worse than useless when left to its own devices.
+
+agentslop:
+
 # Live Image ML
 
 A resident can ask another world a question, inspect both the answer and the question it answered, and use those grounds to decide what to ask next. It can return an open program that someone else can change and run. Each world owns its journal. The implementation targets a cooperating cluster.
