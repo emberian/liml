@@ -63,3 +63,14 @@ Theorem sft_equal_numbers_different_types:
     sf_gate [(31,8,88);(31,10,88)] sft_clock_family q (q ++ [88]) j9 = SFPaid b
 Proof EVAL_TAC
 QED
+
+(* The operand VM uses naturals for both sorts. Static family formation
+   guarantees that a successful Boolean guard only returns 0 or 1. *)
+Theorem sft_operand_preservation:
+  !A n. sf_type e = SOME A /\ sf_eval env e = SOME n ==> so_value A n
+Proof
+  Induct_on `e` >> rpt gen_tac >>
+  simp[sf_type_def,sf_eval_def,sf_lower_def,interpret_def] >>
+  BasicProvers.every_case_tac >> gvs[sf_eval_def,so_value_def] >>
+  rpt strip_tac >> gvs[AllCaseEqs(),so_value_def] >> metis_tac[]
+QED
