@@ -6,13 +6,14 @@ from .capsule_store import digest, packed
 
 
 GENERATIVE_PRIVATE = frozenset({
+    "export-ground-template", "install-ground-template",
     "seal-generative", "install-generative", "answer-generative",
     "recall-generative", "deliver-generative",
     "export-generative-cursor", "install-generative-cursor", "request-generative-resume",
     "derive-generative-resume", "issue-generative-resume",
 })
 GENERATIVE_ROUTES = frozenset({
-    "carry-generative", "send-generative", "receive-generative", "route-generative",
+    "carry-ground-template", "carry-generative", "send-generative", "receive-generative", "route-generative",
     "carry-generative-cursor", "resume-generative-cursor",
 })
 
@@ -48,6 +49,21 @@ def _cursor_origin(record):
 
 
 class GenerativeRoutes:
+    def carry_ground_template(self, world, root, target, as_root):
+        """Transfer an audited pre-issue template while its source custodian is online."""
+        for address in (world, root, target, as_root):
+            nat(address)
+        envelope = self._send(world, {"op": "export-ground-template", "root": root})
+        fields(envelope, ["world", "root", "template"])
+        template = envelope["template"]
+        if (envelope["world"], envelope["root"]) != (world, root):
+            raise ValueError("ground template was exported at a different address")
+        origin = {k: nat(template[k]) for k in ("world", "root")}
+        result = self._send(target, {"op": "install-ground-template", "root": as_root, "envelope": envelope})
+        if packed(result) != packed({"world": target, "root": as_root, "origin": origin}):
+            raise ValueError("receiving vat installed a different ground template")
+        return result
+
     def carry_generative_cursor(self, world, root, target, as_root):
         """Copy the pre-issue checkpoint while retaining its original author address."""
         for address in (world, root, target, as_root):
@@ -168,7 +184,9 @@ class GenerativeRoutes:
             fields(request, ["op", *required], ["regraft", "further"])
             return self.resume_generative_cursor(*(request[key] for key in required),
                                                  regraft=request.get("regraft"), further=request.get("further"))
-        if op == "carry-generative-cursor":
+        if op == "carry-ground-template":
+            names, route = ["world", "root", "target", "as_root"], self.carry_ground_template
+        elif op == "carry-generative-cursor":
             names, route = ["world", "root", "target", "as_root"], self.carry_generative_cursor
         elif op == "carry-generative":
             names = ["world", "branch", "root", "target", "child", "owner"]

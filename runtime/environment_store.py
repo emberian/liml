@@ -268,6 +268,9 @@ def handle(store, req):
         from . import environment_questions
         return environment_questions.handle(store, req)
     branch = decimal_text(nat(req.get("branch")))
+    if op == "demand-environment-query":
+        from . import environment_demand
+        return environment_demand.plan(store, req)
     if op == "pin-environment-query":
         from . import environment_signal
         fields(req, ["op", "branch"])

@@ -29,6 +29,13 @@ class ExpiredCut(Refused):
     """A once-admitted observation no longer belongs to the receiving cut."""
 
 
+class AvailableRead(ExpiredCut):
+    """A previously suspended read has an answer at the same interpretation."""
+    def __init__(self, ticket):
+        super().__init__("the signal evidence changed as a pending read became available")
+        self.ticket = ticket
+
+
 def named(value, names):
     if value not in names:
         raise Refused("invalid value, expected one of " + ", ".join(names))

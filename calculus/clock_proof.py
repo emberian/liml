@@ -88,12 +88,17 @@ def packet(document):
         chart = op == "chart-compare"
         encode = chart_words if chart else program_words
         return [3 if chart else 1, *operand(document["left"], encode), *operand(document["right"], encode)]
+    if op == "chart-agreement":
+        fields(document, ["op", "left", "right"])
+        left = chart_words(document["left"])
+        right = chart_words(document["right"])
+        return [5, len(left), *left, len(right), *right]
     if op == "change-cut":
         fields(document, ["op", "program", "source_modulus", "target_modulus"])
         program = program_words(document["program"])
         return [4, len(program), *program, natural(document["source_modulus"], "source modulus"),
                 natural(document["target_modulus"], "target modulus")]
-    raise ValueError("expected run, compare, chart-run, chart-compare, or change-cut")
+    raise ValueError("expected run, compare, chart-run, chart-compare, change-cut, or chart-agreement")
 
 
 def check(words, executable=None):
@@ -117,6 +122,12 @@ def check(words, executable=None):
         return {"degree": decode_signed(reply[1]), "preserves_all": bool(reply[2]),
                 "source_windings": [decode_signed(n) for n in reply[3:5]],
                 "source_claim_keys": reply[5:7], "target_claim_keys": reply[7:9]}
+    if words[:1] == [5]:
+        if reply == [6, 1]:
+            return {"all_inputs": True}
+        if len(reply) == 5 and reply[:2] == [6, 0] and reply[2] > 0:
+            return {"all_inputs": False, "least_positive_winding": reply[2],
+                    "left_winding": decode_signed(reply[3]), "right_winding": decode_signed(reply[4])}
     raise RuntimeError("unexpected clock-proof response")
 
 

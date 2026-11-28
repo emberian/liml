@@ -62,18 +62,27 @@ then f g = mapping (λ v → keys g (keys f v)) (λ v → tickets g (tickets f v
 only-name : (A : G.Ty Γ L.key) → A ≡ G.name
 only-name G.name = refl
 
+private
+  abstract
+    checked-owner : (g : Q.Ground Γ) (h : Q.Ground Δ) (T : G.Tel Γ) (U : G.Tel Δ)
+      (valid : G.Valid U) (σ : L.Sub Γ Δ) (paid : Scope.SubFit T U σ) (v : L.Var Γ L.ticket) →
+      O.owner (O.lower-layout h U) (Q.ticket-slot h (σ v)) ≡
+      Q.key-slot h (σ (O.owner (O.lower-layout g T) v))
+    checked-owner {Γ} g h T U valid σ paid v = O.licensed h {t = U} valid {k = σ k} {u = σ v} at-owner
+      where
+      k : L.Var Γ L.key
+      k = O.owner (O.lower-layout g T) v
+      admitted : G.Has U G.name (σ k)
+      admitted = Scope.retag (only-name (G.subTy σ (G.lookup T k))) (paid k)
+      at-owner : G.Has U (G.reply (σ k)) (σ v)
+      at-owner = G.conv (C.sub-eq σ (O.lookup-owner g T v)) (G.replyF admitted) (paid v)
+
 realize : (g : Q.Ground Γ) (h : Q.Ground Δ) (T : G.Tel Γ) (U : G.Tel Δ)
   (valid : G.Valid U) (σ : L.Sub Γ Δ) → Scope.SubFit T U σ →
   Map (O.lower-layout g T) (O.lower-layout h U)
 keys (realize g h T U valid σ paid) v = Q.key-slot h (σ v)
 tickets (realize g h T U valid σ paid) v = Q.ticket-slot h (σ v)
-owns (realize g h T U valid σ paid) v = O.licensed h valid at-owner
-  where
-  k = O.owner (O.lower-layout g T) v
-  admitted : G.Has U G.name (σ k)
-  admitted = Scope.retag (only-name (G.subTy σ (G.lookup T k))) (paid k)
-  at-owner : G.Has U (G.reply (σ k)) (σ v)
-  at-owner = G.conv (C.sub-eq σ (O.lookup-owner g T v)) (G.replyF admitted) (paid v)
+owns (realize g h T U valid σ paid) = checked-owner g h T U valid σ paid
 
 key-cong : (g : Q.Ground Γ) {x y : L.Term Γ L.key} → x L.≈ y → Q.key-slot g x ≡ Q.key-slot g y
 key-cong g {x} {y} e = var-injective _ _

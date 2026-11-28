@@ -2,7 +2,7 @@
 from . import environment_store
 from .capsule_store import digest, packed
 from .language import decimal_text
-from .vat import ExpiredCut, Refused
+from .vat import AvailableRead, ExpiredCut, Refused
 
 
 def capture(store, branch):
@@ -25,6 +25,9 @@ def observe(store, gate):
         return {"op": "refused", "reason": "query-rebound"}, None
     try:
         environment_store.confirm_cut(store, query)
+    except AvailableRead as ready:
+        return {"op": "await-query", "ticket": query["ticket"], "pending": query["result"]["pending"],
+                "refresh": ready.ticket}, None
     except ExpiredCut:
         return {"op": "refused", "reason": "query-revoked"}, None
     result = query["result"]

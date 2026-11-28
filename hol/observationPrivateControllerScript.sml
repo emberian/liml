@@ -136,3 +136,48 @@ Proof
        (Q.SPECL [`n`,`[]`] opc_specialize)),opm_all] >>
   metis_tac[LESS_EQ_REFL]
 QED
+
+Triviality opc_drop:
+  !n p. opc_safe (SUC n) l r p ==> opc_safe n l r p
+Proof
+  Induct >- (PairCases >> simp[opc_safe_def,opc_local_def]) >>
+  simp[opc_safe_def,EVERY_MEM] >> metis_tac[]
+QED
+Triviality opc_found:
+  !xs row. FIND P xs = SOME row ==> MEM row xs /\ P row
+Proof Induct >> simp[FIND_thm] >> rw[] >> gvs[] >> metis_tac[]
+QED
+Triviality opc_fuel:
+  !k rules facts.
+    (!b h. MEM (b,h) rules ==>
+      ?p q. b = [p] /\ MEM q (opc_shared l r p) /\ h = opc_step l r p q) /\
+    EVERY (opc_safe (SUC k) l r) facts ==>
+    EVERY (opc_local l r) (fc_saturate k rules facts)
+Proof
+  Induct >- (simp[fc_saturate_def,EVERY_MEM,opc_safe_def] >> metis_tac[]) >>
+  rpt gen_tac >> strip_tac >> Cases_on `FIND (fc_enabled facts) rules`
+  >- (simp[fc_saturate_def,EVERY_MEM] >> fs[EVERY_MEM,opc_safe_def] >> metis_tac[]) >>
+  Cases_on `x` >> rename1 `FIND _ _ = SOME (body,next)` >> simp[fc_saturate_def] >>
+  `MEM (body,next) rules /\ fc_enabled facts (body,next)` by metis_tac[opc_found] >>
+  `?p q. body = [p] /\ MEM q (opc_shared l r p) /\ next = opc_step l r p q` by metis_tac[] >>
+  `MEM p facts` by gvs[fc_enabled_def] >>
+  `opc_safe (SUC (SUC k)) l r p` by metis_tac[EVERY_MEM] >>
+  `opc_safe (SUC k) l r next` by
+    (qpat_x_assum `opc_safe (SUC (SUC k)) _ _ _` mp_tac >>
+     pure_once_rewrite_tac[opc_safe_def] >> asm_simp_tac bool_ss [EVERY_MEM] >> metis_tac[]) >>
+  qpat_x_assum `!rules facts. _` irule >> conj_tac
+  >- (simp[MEM_FILTER] >> metis_tac[]) >>
+  simp[EVERY_MEM] >> rpt strip_tac >> irule opc_drop >> metis_tac[EVERY_MEM]
+QED
+
+(* Each fired unary rule spends one unit of saturation fuel and costs one
+   common command. One more probe can expose the final menu mismatch. *)
+Theorem opc_horizon:
+  MEM entry states /\ opc_roster states l r ==>
+  (opc_check states l r entry <=>
+   opc_safe (SUC (LENGTH (opc_rules states l r))) l r entry)
+Proof
+  strip_tac >> eq_tac >- metis_tac[opc_every_depth] >>
+  strip_tac >> simp[opc_check_def,opc_basis_def,fc_close_def] >>
+  irule opc_fuel >> simp[opc_rule,PULL_EXISTS] >> metis_tac[]
+QED

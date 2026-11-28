@@ -1,18 +1,18 @@
 """Durable custody of an issued generative frame and one selected incoming reply."""
 from calculus.notation import fields, nat, sequence
-from . import generative_cursor_store, generative_grants as grants, generative_publication as publication, generative_trace, scoped_store
+from . import ground_specialization, generative_cursor_store, generative_grants as grants, generative_publication as publication, generative_trace, scoped_store
 from .capsule_store import digest, packed
 from .environment_queries import LeafAnswer
 from .environment_witness import insert
 from .language import decimal_text
-from .vat import ExpiredCut, Refused
+from .vat import AvailableRead, ExpiredCut, Refused
 
 
 KIND = "generative-offer/1"
 ARCHIVE = "generative-seal/1"
 COMPONENTS = {"key": 1, "destination": 2, "incoming": 3, "returned": 4, "callback": 5, "clock": 6}
 SIGNATURES = dict.fromkeys(COMPONENTS, ("Nat", "Nat")) | generative_trace.SIGNATURES
-OPS = generative_cursor_store.OPS | frozenset({"publish-generative-source", "issue-generative", "select-generative", "reissue-generative",
+OPS = ground_specialization.OPS | generative_cursor_store.OPS | frozenset({"publish-generative-source", "issue-generative", "select-generative", "reissue-generative",
                  "generative-info", "explain-generative", "question-generative", "answer-generative", "recall-generative",
                  "deliver-generative", "seal-generative", "install-generative", "compare-generative-traces"})
 
@@ -298,6 +298,8 @@ def admit_resumption(store, branch, owner, item, origin, registration):
 
 def handle(store, req):
     op = req["op"]
+    if op in ground_specialization.OPS:
+        return ground_specialization.handle(store, req)
     if op in generative_cursor_store.OPS:
         return generative_cursor_store.handle(store, req)
     if op == "compare-generative-traces":
@@ -418,4 +420,6 @@ def confirm_cut(store, image):
         node = nodes[(prefix + name, packed(arg))]
         now = None if leaf is None else [leaf.value, list(leaf.origin)]
         then = None if node["value"] is None else [node["value"], node.get("origin")]
+        if then is None and now is not None:
+            raise AvailableRead(image["ticket"])
         _match(now, then, "the native callback changed while the environment query was running", ExpiredCut)

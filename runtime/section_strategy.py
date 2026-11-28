@@ -105,23 +105,19 @@ def _quote(kernel, saved, observations, pull, preserved, births, assumed=False):
         plan = synthesize_partial(atoms, ranked)
     else:
         plan = synthesize(atoms, ranked)
-    # DAG terminals may be shared by several paths. Its Candle statement must
-    # hold on every valuation reaching it, regardless of which path was taken.
-    paths = {plan["root"]: compatible if assumed else all_worlds}
+    from .observation_plan_lower import lower_evidence
+    from .observation_plan_native import verify
+    present = [v for v, row in enumerate(ranked) if row is not None]
+    lower = lower_evidence(len(atoms), [row or [] for row in ranked], present, plan["depth"])
+    checked = verify(atoms, ranked, plan, lower=lower)
+    # Only worlds that the native checker actually ran may fund a terminal.
+    # A shared leaf needs one scoped claim valid over the union of those worlds.
+    regions = {}
+    for valuation, index, _ in checked["runs"]:
+        regions[index] = regions.get(index, 0) | (1 << valuation)
     leaves = {}
-    for index in reversed(range(len(plan["nodes"]))):
-        region = paths.get(index, 0)
-        if not region:
-            continue
-        node = plan["nodes"][index]
-        if "ranks" in node:
-            rows = [[case, [i for i, t in enumerate(bits) if region & ~t == 0]] for case, bits in cases]
-            leaves[str(index)] = rows
-        else:
-            yes = column(node["ask"])
-            for branch, subset in (("yes", region & yes), ("no", region & ~yes)):
-                child = node[branch]
-                paths[child] = paths.get(child, 0) | subset
+    for index, region in regions.items():
+        leaves[str(index)] = [[case, [i for i, t in enumerate(bits) if region & ~t == 0]] for case, bits in cases]
     return plan, leaves, domain
 
 

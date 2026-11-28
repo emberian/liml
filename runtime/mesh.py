@@ -136,6 +136,10 @@ class Mesh(GenerativeRoutes, MembraneRoutes, ScopedTransportRoutes):
         """Fetch the durable donor offer and replay its Candle theorem at the owner."""
         return self._receive_offer(ticket, "witness", delivery="deliver-scoped-ground")
 
+    def advance_environment_query(self, world, branch, ticket):
+        from runtime import environment_demand
+        return environment_demand.advance(self, world, branch, ticket)
+
     def send_environment_witness(self, owner, branch, ticket):
         """Issue only the rows still needed for the current primitive observation."""
         route = self._send(owner, {"op": "question-environment-query", "branch": branch, "ticket": ticket})
@@ -322,6 +326,8 @@ def main():
                 elif op == "copy-section-interface":
                     value = mesh.copy_section_interface(request["world"], request["root"], request["target"],
                                                         request["as_root"], request["sponsor"])
+                elif op == "advance-environment-query":
+                    value = mesh.advance_environment_query(request["world"], request["branch"], request["ticket"])
                 elif op == "send-capsule-query":
                     value = mesh.send_capsule_query(request["world"], request["branch"])
                 elif op == "receive-capsule-query":

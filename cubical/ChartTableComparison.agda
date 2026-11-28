@@ -9,37 +9,38 @@ open import Cubical.Data.Nat.Properties using (max)
 open import Cubical.Data.Nat.Order as O using (_≤_; _<_)
 open import Cubical.Data.Empty.Base as Empty using (⊥)
 open import Cubical.Data.Sum.Base using (inl; inr)
-open import Cubical.Relation.Nullary.Base using (yes; no)
+open import Cubical.Relation.Nullary.Base using (Dec; yes; no)
 open import ChartProofTailData
 
-Below : (t u : ℕ → ℤ) → ℕ → Type
+Below : ∀ {A : Type} (t u : ℕ → A) → ℕ → Type
 Below t u n = (k : ℕ) → k < n → t k ≡ u k
 
 -- The negative branch includes the least distinguishing input and the
 -- finite bound on the search. Index k is positive winding k+1.
-data Check (t u : ℕ → ℤ) (limit : ℕ) (Goal : Type) : Type where
+data Check {A : Type} (t u : ℕ → A) (limit : ℕ) (Goal : Type) : Type where
   agree : Goal → Check t u limit Goal
   differ : (k : ℕ) → k < limit → (t k ≡ u k → ⊥) →
     Below t u k → Check t u limit Goal
 
-map-agreement : ∀ {t u limit A B} → (A → B) → Check t u limit A → Check t u limit B
+map-agreement : ∀ {X : Type} {t u : ℕ → X} {limit A B} → (A → B) → Check t u limit A → Check t u limit B
 map-agreement f (agree x) = agree (f x)
 map-agreement f (differ k bounded neq smaller) = differ k bounded neq smaller
 
-private
-  scan : (t u : ℕ → ℤ) (n : ℕ) → Check t u n (Below t u n)
-  scan t u zero = agree (λ k k<0 → Empty.rec (O.¬-<-zero k<0))
-  scan t u (suc n) with scan t u n
-  ... | differ k lt neq earlier = differ k (O.≤-suc lt) neq earlier
-  ... | agree before with discreteℤ (t n) (u n)
-  ...   | no neq = differ n O.≤-refl neq before
-  ...   | yes at-n = agree extend
-    where
-    extend : Below t u (suc n)
-    extend k lt with O.<-split lt
-    ... | inl earlier = before k earlier
-    ... | inr is-n = subst (λ j → t j ≡ u j) (sym is-n) at-n
+scan : ∀ {A : Type} → ((x y : A) → Dec (x ≡ y)) →
+  (t u : ℕ → A) (n : ℕ) → Check t u n (Below t u n)
+scan dec t u zero = agree (λ k k<0 → Empty.rec (O.¬-<-zero k<0))
+scan dec t u (suc n) with scan dec t u n
+... | differ k lt neq earlier = differ k (O.≤-suc lt) neq earlier
+... | agree before with dec (t n) (u n)
+...   | no neq = differ n O.≤-refl neq before
+...   | yes at-n = agree extend
+  where
+  extend : Below t u (suc n)
+  extend k lt with O.<-split lt
+  ... | inl earlier = before k earlier
+  ... | inr is-n = subst (λ j → t j ≡ u j) (sym is-n) at-n
 
+private
   change : Tail → ℤ
   change (constant _) = pos zero
   change (slope c) = c
@@ -77,7 +78,7 @@ limit a b = suc (suc (max (cut a) (cut b)))
 
 compare : ∀ {t u} (a : Bound t) (b : Bound u) → Check t u (limit a b) (t ≡ u)
 compare {t} {u} a b = map-agreement (λ samples → funExt (extend samples))
-  (scan t u (limit a b))
+  (scan discreteℤ t u (limit a b))
   where
   n = max (cut a) (cut b)
 

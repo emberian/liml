@@ -1,13 +1,14 @@
 # Who can resume a generative frame?
 
-A living frame can cross a vat boundary at two different points in its computation. An **unissued key checkpoint** carries the authored frame and the exact intermediate terms of an ordered series of reductions. Each receiving branch can still pick further reductions, a substitution into a different telescope and an extension of the clock. An **issued offer** already has a native plan and clock. It can cross before or after a caller supplies the incoming reply. Both forms are persistent SQLite publications available through `runtime.mesh.Mesh`.
+A living frame can cross a vat boundary during key reduction, after pre-issue normalization, or as a pending offer. An **unissued key checkpoint** carries the authored frame and the exact intermediate terms of an ordered series of reductions. Each receiving branch can still pick further reductions, a substitution into a different telescope and an extension of the clock. A **paid ground template** lets its receiver substitute local declarations into an already normalized ground frame while the author is offline. An **issued offer** already has a native plan and clock. It can cross before or after a caller supplies the incoming reply. These forms are persistent SQLite publications available through `runtime.mesh.Mesh`.
 
-Run the examples from the repository root. The producer needs Agda and `cubical-0.9`. The callback payment example also uses the project's Candle runner. Both examples use the shipped CakeML worker.
+Run the examples from the repository root. The producer needs Agda and `cubical-0.9`. The callback payment example also uses the project's Candle runner. The vats execute these frames through the shipped CakeML worker.
 
 ```sh
 python3 examples/generative_cursor_vats.py
 python3 examples/generative_vats.py
 python3 examples/generative_trace_choice.py
+python3 examples/ground_specialization.py
 ```
 
 ## Fork before the key is known
@@ -17,6 +18,14 @@ Call `park-generative-cursor` with `document = {source, occurrence}` or `{source
 `mesh.carry_generative_cursor(world, root, target, as_root)` copies this checkpoint to an immutable alias on another vat. Aliases can be forwarded. The original author remains the authority for continuing the source reduction. `mesh.resume_generative_cursor(world, root, branch, owner, extension, regraft=None, further=[])` asks that author to replay the saved steps and check the branch’s specific additional steps, clock suffix and substitution. The recipient verifies the returned publication matches this question and its original root. Native issue runs inside the recipient's registration transaction under its current scoped owner. If the owner changes during the producer round trip, issue refuses and leaves the branch available.
 
 In the three-vat example the original checkpoint crosses A → B → C before either recipient has issued an offer. Both recipients restart without Agda. B retains the original callback. C contracts the remaining projection and closes the callback over an older ticket in a larger telescope. B and C see the same incoming ticket 9 and its transported value 8. B’s callback returns 8 at clock 3. C’s returns 4 at clock 5. The choice between those continuations was still available at the checkpoint. [Three-vat source](../examples/generative_cursor_vats.py)
+
+## Specialize a paid template with the author offline
+
+At the source, `seal-ground-template` takes a checked local `publication` root and a live scoped `owner` ticket. The optional `grants` list selects which standing grants to disclose. CakeML checks the entire source telescope and all four normal operands, including unused declarations. Every lexical ticket needs a home grant. The source can seal the template before it has permission to issue at the remote port. The immutable template contains the original publication, source cut, audited grants and executable identity.
+
+`mesh.carry_ground_template(world, root, target, as_root)` installs that template at the receiving vat. A receiver can forward its copy. Once installed, `specialize-ground-template` takes the local `root`, a new `branch`, its current scoped `owner`, `rows`, `map` and a chronological clock `suffix`. Declarations are oldest first. Each target row is `[0,0,key]` or `[1,owner,ticket]`, with a ticket's owner counted from the newest declaration in its prefix. The map lists one target de Bruijn index per original slot, newest first on both sides. Names may coalesce and rows may reorder. Every ticket must still have precisely its declared name as owner after substitution, including when two binders happen to denote the same numerical key. The arriving ticket remains the innermost variable of the callback.
+
+The native worker checks the map, appends the chosen suffix and issues using the receiving owner's grants. Extra target tickets need fresh grants even when all four selectors ignore them. The registered branch supports ordinary independent reply selection, grant questions, observation and transfer. Its content address binds the original template and exact receiving map, including unused slots. Restoring an imported offer rechecks the native substitution. In the example two branches accept the same reply 11 after disconnecting the author and restarting the receiving vat. They return tickets 10 and 11 along the two chosen clock extensions. [Offline source and receiver](../examples/ground_specialization.py) · [Native structural checks](../hol/generativeMapScript.sml) · [Custody and receiver admission](../runtime/ground_specialization.py)
 
 ## Reopen an issued offer
 

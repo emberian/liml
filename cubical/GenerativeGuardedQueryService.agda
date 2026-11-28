@@ -18,8 +18,7 @@ import GenerativeAnnotatedScope as C
 import GenerativeGuardedGroundQuery as Source
 import GenerativeGuardedCertificate as Cert
 import GenerativeGuardedCertificateWords as Words
-import GenerativeGuardedPatch as Patch
-import GenerativeGuardedPatchCheck as Payment
+import GenerativeGuardedTransaction as Transaction
 
 data Command : Type where
   prove : Command
@@ -30,23 +29,22 @@ module At (facts : List Cut.Fact) (home : Bool) (rows : List Source.Row) where
   module Gate = Source.Current facts home rows
   module Proof = Cert.At ℕ ℕ Gate.VM.M.Paid Gate.allowed
 
-  module Pay = Payment.At ℕ ℕ Gate.VM.M.Paid Gate.allowed
+  module Change = Transaction.For ℕ ℕ Gate.VM.M.Paid Gate.allowed
   Closed = Source.S.Family Gate.VM.M.Paid []
 
-  repaired : (f : Closed) → Patch.Lens → Cert.Code → List ℕ
-  repaired f z piece with Pay.verify f Gate.Bill.src tt* z piece
-  ... | Cert.blocked invalid = 11 ∷ Words.issue invalid
-  ... | Cert.ok grant with Proof.reopen f Gate.Bill.src tt* (Patch.fill z piece)
-  ...   | Cert.ok _ = 9 ∷ Words.send (Patch.fill z piece)
-  ...   | Cert.blocked remaining = 10 ∷ length updated ∷ (updated ++ Words.issue remaining)
-    where updated = Words.send (Patch.fill z piece)
-
   install : (f : Closed) → Cert.Code → Cert.Code → List ℕ
-  install f original piece with Proof.reopen f Gate.Bill.src tt* original
-  ... | Cert.ok _ = 8 ∷ []
-  ... | Cert.blocked debt with Patch.find original debt
-  ...   | nothing = 6 ∷ Words.issue debt
-  ...   | just (z , _ , _) = repaired f z piece
+  install f original piece = finish Tx.perform
+    where
+    module Tx = Change.Try f Gate.Bill.src tt* original piece
+    finish : Tx.Result → List ℕ
+    finish (Tx.already _ _) = 8 ∷ []
+    finish (Tx.refused e _ _) = 6 ∷ Words.issue e
+    finish (Tx.bad-piece _ _ why _) = 11 ∷ Words.issue why
+    finish (Tx.inserted edit) with Proof.reopen f Gate.Bill.src tt* (Tx.Admission.updated edit)
+    ... | Cert.ok _ = 9 ∷ frozen
+      where frozen = Words.send (Tx.Admission.updated edit)
+    ... | Cert.blocked e = 10 ∷ length frozen ∷ (frozen ++ Words.issue e)
+      where frozen = Words.send (Tx.Admission.updated edit)
 
   pay : (f : Closed) → List ℕ → List ℕ → List ℕ
   pay f original piece with Words.parse original | Words.parse piece

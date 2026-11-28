@@ -5,7 +5,7 @@ from .capsule_store import digest, packed
 from .environment_queries import LeafAnswer
 from .language import decimal_text
 from .operation_program import freeze_value, value_type
-from .vat import ExpiredCut, Refused
+from .vat import AvailableRead, ExpiredCut, Refused
 
 
 TAG = int.from_bytes(b"liml/environment-signal/1", "big")
@@ -123,6 +123,8 @@ def confirm_cut(store, state, confirm_local):
         answer = _observe(store, spec, supplied)
         now = None if answer is None else [answer.value, answer.origin]
         seen = None if node["value"] is None else [node["value"], node.get("origin")]
+        if seen is None and now is not None:
+            raise AvailableRead(states[branch]["ticket"])
         if packed(now) != packed(seen):
             raise ExpiredCut("the signal evidence changed since this dependent query was observed")
         if producer not in complete:

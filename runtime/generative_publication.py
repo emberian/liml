@@ -207,6 +207,9 @@ def publish(store, document, *, expected_source_profile=None):
 
 def validate_publication(item):
     """Open an issuer's sealed assertion without installing an Agda compiler."""
+    from . import ground_specialization
+    if isinstance(item, dict) and item.get("kind") == ground_specialization.SPECIALIZED:
+        return ground_specialization.validate_publication(item)
     fields(item, ["kind", "world", "root", "source", "steps", "occurrence", "intermediate",
                   "extension", "clock", "regraft", "image", "manifest"])
     nat(item["world"])
@@ -245,7 +248,10 @@ def at_root(store, root):
 
 def replay(item, *, extension=(), regraft=None):
     """Author-side replay with an additional clock suffix or replacement substitution."""
+    from . import ground_specialization
     validate_publication(item)
+    if item["kind"] == ground_specialization.SPECIALIZED:
+        return ground_specialization.replay(item, extension, regraft)
     agda = _agda()
     if _sha(agda) != item["manifest"]["source"]["agda_command_sha256"]:
         raise Refused("source replay requires the recorded Agda command")
