@@ -85,6 +85,7 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
           private module Home = Saved.Archive.Resume o (cong place clock)
           open Home using (whole; parked; exact-clock; old-origin) public
           arrived = Home.Move.arrived
+          Route = Saved.Frame.Trip (at-cut i0) arrived
 
           old-wire : wire (fst (Saved.C.stamp arrived)) ≡ wire o
           old-wire = cong wire old-origin
