@@ -1,0 +1,15 @@
+# interactionResidentWorker build inputs and output archives (relative to the repository root).
+# Source: interactionResidentTranslationTheory.rrx_ast_def via cake/interactionResidentExport.sml.
+# The public entry rrx_wire is bound as inet_wire in the stdio harness.
+# Compiler: CakeML v3400, bootstrapped from cake-arm8-64.tar.gz.
+# Release tarball SHA-256: ddd3a2520adc1918068e31cc8080610cada82e1ce6e3227cb7e1900f7c41dd36
+# Reproduce the assembly: CAKE_DIR=/path/to/v3400 cake/interactionResidentWorker --check
+# Verify these file hashes: shasum -a 256 -c cake/generated/interactionResident.sha256
+# interactionResident-arm8.S (uncompressed) SHA-256: 039b48e750050b5358ce82d6c25d43f38a1bedfe32a40142a608eb000bd2e848
+# interactionResident-x64.S (uncompressed) SHA-256: 043652aaaf48cc55366f90689f69f41ab3105b6567623a964e1579e93f00c54f
+a492cddaa0b4f81b7c606622264ee2ac5c477774eacd3e8e9fe5bb2a86077fd8  cake/interactionResident.sexp
+f189e84924866f256982b232f3c4275b276679ecf5ee03a8efbb1ee7fdf4a649  cake/interactionNetHarness.cml
+e8b8c4f78e63e8d9087054c7af2ef3b94eb15ce8a3f4be8c41977b88ab83b93b  cake/compile-native.sh
+04da4d58c97ad7ea649bf94c9d6f1af8313913078330442a901b501d5289c735  cake/generated/basis_ffi.c
+ad7976bcbc744683af6b126cb0a15f7b8055c2abd68057da9aaef2900afdc34c  cake/generated/interactionResident-arm8.S.gz
+27a37c271215e05c46b746e05fdfc4fa7c4a367d3cb1db7ba29fcadd1f247017  cake/generated/interactionResident-x64.S.gz
