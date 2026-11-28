@@ -1,0 +1,217 @@
+"""Durable custody of a replayable lexical operation session."""
+
+from calculus.notation import fields, nat
+from . import json_words, scoped_checkpoint
+from .capsule_store import digest, first_event, packed
+from .language import decimal_integer, decimal_text
+from .vat import Refused
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS scoped_transitions (
+    branch TEXT NOT NULL, ticket TEXT NOT NULL, command TEXT NOT NULL, response TEXT NOT NULL,
+    PRIMARY KEY(branch, ticket)
+);
+CREATE TABLE IF NOT EXISTS scoped_imports (
+    world TEXT NOT NULL, root TEXT NOT NULL, archive TEXT NOT NULL, PRIMARY KEY(world, root)
+);
+"""
+
+
+def policies(req):
+    selected = {}
+    for name in ("live_policy", "replay_policy"):
+        scoped_checkpoint.validate_policy(req[name])
+        selected[name] = req[name]
+    return selected
+
+
+def pin(archive):
+    return {k: nat(archive[k]) for k in ("world", "branch", "root")}
+
+
+def ticket(store, branch, state):
+    return {"format": "scoped-ticket/1", "world": store.world, "branch": decimal_integer(branch),
+            "revision": len(state["image"]["turns"]), "epoch": state["epoch"],
+            "origin": state["origin"], "image": digest(state["image"]),
+            "authority": digest([state["replay_policy"], state["live_policy"]])}
+
+
+def observation(store, branch, state):
+    image = state["image"]
+    result = image["turns"][-1] if image["turns"] else image["boot"]
+    current = ticket(store, branch, state)
+    return {**result, "ticket": current, "revision": current["revision"], "duplicate": False}
+
+
+def prior_registration(store, branch, registration):
+    earlier = first_event(store, branch)
+    if earlier is None:
+        return None
+    if earlier.get("registration") != registration:
+        raise Refused("branch has a different scoped registration")
+    if store.state(branch)["epoch"] != 0:
+        raise Refused("registration predates the current scoped authority")
+    return dict(earlier["result"], duplicate=True)
+
+
+def register(store, branch, registration, image, origin, selected):
+    state = {"kind": "scoped", "image": image, "origin": origin, "epoch": 0, **selected}
+    store.new_branch(branch, state)
+    result = observation(store, branch, state)
+    store.event(branch, op=registration["op"], registration=registration, result=result)
+    return result
+
+
+def start(store, branch, req):
+    fields(req, ["op", "branch", "source", "live_policy", "replay_policy"])
+    selected = policies(req)
+    registration = {"op": req["op"], "source": digest(req["source"]), "policy": digest(selected)}
+    old = prior_registration(store, branch, registration)
+    if old is not None:
+        return old
+    image, _ = scoped_checkpoint.start(store.kernel, req["source"], selected["live_policy"])
+    return register(store, branch, registration, image, None, selected)
+
+
+def seal(store, branch, state, root):
+    key = decimal_text(nat(root))
+    local_branch = decimal_integer(branch)
+    previous = store.one("SELECT content FROM roots WHERE id=?", key)
+    if previous is not None:
+        if previous["kind"] == "scoped" and previous["archive"]["branch"] == local_branch:
+            return previous["archive"]
+        raise Refused("immutable root has different contents")
+    archive = {"format": "scoped-seal/1", "world": store.world, "branch": local_branch, "root": root,
+               "revision": len(state["image"]["turns"]), "image": state["image"], "parent": state["origin"]}
+    store.db.execute("INSERT INTO roots VALUES (?,?)", (key, packed({"kind": "scoped", "archive": archive})))
+    store.event(branch, op="seal-scoped", root=root, revision=archive["revision"])
+    return archive
+
+
+def check_parent(store, archive):
+    parent = archive["parent"]
+    if parent is None:
+        return
+    fields(parent, ["world", "branch", "root"])
+    parent = pin(parent)
+    if parent["world"] == archive["world"]:
+        raise Refused("scoped handoff must change custody")
+    root_key = decimal_text(parent["root"])
+    if parent["world"] == store.world:
+        publication = store.one("SELECT content FROM roots WHERE id=?", root_key)
+        if publication is None or publication.get("kind") != "scoped":
+            raise Refused("scoped lineage has no corresponding local seal")
+        previous = publication["archive"]
+    else:
+        previous = store.one("SELECT archive FROM scoped_imports WHERE world=? AND root=?",
+                             decimal_text(parent["world"]), root_key)
+        if previous is None:
+            return
+    image = archive["image"]
+    prefix = dict(image, turns=image["turns"][:previous["revision"]])
+    if pin(previous) != parent or packed(previous["image"]) != packed(prefix):
+        raise Refused("scoped image differs from the known parent history")
+
+
+def install(store, branch, req):
+    fields(req, ["op", "branch", "archive", "live_policy", "replay_policy"])
+    selected = policies(req)
+    archive = fields(req["archive"], ["format", "world", "branch", "root", "revision", "image", "parent"])
+    origin = pin(archive)
+    if archive["format"] != "scoped-seal/1" or origin["world"] == store.world:
+        raise Refused("expected a scoped seal from another custodian")
+    image = archive["image"]
+    if (not isinstance(image, dict) or not isinstance(image.get("turns"), list)
+            or nat(archive["revision"]) != len(image["turns"])):
+        raise Refused("scoped seal revision differs from the captured history")
+    registration = {"op": req["op"], "archive": digest(archive), "policy": digest(selected)}
+    old = prior_registration(store, branch, registration)
+    if old is not None:
+        return old
+    key = (decimal_text(origin["world"]), decimal_text(origin["root"]))
+    stored = store.db.execute("SELECT archive FROM scoped_imports WHERE world=? AND root=?", key).fetchone()
+    encoded = packed(archive)
+    if stored is not None and stored[0] != encoded:
+        raise Refused("scoped source pin has a different publication")
+    check_parent(store, archive)
+    # Each occupant pays its own replay policy, including on an existing pin.
+    scoped_checkpoint.verify(store.kernel, image, selected["replay_policy"])
+    if stored is None:
+        store.db.execute("INSERT INTO scoped_imports VALUES (?,?,?)", (*key, encoded))
+    return register(store, branch, registration, image, origin, selected)
+
+
+def consumed(store, branch, state, received, command):
+    """Look up this exact attempt or check its precondition at this cut."""
+    if state.get("kind") != "scoped":
+        raise Refused("ticket requires a scoped session")
+    recorded = store.db.execute("SELECT command,response FROM scoped_transitions WHERE branch=? AND ticket=?",
+                                (branch, received)).fetchone()
+    if recorded is not None:
+        if recorded[0] != command:
+            raise Refused("scoped ticket already committed a different command")
+        result = json_words.loads(recorded[1])
+        if result["ticket"]["epoch"] != state["epoch"]:
+            raise Refused("scoped ticket predates the current authority")
+        return dict(result, duplicate=True)
+    if received != packed(ticket(store, branch, state)):
+        raise Refused("stale or foreign scoped ticket")
+    return None
+
+
+def commit(store, branch, state, req, received, command):
+    result = observation(store, branch, state)
+    store.save(branch, state)
+    store.db.execute("INSERT INTO scoped_transitions VALUES (?,?,?,?)", (branch, received, command, packed(result)))
+    store.event(branch, op=req["op"], consumed=req["ticket"], result=result)
+    return result
+
+
+def step(store, req):
+    fields(req, ["op", "branch", "ticket"])
+    branch = decimal_text(nat(req["branch"]))
+    received, command = packed(req["ticket"]), packed({"op": req["op"]})
+    with store.transaction(read=True):
+        original = store.state(branch)
+        prior = consumed(store, branch, original, received, command)
+        if prior is not None:
+            return prior
+
+    # Native replay may take time. Another member may revoke a grant, or
+    # win the same turn, while this side-effect-free computation is running.
+    image, _ = scoped_checkpoint.advance(store.kernel, original["image"], original["replay_policy"],
+                                         original["live_policy"])
+    with store.transaction():
+        current = store.state(branch)
+        prior = consumed(store, branch, current, received, command)
+        if prior is not None:
+            return prior
+        current["image"] = image
+        return commit(store, branch, current, req, received, command)
+
+
+def change_authority(store, branch, state, req):
+    fields(req, ["op", "branch", "ticket", "live_policy", "replay_policy"])
+    selected = policies(req)
+    received, command = packed(req["ticket"]), packed({"op": req["op"], **selected})
+    prior = consumed(store, branch, state, received, command)
+    if prior is not None:
+        return prior
+    state.update(selected, epoch=state["epoch"] + 1)
+    return commit(store, branch, state, req, received, command)
+
+
+def handle(store, branch, state, req):
+    op = req["op"]
+    if op == "set-scoped-authority":
+        return change_authority(store, branch, state, req)
+    if op == "seal-scoped":
+        fields(req, ["op", "branch", "root"])
+        return seal(store, branch, state, req["root"])
+    if op in ("inspect-scoped", "reopen-scoped"):
+        fields(req, ["op", "branch"])
+        if op == "reopen-scoped":
+            scoped_checkpoint.verify(store.kernel, state["image"], state["replay_policy"])
+        return observation(store, branch, state)
+    raise Refused("unknown scoped session operation")

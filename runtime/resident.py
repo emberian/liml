@@ -10,7 +10,7 @@ from calculus.check import check as check_judgment
 from calculus.notation import fields as request_fields
 from . import circle_warrants
 from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
-from . import membrane_channels, membrane_program, membrane_return, membrane_store
+from . import membrane_channels, membrane_program, membrane_return, membrane_store, scoped_store
 from . import coordinate_instruments, coordinate_store, field_audit, field_forecast_donor, field_regraft, field_store, function_store, script_store
 
 
@@ -56,7 +56,7 @@ class Store:
                                   + growing_requests.SCHEMA + capsule_evidence.SCHEMA + capsule_store.SCHEMA
                                   + conversion_store.SCHEMA + script_store.SCHEMA + field_store.SCHEMA
                                   + coordinate_store.SCHEMA + function_store.SCHEMA
-                                  + membrane_channels.SCHEMA + membrane_store.SCHEMA + membrane_return.SCHEMA)
+                                  + membrane_channels.SCHEMA + membrane_store.SCHEMA + membrane_return.SCHEMA + scoped_store.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (language.decimal_text(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != language.decimal_text(world):
@@ -398,6 +398,10 @@ class Store:
             else:
                 pin = image
             return membrane_store.install(self, branch, image, {"world": pin["world"], "root": pin["root"]})
+        if op == "start-scoped":
+            return scoped_store.start(self, branch, req)
+        if op == "install-scoped":
+            return scoped_store.install(self, branch, req)
         if op == "start-function":
             return function_store.start(self, branch, req)
         if op == "install-function":
@@ -447,6 +451,8 @@ class Store:
         state = self.state(branch)
         if op == "inspect":
             return self.inspect(branch, state)
+        if state.get("kind") == "scoped":
+            return scoped_store.handle(self, branch, state, req)
         if state.get("kind") == "function":
             return function_store.handle(self, branch, state, req)
         if state.get("kind") == "membrane":
@@ -520,13 +526,15 @@ class Store:
     def turn(self, req):
         if not isinstance(req, dict) or not isinstance(req.get("op"), str):
             raise ValueError("expected a request object")
+        if req["op"] == "step-scoped":
+            return scoped_store.step(self, req)
         if req["op"] in ("answer-witness", "answer-fact"):
             return hole_provider.answer(self, req["question"], conversion=req["op"] == "answer-fact")
         if req["op"] == "deliver-fact":
             return conversion_evidence.receive(self, language.decimal_text(nat(req["branch"])), req["reply"])
         if req["op"] == "deliver-witness":
             return guarded_holes.deliver(self, language.decimal_text(nat(req["branch"])), req["reply"])
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "recall-field-forecast", "observe-coordinate", "verify-hole-future", "verify-framed-future", "coordinate-observers", "field-history", "conversion-origin", "capsule-origin", "escrow-ledger", "judge-circle-warrant")):
+        with self.transaction(read=req["op"] in ("inspect", "inspect-scoped", "reopen-scoped", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "recall-field-forecast", "observe-coordinate", "verify-hole-future", "verify-framed-future", "coordinate-observers", "field-history", "conversion-origin", "capsule-origin", "escrow-ledger", "judge-circle-warrant")):
             result = self.dispatch(req)
         if req["op"] == "tick" and result["op"] == "compose-fact":
             return conversion_evidence.complete_local(self, language.decimal_text(nat(req["branch"])), result["question"])
