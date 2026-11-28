@@ -2,7 +2,8 @@
 module InteractionFoliationReview where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Foundations.Equiv using (fiber; equiv-proof)
+open import Cubical.Foundations.Equiv using (fiber; equiv-proof; _≃_; idIsEquiv)
+open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Data.Unit.Base using (Unit; tt; tt*)
 open import Cubical.Data.Bool using (Bool; false; true; false≢true; true≢false)
 open import Cubical.Data.Empty.Base using (⊥)
@@ -116,9 +117,12 @@ selected = fst
 
 module U = Recovery.Universal selected
 
+action : (displayed : Bool) → Confirm displayed → Bool
+action false _ = false
+action true consent = consent
+
 confirmation : Receipt → Bool
-confirmation (false , c , _) = false
-confirmation (true , c , _) = c
+confirmation (b , c , _) = action b c
 
 other : Receipt
 other = true , true , tt*
@@ -147,3 +151,36 @@ module Minimum {r} {Report : Type r} (send : Receipt → Report) where
   reopen-draft : fiber Bits.restrict selected → fiber Shots.restrict middle
   reopen-draft (read , keeps) =
     (λ z → draft-cut (read z)) , (λ i r → draft-cut (keeps i r))
+
+-- Change the editor at its reconstructed cut. The chosen UI presentation
+-- changes the *type* of the next input even though the cut remains review b.
+amend : (b displayed : Bool) → I.Live S (review b)
+I.offer (amend b displayed) = displayed
+I.react (amend b displayed) _ = ui lobby
+
+-- Reusing an old outcome asks for an actual reply to the amended resident
+-- together with an identification of its effect. Comparing terminal cuts
+-- cannot supply the missing confirmation.
+Replay : (r : Receipt) (displayed : Bool) → Type
+Replay (b , old , _) displayed = fiber (action displayed) (action b old)
+
+regraft : ∀ (r : Receipt) displayed → Replay r displayed → M.Shot
+regraft (b , old , _) displayed (a , keeps) =
+  M.step (review b , amend b displayed) a
+
+reopens-lobby : ∀ r displayed (proof : Replay r displayed) →
+  regraft r displayed proof ≡ start
+reopens-lobby (b , old , _) displayed proof = refl
+
+replay-all-on-growth : ∀ r → isContr (Replay r true)
+replay-all-on-growth (b , old , _) = equiv-proof (idIsEquiv Bool) (action b old)
+
+replay-on-contraction : ∀ r → Replay r false ≃ (false ≡ confirmation r)
+replay-on-contraction (b , old , _) =
+  isoToEquiv (iso snd (tt ,_) (λ _ → refl) (λ _ → refl))
+
+old-denial-replays : Replay right false
+old-denial-replays = tt , refl
+
+old-consent-rejected : ¬ Replay other false
+old-consent-rejected p = false≢true (snd p)
