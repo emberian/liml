@@ -1,3 +1,4 @@
 INCLUDES = $(CAKEMLDIR)/misc \
            $(CAKEMLDIR)/semantics \
-           $(CAKEMLDIR)/semantics/proofs
+           $(CAKEMLDIR)/semantics/proofs \
+           $(HOLDIR)/examples/pl-semantics/lprefix_lub
