@@ -73,7 +73,33 @@ abstract
   stationary : visible refl ≡ old-bit
   stationary = substRefl {B = Ports.Address} {x = Ports.standard} old-bit
 
-different-package : normalized Ports.swap ≡ normalized refl → ⊥
-different-package eq = not≢const old-bit (sym (flips Ports.swap Ports.rename)
-  ∙ equivFun (exactly Ports.swap refl) eq ∙ stationary)
+private
+  distinguish : ∀ {ℓ} {Y : Type ℓ} (f : Clock → Y) →
+    ((p q : Clock) → (f p ≡ f q) ≃ (visible p ≡ visible q)) →
+    f Ports.swap ≡ f refl → ⊥
+  distinguish f classify e = not≢const old-bit (sym (flips Ports.swap Ports.rename)
+    ∙ equivFun (classify Ports.swap refl) e ∙ stationary)
 
+different-package : normalized Ports.swap ≡ normalized refl → ⊥
+different-package = distinguish normalized exactly
+
+-- Loading the saved normal package of the authored program has the same
+-- complete observation as loading its raw source and normalizing there.
+module Run (p : Clock) = X.Load {a = L.key L.⊗ L.ticket} {U = U} {Ω = Ω} {σ = L.idS} (receipt p) A
+
+saved : Clock → Loaded.Normal
+saved p = Run.normal p (Source.normalize raw)
+
+abstract
+  load-normal : (p : Clock) → saved p ≡ normalized p
+  load-normal p = Run.source p raw
+
+  saved-exactly : (p q : Clock) → (saved p ≡ saved q) ≃ (visible p ≡ visible q)
+  saved-exactly p q = ports (load-normal p) (load-normal q) ∙ₑ exactly p q
+    where
+    ports : ∀ {ℓ} {Y : Type ℓ} {x y z v : Y} →
+      x ≡ z → y ≡ v → (x ≡ y) ≃ (z ≡ v)
+    ports l r = compPathlEquiv (sym l) ∙ₑ compPathrEquiv r
+
+saved-separates : saved Ports.swap ≡ saved refl → ⊥
+saved-separates = distinguish saved saved-exactly

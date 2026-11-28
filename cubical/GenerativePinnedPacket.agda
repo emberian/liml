@@ -2,11 +2,7 @@
 module GenerativePinnedPacket where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Foundations.Equiv using (invEq)
-open import Cubical.Foundations.GroupoidLaws using (lUnit)
-open import Cubical.Foundations.Transport using (substCommSlice; subst⁻Subst)
-open import Cubical.Data.Bool using (Bool; false; not; notnot; not≢const)
-open import Cubical.Data.Empty.Base using (⊥)
+open import Cubical.Data.Bool using (false)
 open import Cubical.Data.Unit.Base using (Unit*; tt*)
 import PureLambdaNormal as L
 import GenerativeTelescope as G
