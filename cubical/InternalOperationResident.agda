@@ -155,6 +155,19 @@ module Language {ℓ} (W Ticket : Type ℓ) {E : L.Ctx → Type} (basis : C.Basi
     (λ z x → Lex.from-program (method (p g) z x)) (run t g)
   run {R = R} (call {p = p} _) g = Call.invoke (R g) (p g)
 
+  -- One caller serves any producer, even when different runs have
+  -- different input and reply arities, or return their drivers at different cuts.
+  dispatch : ∀ {G R w} → Body G R w (λ g z → Driver (R g) z) → Body G R w (λ _ → Receipt)
+  dispatch producer = consume producer (call (second top))
+
+  dispatch-exact : ∀ {G R w} (producer : Body G R w (λ g z → Driver (R g) z)) (g : G) →
+    Lex.compile (run (dispatch producer) g) ≡ RP.Protocol.bind (Row.sig (R g)) (Lex.compile (run producer g))
+      (λ z v → RP.Protocol.bind (Row.sig (R g)) (method v z (argument v))
+        (λ end rr → RP.Protocol.ret (descriptor v , z , argument v , rr)))
+  dispatch-exact {R = R} producer g = Lex.compile-bind (run producer g) (λ z v → Call.invoke (R g) v) ∙
+    cong (RP.Protocol.bind (Row.sig (R g)) (Lex.compile (run producer g)))
+         (funExt λ z → funExt λ v → Call.delivers (R g) v)
+
 -- A closed resident exercises construction, capture, effectful method choice
 -- and dynamic invocation without any function-valued inputs.
 module Example where
@@ -377,3 +390,102 @@ module Displayed {ℓ} (S : RP.Signature ℓ ℓ ℓ) (Ticket : Type ℓ) {E}
       O.Operation.Law (R.operation selected δ) w (a , tt*) ((k , ticket) , tt* , h) z p
         ≡ C.Basis.Answers B z ticket
     issued-at w k a t h z p = refl
+
+-- The same external command can now return drivers with different input
+-- and reply types. Both are consumed by the same source-level call site.
+module Heterogeneous where
+  open import Cubical.Data.Empty.Base using (⊥)
+  open import Cubical.Data.Unit.Base using (Unit; tt)
+  open import Cubical.Data.Bool using (false≢true; not)
+  open import Cubical.Foundations.Equiv using (_≃_; invEq; secEq)
+  open Example using (module M; module P; R; S; E; basis; G; Answer; Wire; acquire; query; V; both; left; right;
+                      key; key-source; captured-key; descriptor; method; result)
+  private
+    Γ = L.∅ L.▻ L.key
+
+    -- The key and ticket are separate fields. The fresh operation moves
+    -- to the key actually returned and certifies arrival there.
+    packet-shape : C.OpCode E Γ
+    packet-shape = C.desc C.name (C.sigma C.name C.scalar) (L.firstT (L.var L.vz))
+      (C.equal (L.var L.vz) (L.firstT (L.var (L.vs L.vz))))
+
+  packet : Bool → M.Descriptor
+  packet k = M.captured Γ packet-shape (M.D.extend M.empty-environment k)
+
+  packet-code : V G M.Descriptor (λ g → packet (key g))
+  packet-code = M.capture (M.raw packet-shape) (M.extend-env {a = L.key} M.empty-env key-source)
+
+  private
+    PacketInputs = M.MethodInputs (λ (g : G) → packet (key g))
+    packet-method : M.Body PacketInputs (λ _ → R) (λ s → fst (snd s))
+      (λ { (g , w , a) → O.atEnd (M.operation (packet (key g))) w a })
+    packet-method = M.ask (both (left (right M.top)) (both (M.key true) (M.key true)))
+      (M.yield (M.pair (both (both saved (left M.top)) (both M.unit M.unit))
+                       (M.pair (M.same saved) (M.same saved))))
+      where
+      saved : V _ Bool (λ (s : Σ PacketInputs (λ _ → Answer)) → fst (snd (snd (fst s))))
+      saved = M.wk (left (right M.top))
+
+  offered : M.Body G (λ _ → R) (λ _ → false) (λ _ z → M.Driver R z)
+  offered = M.branch (right M.top)
+    (M.offer packet-code packet-method (both key-source M.unit))
+    (M.offer (descriptor false) (method false) (both (M.ticket false) M.unit))
+
+  flow : M.Body Unit (λ _ → R) (λ _ → false) (λ _ → M.Receipt)
+  flow = M.ask (both (M.key false) (both (M.key false) (M.key false))) (M.dispatch offered)
+
+  packet-result : (chosen : Bool) → Answer → M.Receipt chosen
+  packet-result chosen (t , _) = packet chosen , false , (chosen , tt*) ,
+    ((chosen , t) , tt* , tt*) , refl , refl
+
+  returned : (chosen mode : Bool) → Answer → M.Receipt chosen
+  returned chosen true = packet-result chosen
+  returned chosen false = result chosen false
+
+  dialogue : P.Program M.Receipt false
+  dialogue = P.call acquire λ { (chosen , lift mode) →
+    P.call (query mode chosen) (λ reply → P.ret (returned chosen mode reply)) }
+
+  private
+    dispatch-at : (chosen mode : Bool) →
+      Lex.compile (M.run (M.dispatch offered) (tt , chosen , lift mode)) ≡
+      P.call (query mode chosen) (λ reply → P.ret (returned chosen mode reply))
+    dispatch-at chosen true = M.dispatch-exact offered (tt , chosen , lift true)
+    dispatch-at chosen false = M.dispatch-exact offered (tt , chosen , lift false)
+
+  flow-exact : Lex.compile (M.run flow tt) ≡ dialogue
+  flow-exact i = P.call acquire (λ { (chosen , lift mode) → dispatch-at chosen mode i })
+
+  -- Reading the reply arity from the actual receipt distinguishes the two
+  -- runs even when their reached world and the wire's second reply agree.
+  private
+    product? : L.Ty → Bool
+    product? (a L.⊗ b) = true
+    product? _ = false
+
+  packet-reply? : ∀ {z} → M.Receipt z → Bool
+  packet-reply? r = product? (C.Shape.output (M.Descriptor.code (fst r)))
+
+  results-distinct : (chosen : Bool) (reply : Answer) → returned chosen false reply ≡ returned chosen true reply → ⊥
+  results-distinct chosen reply p = false≢true (cong packet-reply? p)
+
+  -- At a fixed ingress key and call cut no scalar encoding can cover all
+  -- packet replies. Diagonalize against its two possible scalar inputs.
+  reply-types-distinct : (chosen : Bool) →
+    M.Op.Reply (captured-key false chosen) false (false , tt*) ≃
+    M.Op.Reply (packet chosen) false (chosen , tt*) → ⊥
+  reply-types-distinct chosen e = misses (invEq e missing) (secEq e missing)
+    where
+    Scalar = M.Op.Reply (captured-key false chosen) false (false , tt*)
+    Packet = M.Op.Reply (packet chosen) false (chosen , tt*)
+    f = fst e
+    missing : Packet
+    missing = (not (fst (fst (f (false , tt*)))) , not (snd (fst (f (true , tt*))))) , tt* , tt*
+
+    changed : (b : Bool) → b ≡ not b → ⊥
+    changed false = false≢true
+    changed true p = false≢true (sym p)
+
+    misses : (s : Scalar) → f s ≡ missing → ⊥
+    misses (false , tt*) p = changed _ (cong (λ r → fst (fst r)) p)
+    misses (true , tt*) p = changed _ (cong (λ r → snd (fst r)) p)
