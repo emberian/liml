@@ -230,7 +230,8 @@ Definition ws_step_def:
         if cmd = 8 then ws_objread st args else
         if cmd = 9 then ws_claim lax st args else
         if cmd = 10 then ws_turn lax st args else
-        if cmd = 11 then ws_ownread st args else (st,[2])
+        if cmd = 11 then ws_ownread st args else
+        if cmd = 12 then (st, SND (ws_mail lax st args)) else (st,[2])
 End
 
 Definition ws_exec_def:
@@ -442,6 +443,14 @@ Proof
   Cases_on `xs` >> simp[ws_step_def,hol_step_def] >> rw[] >>
   gvs[ws_bind_abs,ws_mail_abs,ws_restore_abs,ws_law_abs,ws_regraft_abs,ws_claim_abs,
       ws_turn_abs]
+QED
+
+(* 12 asks what 2 would answer and changes nothing. A host that must run a
+   fallible reaction first can ask, react, and then send the same envelope. *)
+Theorem ws_plan_agrees:
+  ws_step lax st (12::args) = (st, SND (ws_step lax st (2::args)))
+Proof
+  simp[ws_step_def]
 QED
 
 (* Threading the state through any sequence of calls folds the model. *)
