@@ -94,7 +94,17 @@ def _receiving(origin, capture):
     return ground, closure
 
 
-def _source(data, *, occurrence=None, residual=None, extension=(), regraft=None):
+def _stops(checkpoints):
+    stops = []
+    for checkpoint in sequence(checkpoints, "key trace"):
+        fields(checkpoint, ["occurrence", "intermediate"])
+        address = _terms(checkpoint["occurrence"], "nat", "occurrence")
+        saved = _terms(checkpoint["intermediate"], "nat", "intermediate term words")
+        stops.append(f"(C.stop {address} {saved})")
+    return _list(stops)
+
+
+def _source(data, *, checkpoints=None, occurrence=None, extension=(), regraft=None):
     fields(data, ["spine", "declarations", "frame", "values", "home", "clock"], ["capture"])
     origin = sequence(data["spine"], "spine")
     context = _spine(origin)
@@ -116,23 +126,24 @@ def _source(data, *, occurrence=None, residual=None, extension=(), regraft=None)
     baseline = "GenerativeNativeClosureImage" if capture is not None else "GenerativeNativeImage"
     cursor_import = ""
     guarded = ""
-    if occurrence is None:
+    if checkpoints is None:
         evaluate = original
     else:
         if regraft is not None:
             fields(regraft, ["spine", "declarations", "arguments", "values"])
             values = _terms(regraft["values"], "nat", "regraft.values")
             ground, closure = _receiving(origin, regraft)
-        address = _terms(occurrence, "nat", "occurrence")
-        decoder = "GenerativeKeyCheckpoint"
-        if residual is None:
-            program = f"C.park-words incoming {address}"
+        trace = _stops(checkpoints)
+        cursor_import = "import GenerativeKeyTrace as C"
+        if occurrence is not None:
+            address = _terms(occurrence, "nat", "occurrence")
+            program = f"C.achieve-words incoming {trace} {address}"
         else:
+            decoder = "C"
             if closure:
-                decoder = "GenerativeNativeClosureCheckpoint"
-            cursor = _terms(residual, "nat", "residual")
-            program = f"C.resume-words incoming {ground}{closure} {address} {cursor} {values} {home} {clock}"
-        cursor_import = f"import {decoder} as C"
+                cursor_import += "\nimport GenerativeNativeClosureTrace as Captured"
+                decoder = "Captured"
+            program = f"{decoder}.resume-words incoming {ground}{closure} {trace} {values} {home} {clock}"
         # Match the actual opening at the old cut before using a replacement
         # environment. An ill-typed historical capture cannot be repaired by
         # silently skipping it and supplying a well-formed new capture.
@@ -181,13 +192,25 @@ def compile_frame(source, **options):
     return _evaluate(source, "Agda rejected the frame, its declarations, capture, or supplied values", options)
 
 
+def advance_frame(source, checkpoints, occurrence, **options):
+    """Validate every saved step and compute the next addressed contraction."""
+    return _evaluate(source, "Agda rejected the source, key trace, or selected contraction", options,
+                     checkpoints=sequence(checkpoints, "key trace"),
+                     occurrence=sequence(occurrence, "occurrence"))
+
+
+def resume_trace_frame(source, checkpoints, *, extension=(), regraft=None, **options):
+    """Replay the full annotated trace before opening the suspended request."""
+    return _evaluate(source, "Agda rejected the saved key trace or its receiving environment", options,
+                     checkpoints=sequence(checkpoints, "key trace"), extension=extension, regraft=regraft)
+
+
 def park_frame(source, occurrence, **options):
     """Check the original program and serialize its key after one addressed contraction."""
-    return _evaluate(source, "Agda rejected the source or the selected key contraction", options,
-                     occurrence=occurrence)
+    return advance_frame(source, [], occurrence, **options)
 
 
 def resume_frame(source, occurrence, residual_words, *, extension=(), regraft=None, **options):
-    """Read the original frame and validate the supplied residual before native entry."""
-    return _evaluate(source, "Agda rejected the saved key cursor or its receiving environment", options,
-                     occurrence=occurrence, residual=residual_words, extension=extension, regraft=regraft)
+    """Resume the original one-stop wire format through the same full-trace check."""
+    stop = {"occurrence": occurrence, "intermediate": residual_words}
+    return resume_trace_frame(source, [stop], extension=extension, regraft=regraft, **options)
