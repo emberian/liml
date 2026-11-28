@@ -4,6 +4,8 @@ module GenerativeRequestMeaning where
 open import Cubical.Foundations.Prelude renaming (I to Interval)
 open import Cubical.Foundations.Equiv using (_≃_; invEq; fiber)
 open import Cubical.Foundations.Transport using (transport⁻-fillerExt)
+import DependentInterface
+import PureLambdaDenotation
 import RequestConversion
 import ResidentLanguage
 import GenerativeEmbedding
@@ -15,11 +17,11 @@ import PureLambdaNormal as L
 -- actual resident can represent its reply type by any equivalent family.
 module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ)
   (F : K → Type ℓ) (receipt : (k : K) → (Σ Ticket (Answers k)) ≃ F k) where
-  module E = GenerativeEmbedding.Model K Ticket Answers
-  module I = E.I
-  module D = E.D
-  module R = RequestConversion.At K F (λ _ q → q)
-  module P = ResidentLanguage.Machine.P K F (λ _ q → q)
+  module E = GenerativeEmbedding.Model K Ticket Answers using (worlds; authored)
+  module I = DependentInterface.Model K Ticket using (World; env)
+  module D = PureLambdaDenotation.Model K Ticket using (Env; eval; extend; normalization)
+  module R = RequestConversion.At K F (λ _ q → q) using (Payload)
+  module P = ResidentLanguage.Machine.P K F (λ _ q → q) using (Program)
 
   module At {Γ} (T : G.Tel Γ) (x : K) (A : K → Type ℓ)
     (continue : (k : K) → F k → P.Program A k) where
