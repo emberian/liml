@@ -1,9 +1,10 @@
 """Independent effect clients and handlers on the translated resident expression VM."""
 import unittest
+from unittest.mock import Mock
 
 from cake.replay import native_worker
 from runtime.language import FIELDS, NativeKernel
-from runtime.operation_program import (OperationAnswer, OperationCall, OperationProgram, OperationReturn,
+from runtime.operation_program import (OperationAnswer, OperationCall, OperationCursor, OperationProgram, OperationReturn,
                                       decode_value, encode_value, freeze_value)
 from runtime.vat import Refused
 
@@ -110,3 +111,63 @@ class OperationPrograms(unittest.TestCase):
         with self.assertRaises(Refused):
             program.run(self.kernel, {})
         self.assertEqual(program.run(self.kernel, {}, evidence=[(0,) * 8]), OperationReturn(42))
+
+    def test_forks_compute_only_the_tail_with_each_accepted_answer_and_its_evidence(self):
+        program = OperationProgram.compile({"ready": "Bool"}, {"ask": ("Nat", "Bool"), "next": ("Nat", "Nat")}, "Nat", {
+            "if": [{"param": "ready"}, {"perform": {"op": "ask", "arg": {"add": [3, 4]}, "bind": "yes",
+                    "then": {"if": [{"param": "yes"},
+                                     {"perform": {"op": "next", "arg": {"receipt": ["yes", "return", "world"]},
+                                                  "bind": "v", "then": {"return": {"param": "v"}}}},
+                                     {"return": 0}]}}}, {"return": 3}]})
+        traced = Mock(wraps=self.kernel)
+        values = {"ready": True}
+        old = program.cursor(traced, values)
+        self.assertIsInstance(old, OperationCursor)
+        self.assertEqual(old.call, OperationCall("ask", 7))
+        self.assertEqual(traced.evaluate.call_count, 2)
+        for world in (17, 63):
+            reply = OperationAnswer(True, [(1, 2, 3, world, 5, 6, 7, 1)])
+            traced.reset_mock()
+            branch = old.resume(traced, reply)
+            self.assertEqual(branch.call, OperationCall("next", world))
+            self.assertEqual(traced.evaluate.call_count, 2)
+            traced.reset_mock()
+            self.assertEqual(program.cursor(traced, values, [reply]), branch)
+            self.assertEqual(traced.evaluate.call_count, 4)
+            self.assertEqual(branch.resume(traced, 77), program.run(self.kernel, values, [reply, 77]))
+        self.assertEqual(old.resume(traced, False), OperationReturn(0))
+        self.assertEqual(old.call, OperationCall("ask", 7))
+
+    def test_live_grants_are_checked_even_when_the_provider_result_is_cached(self):
+        from examples.scoped_operation import declaration, install
+        from runtime.scoped_operations import OperationFabric
+
+        refused = set()
+        native = Mock(wraps=self.kernel)
+        fabric = OperationFabric(native, authorize=lambda action, *_: action not in refused)
+        client, provider = fabric.vat(1), fabric.vat(2)
+        op = provider.evaluate(declaration("Nat", "Nat"))
+        handler = OperationProgram.compile({"v": "Nat"}, {}, "Nat", {"return": {"add": [{"param": "v"}, 1]}})
+        handle = fabric.transfer(provider, client, install(provider, op, "v", handler, values={}))
+        caller = OperationProgram.compile({}, {"get": ("Nat", "Nat")}, "Nat", {
+            "perform": {"op": "get", "arg": 10, "bind": "x", "then": {"return": {"param": "x"}}}})
+        session = client.start(caller, operations={"get": handle})
+        session.step()
+        self.assertEqual(native.evaluate.call_count, 1)
+
+        refused.add("return")
+        for _ in range(2):
+            with self.assertRaisesRegex(Refused, "return"):
+                session.step()
+            self.assertEqual(native.evaluate.call_count, 2)
+        refused.clear()
+        refused.add("call")
+        with self.assertRaisesRegex(Refused, "call"):
+            session.step()
+        self.assertEqual(native.evaluate.call_count, 2)
+        refused.clear()
+        session.step()
+        self.assertEqual(native.evaluate.call_count, 2)
+        self.assertEqual(native.admits.call_count, 1)
+        self.assertEqual(session.step().value, 11)
+        self.assertEqual(native.evaluate.call_count, 3)

@@ -289,38 +289,54 @@ class OperationProgram:
             raise Refused("expected an operation program declaration and body")
         return cls.compile(**source)
 
-    def run(self, kernel, values, answers=(), *, evidence=()):
-        """Replay typed returns in order and stop at the first outstanding call.
-
-        Each answer contributes its evidence only after its own call. The
-        resolver checks custody and admits the receipt before supplying it here.
-        """
+    def cursor(self, kernel, values, answers=(), *, evidence=()):
+        """Reconstruct a suspension or terminal observation from its source history."""
         if not isinstance(values, dict) or values.keys() != self.input_types.keys():
             raise Refused("program input bindings do not match its declared context")
-        bindings = []
-        for name in sorted(values):
-            bindings.extend(_cells(_flatten(self.input_types[name], values[name])))
-        rows = list(_rows(evidence))
-        segments = {}
-        answers = _tuple(answers)
-        node = self._body
-        used = 0
-        while True:
-            if node[0] == "return":
-                if used != len(answers):
-                    raise Refused("extra replies beyond terminal operation observation")
-                return OperationReturn(node[1].evaluate(kernel, bindings, rows, segments))
-            if node[0] == "if":
-                node = node[2] if node[1].evaluate(kernel, bindings, rows, segments) else node[3]
-                continue
-            _, alias, operand, binder, reply_type, tail = node
-            argument = operand.evaluate(kernel, bindings, rows, segments)
-            if used == len(answers):
-                return OperationCall(alias, argument)
-            supplied = answers[used]
-            reply = supplied if isinstance(supplied, OperationAnswer) else OperationAnswer(supplied)
-            bindings.extend(_cells(_flatten(reply_type, reply.value)))
-            rows.extend(reply.rows)
-            segments[binder] = reply.rows
-            node = tail
-            used += 1
+        bindings = tuple(row for name in sorted(values)
+                         for row in _cells(_flatten(self.input_types[name], values[name])))
+        result = _advance(kernel, self._body, bindings, _rows(evidence), MappingProxyType({}))
+        for answer in _tuple(answers):
+            if isinstance(result, OperationReturn):
+                raise Refused("extra replies beyond terminal operation observation")
+            result = result.resume(kernel, answer)
+        return result
+
+    def run(self, kernel, values, answers=(), *, evidence=()):
+        """Return the next lexical call or terminal value at a supplied history."""
+        result = self.cursor(kernel, values, answers, evidence=evidence)
+        return result.call if isinstance(result, OperationCursor) else result
+
+
+@dataclass(frozen=True)
+class OperationCursor:
+    """A forkable source continuation after evaluating the outstanding argument.
+
+    Replaying source reconstructs its lexical state. Resuming this object computes
+    only the continuation. The resolver supplies an answer after checking custody
+    and matching the entire saved question against the incoming receipt.
+    """
+    call: OperationCall
+    _binder: str
+    _reply_type: object
+    _tail: tuple
+    _bindings: tuple
+    _evidence: tuple
+    _segments: MappingProxyType
+
+    def resume(self, kernel, answer):
+        reply = answer if isinstance(answer, OperationAnswer) else OperationAnswer(answer)
+        cells = tuple(_cells(_flatten(self._reply_type, reply.value)))
+        segments = MappingProxyType({**self._segments, self._binder: reply.rows})
+        return _advance(kernel, self._tail, self._bindings + cells, self._evidence + reply.rows, segments)
+
+
+def _advance(kernel, node, bindings, evidence, segments):
+    while node[0] == "if":
+        test, yes, no = node[1:]
+        node = yes if test.evaluate(kernel, bindings, evidence, segments) else no
+    if node[0] == "return":
+        return OperationReturn(node[1].evaluate(kernel, bindings, evidence, segments))
+    _, alias, operand, binder, reply_type, tail = node
+    call = OperationCall(alias, operand.evaluate(kernel, bindings, evidence, segments))
+    return OperationCursor(call, binder, reply_type, tail, bindings, evidence, segments)
