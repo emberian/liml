@@ -210,7 +210,7 @@ def prove(scope, cases, witness):
 
 def replay(scope, cases, witness, certificate):
     """Check the proof against the receiver's claim and return the exact kernel export."""
-    if isinstance(certificate, dict) and certificate.get("profile") == "common-transport-v1":
+    if isinstance(certificate, dict) and certificate.get("profile") in ("common-transport-v1", "common-row-map-v1"):
         from .transport import replay as replay_transport
         return replay_transport({"scope": scope, "cases": cases}, witness, certificate)
     if (not isinstance(certificate, dict) or set(certificate) != {"profile", "picks", "event_sha256"}

@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 
-from . import common
+from . import common, rowmap
 
 PROFILE = "common-transport-v1"
 MAX_NODES = common.MAX_CASES + 1
@@ -54,13 +54,13 @@ def _claim(value):
     return value
 
 
-def _graph(nodes, witness, *, producing=False):
+def _graph(nodes, witness, *, producing=False, allow_row_maps=True):
     """Generate only kernel programs from this bounded data-only proof language."""
     if not common._nat(witness):
         raise ValueError("transport needs a natural candidate")
     if not isinstance(nodes, list) or not 0 < len(nodes) <= MAX_NODES:
         raise ValueError("transport exceeds the finite proof graph bound")
-    script = [common._TERMS, _TRANSPORT]
+    script = [common._TERMS, _TRANSPORT, rowmap.TERMS] if allow_row_maps else [common._TERMS, _TRANSPORT]
     rows = 0
     needed = set()
     for i, node in enumerate(nodes):
@@ -85,18 +85,30 @@ def _graph(nodes, witness, *, producing=False):
                 raise ValueError("expected one source projection per target case")
             terms = []
             for (event, options), edge in zip(cases, edges):
-                if (not isinstance(edge, list) or len(edge) != 2
-                        or not all(common._nat(n) for n in edge)):
+                if (not isinstance(edge, list) or len(edge) not in (2, 3)
+                        or not all(common._nat(n) for n in edge[:2])):
                     raise ValueError("malformed transport projection")
-                source, row = edge
+                source, row = edge[:2]
                 if source >= i:
                     raise ValueError("transport projection must reference a prior theorem")
                 source_rows = nodes[source]["claim"]["cases"]
-                if row >= len(source_rows) or source_rows[row] != [event, options]:
-                    raise ValueError("projected case disagrees with the destination")
+                if row >= len(source_rows):
+                    raise ValueError("source case lies outside the cited theorem")
                 needed.add(source)
-                projection = f"transport_project {row} {len(source_rows)} transport_rows_{source}"
                 words = common._list(common._word(n) for n in options)
+                if len(edge) == 3:
+                    if not allow_row_maps:
+                        raise ValueError("explicit case map requires the row-map profile")
+                    slots = rowmap.positions(source_rows[row][1], options, edge[2])
+                    if not slots:
+                        raise ValueError("cannot transport membership from an empty source row")
+                    indices = common._list(str(n) for n in slots)
+                    projection = (f"reindex_row (wit_nat {common._word(witness)}) {common._word(event)} "
+                                  f"{words} {indices} transport_node_{source} {row} {len(source_rows)}")
+                else:
+                    if source_rows[row] != [event, options]:
+                        raise ValueError("projected case disagrees with the destination")
+                    projection = f"transport_project {row} {len(source_rows)} transport_rows_{source}"
                 terms.append(f"({common._word(event)},{words},{projection})")
             scope_term = common._list(common._word(n) for n in scope)
             term = (f"wit_close (wit_encode_scope {scope_term}) (end_itlist CONJ "
@@ -110,8 +122,9 @@ def _graph(nodes, witness, *, producing=False):
     return "\n".join(script) + "\n"
 
 
-def _check(nodes, witness, *, producing=False):
-    events = common._run_events(_graph(nodes, witness, producing=producing), len(nodes))
+def _check(nodes, witness, *, producing=False, allow_row_maps=True):
+    program = _graph(nodes, witness, producing=producing, allow_row_maps=allow_row_maps)
+    events = common._run_events(program, len(nodes))
     for i, (node, event) in enumerate(zip(nodes, events)):
         if producing and i == len(nodes) - 1:
             break
@@ -122,7 +135,7 @@ def _check(nodes, witness, *, producing=False):
 
 def _certificate_nodes(claim, proof):
     if (not isinstance(proof, dict) or set(proof) != {"profile", "nodes", "event_sha256"}
-            or proof["profile"] != PROFILE or not _digest(proof["event_sha256"])):
+            or proof["profile"] not in (PROFILE, rowmap.PROFILE) or not _digest(proof["event_sha256"])):
         raise ValueError("malformed transported Candle certificate")
     nodes = proof["nodes"]
     if (not isinstance(nodes, list) or not 0 < len(nodes) <= MAX_NODES
@@ -133,10 +146,10 @@ def _certificate_nodes(claim, proof):
 
 
 def _source_nodes(claim, witness, proof):
-    if isinstance(proof, dict) and proof.get("profile") == PROFILE:
+    if isinstance(proof, dict) and proof.get("profile") in (PROFILE, rowmap.PROFILE):
         nodes = _certificate_nodes(claim, proof)
         # Validate local indexes before embedding the graph in a larger one.
-        _graph(nodes, witness)
+        _graph(nodes, witness, allow_row_maps=proof["profile"] == rowmap.PROFILE)
         return nodes
     if (not isinstance(proof, dict) or set(proof) != {"profile", "picks", "event_sha256"}
             or proof["profile"] != common.PROFILE or not _digest(proof["event_sha256"])):
@@ -151,7 +164,7 @@ def _attach_graphs(graphs):
         for prior in incoming:
             node = dict(prior)
             if "from" in node:
-                node["from"] = [[indices[p], r] for p, r in node["from"]]
+                node["from"] = [[indices[edge[0]], *edge[1:]] for edge in node["from"]]
             # A matching conclusion alone cannot identify its derivation.
             key = json.dumps(node, sort_keys=True, separators=(",", ":"))
             if key not in shared:
@@ -162,19 +175,71 @@ def _attach_graphs(graphs):
     return nodes, ends
 
 
-def _original_leaf(graph, row):
+def _original_leaf(graph, row, slots):
     node = graph[-1]
     while "from" in node:
-        parent, row = node["from"][row]
+        edge = node["from"][row]
+        slots = rowmap.then(edge[2] if len(edge) == 3 else None, slots)
+        parent, row = edge[:2]
         node = graph[parent]
-    return node, row
+    return node, row, slots
 
 
-def compose(claim, witness, sources, *, source_for_case=None):
-    """Check the selected source theorems and return a standalone target receipt.
+def _select_rows(target, sources, source_for_case, row_maps):
+    if row_maps is not None:
+        if source_for_case is not None or not isinstance(row_maps, list) or len(row_maps) != len(target):
+            raise ValueError("provide one explicit map per target row")
+        selected = []
+        for destination, edge in zip(target, row_maps):
+            if (not isinstance(edge, list) or len(edge) != 3 or not all(common._nat(n) for n in edge[:2])
+                    or edge[0] >= len(sources)):
+                raise ValueError("malformed source row map")
+            i, row, slots = edge
+            prior = sources[i]["claim"]["cases"]
+            if row >= len(prior):
+                raise ValueError("source row outside its case table")
+            selected.append((i, row, rowmap.positions(prior[row][1], destination[1], slots)))
+    else:
+        if source_for_case is None:
+            source_for_case = [
+                next((i for i, s in enumerate(sources) if row in s["claim"]["cases"]), None)
+                for row in target]
+        if (not isinstance(source_for_case, list) or len(source_for_case) != len(target)
+                or not all(common._nat(i) and i < len(sources) for i in source_for_case)):
+            raise ValueError("missing source theorem for a target case")
+        selected = []
+        for row, i in zip(target, source_for_case):
+            table = sources[i]["claim"]["cases"]
+            if row not in table:
+                raise ValueError("selected source does not prove the destination case")
+            selected.append((i, table.index(row), None))
+    return selected
 
-    source_for_case selects one entry of sources per target row. In its absence
-    each row uses the first source containing exactly that event and offer.
+
+def projection_nodes(claim, graphs, selected, *, contract=False):
+    """Assemble already validated source graphs and (source, row, slots) selections.
+
+    This pure operation reconstructs provenance. Checking the claims, source
+    receipts and final theorem belongs to the receiving caller.
+    """
+    if contract:
+        leaves = [_original_leaf(graphs[i], row, slots) for i, row, slots in selected]
+        nodes, ends = _attach_graphs([[leaf] for leaf, _, _ in leaves])
+        selected = [(end, row, slots) for end, (_, row, slots) in zip(ends, leaves)]
+    else:
+        nodes, ends = _attach_graphs(graphs)
+        selected = [(ends[i], row, slots) for i, row, slots in selected]
+    projections = [[i, row] if slots is None else [i, row, slots] for i, row, slots in selected]
+    nodes.append({"claim": claim, "from": projections, "event_sha256": None})
+    return nodes
+
+
+def compose(claim, witness, sources, *, source_for_case=None, row_maps=None):
+    """Derive the receiving theorem from archived rows for the same witness.
+
+    By default each destination row is projected verbatim. Alternatively,
+    row_maps gives [source, row, positions] for each destination row. Each
+    source alternative must be preserved at its designated destination slot.
     """
     _claim(claim)
     if not isinstance(sources, list) or not 0 < len(sources) < MAX_NODES:
@@ -184,25 +249,14 @@ def compose(claim, witness, sources, *, source_for_case=None):
             raise ValueError("expected a source claim and its proof")
         _claim(source["claim"])
     target = claim["cases"]
-    if source_for_case is None:
-        source_for_case = [
-            next((i for i, s in enumerate(sources) if row in s["claim"]["cases"]), None)
-            for row in target]
-    if (not isinstance(source_for_case, list) or len(source_for_case) != len(target)
-            or not all(common._nat(i) and i < len(sources) for i in source_for_case)):
-        raise ValueError("missing source theorem for a target case")
-    if set(source_for_case) != set(range(len(sources))):
+    selected = _select_rows(target, sources, source_for_case, row_maps)
+    if {i for i, _, _ in selected} != set(range(len(sources))):
         raise ValueError("unused transport source")
     graphs = [_source_nodes(s["claim"], witness, s["proof"]) for s in sources]
-    selected = []
-    for row, i in zip(target, source_for_case):
-        table = sources[i]["claim"]["cases"]
-        if row not in table:
-            raise ValueError("selected source does not prove the destination case")
-        selected.append((i, table.index(row)))
     large = (1 + sum(map(len, graphs)) > HISTORY_NODES or
              len(target) + sum(len(n["claim"]["cases"]) for g in graphs for n in g) > HISTORY_ROWS)
-    if large and any(len(g) > 1 for g in graphs):
+    contract = large and any(len(g) > 1 for g in graphs)
+    if contract:
         # Authenticate any intermediate that will disappear from the portable
         # derivation. Its original event is still held in the owner's journal.
         verified = set()
@@ -212,19 +266,15 @@ def compose(claim, witness, sources, *, source_for_case=None):
                 if identity not in verified:
                     _check(graph, witness)
                     verified.add(identity)
-        leaves = [_original_leaf(graphs[i], r) for i, r in selected]
-        nodes, ends = _attach_graphs([[leaf] for leaf, _ in leaves])
-        projections = [[end, r] for end, (_, r) in zip(ends, leaves)]
-    else:
-        nodes, ends = _attach_graphs(graphs)
-        projections = [[ends[i], r] for i, r in selected]
-    nodes.append({"claim": claim, "from": projections, "event_sha256": None})
-    event = _check(nodes, witness, producing=True)
+    nodes = projection_nodes(claim, graphs, selected, contract=contract)
+    mapped = any(len(edge) == 3 for node in nodes for edge in node.get("from", []))
+    event = _check(nodes, witness, producing=True, allow_row_maps=mapped)
     digest = hashlib.sha256(event).hexdigest()
     nodes[-1]["event_sha256"] = digest
-    return {"profile": PROFILE, "nodes": nodes, "event_sha256": digest}
+    return {"profile": rowmap.PROFILE if mapped else PROFILE, "nodes": nodes, "event_sha256": digest}
 
 
 def replay(claim, witness, proof):
     """Recheck all archived leaves and every transport step in one fresh kernel."""
-    return _check(_certificate_nodes(_claim(claim), proof), witness)
+    nodes = _certificate_nodes(_claim(claim), proof)
+    return _check(nodes, witness, allow_row_maps=proof["profile"] == rowmap.PROFILE)
