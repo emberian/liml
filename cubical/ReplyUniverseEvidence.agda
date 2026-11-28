@@ -42,6 +42,24 @@ module At {e : Level} (J : ℕ → ℕ → ℕ → Type e) where
   same-admission : ∀ {a n} (h k : Evidence a n) → admit {a} (n , h) ≡ admit {a} (n , k)
   same-admission {n = n} h k i = n , squash₁ ∣ h ∣₁ ∣ k ∣₁ i
 
+  -- A semantic source family can use this wire address when a chart
+  -- identifies all its inhabitants and their paths with these entries.
+  record Chart {u : Level} (U : Type u) (a : Addr) : Type (ℓ-max u e) where
+    constructor chart
+    field points : U ≃ Entry a
+
+    write : U → ℕ
+    write x = fst (equivFun points x)
+
+    read-at : (n : ℕ) → Evidence a n → U
+    read-at n h = invEq points (n , h)
+
+    read-written : (x : U) → read-at (write x) (snd (equivFun points x)) ≡ x
+    read-written = retEq points
+
+  intrinsic : (a : Addr) → Chart (Entry a) a
+  intrinsic a = chart (idEquiv (Entry a))
+
   module Table (decide : ∀ r k v → Dec (J r k v)) where
     check : ∀ a n → Dec (Evidence a n)
     check nat n = yes tt*
@@ -95,6 +113,31 @@ compose l r = record
   { on-word = λ n → A.on-word r (A.on-word l n)
   ; on-evidence = λ n h → A.on-evidence r (A.on-word l n) (A.on-evidence l n h) }
   where module A = Change.Action
+
+-- A resident at a different chart can decode the transported evidence
+-- against the receiving representation. The intermediate chart cancels
+-- using its actual section homotopy, including any higher evidence.
+module Charts {u v z e f g}
+  {U : Type u} {V : Type v} {Z : Type z}
+  {J : ℕ → ℕ → ℕ → Type e} {K : ℕ → ℕ → ℕ → Type f} {M : ℕ → ℕ → ℕ → Type g}
+  {a b c : Addr} (source : At.Chart J U a) (middle : At.Chart K V b) (dest : At.Chart M Z c)
+  (left : Change.Action {J = J} {K} a b) (right : Change.Action {J = K} {M} b c) where
+  private
+    module A = Change.Action
+    module L = At.Chart source
+    module B = At.Chart middle
+    module R = At.Chart dest
+
+  first : U → V
+  first x = invEq B.points (A.carry left (equivFun L.points x))
+  second : V → Z
+  second x = invEq R.points (A.carry right (equivFun B.points x))
+
+  readback : ∀ x → B.write (first x) ≡ A.on-word left (L.write x)
+  readback x = cong fst (secEq B.points (A.carry left (equivFun L.points x)))
+
+  composed : (x : U) → second (first x) ≡ invEq R.points (A.carry (compose left right) (equivFun L.points x))
+  composed x = cong (λ v → invEq R.points (A.carry right v)) (secEq B.points (A.carry left (equivFun L.points x)))
 
 -- Both reasons inhabit the same ground fact and survive as different
 -- entries. A decoder reading that word alone cannot promise both back.
