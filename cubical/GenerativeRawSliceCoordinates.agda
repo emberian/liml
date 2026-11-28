@@ -2,7 +2,7 @@
 module GenerativeRawSliceCoordinates where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; fiber; idEquiv)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; invEq; secEq; fiber; idEquiv)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Univalence using (pathToEquiv)
 open import Cubical.Data.Bool.Base using (true; false)
@@ -95,6 +95,15 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
     fiber {B = Partition.Present m} (Partition.project m) ρ ≃ Partition.Missing m
   hidden m ρ = Σ-cong-equiv-fst {B = λ (z : Partition.Present m × Partition.Missing m) → Path (Partition.Present m) (fst z) ρ} (split m)
     ∙ₑ invEquiv (fiberProjEquiv (Partition.Present m) (λ _ → Partition.Missing m) ρ)
+
+  hidden-read : ∀ {Γ} (m : M.Mask Γ) (ρ : Partition.Present m)
+    (z : fiber {B = Partition.Present m} (Partition.project m) ρ) →
+    Path (Partition.Missing m) (fst (hidden m ρ) z) (Partition.omit m (fst z))
+  hidden-read m ρ (γ , p) = transportRefl {A = Partition.Missing m} (Partition.omit m γ)
+
+  hidden-write : ∀ {Γ} (m : M.Mask Γ) (ρ : Partition.Present m) (δ : Partition.Missing m) →
+    Path (Partition.Missing m) (Partition.omit m (fst (invEq (hidden m ρ) δ))) δ
+  hidden-write m ρ δ = sym (hidden-read m ρ (invEq (hidden m ρ) δ)) ∙ secEq (hidden m ρ) δ
 
   module Branches {Γ} (m n : M.Mask Γ) where
     module R = Raw.Model.Branches Key Ticket m n using (West; East; Shared; Union; left; right; views; residual)
