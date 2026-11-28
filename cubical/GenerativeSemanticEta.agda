@@ -88,7 +88,7 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
       PathP (λ i → W.wkLine (S.pi A E) ρ x (D.rename-eval L.wk f (D.extend ρ x) i) i)
         (W.evalW (U.weaken {A = A} d) (D.extend ρ x) (W.extendW η h)) (W.evalW d ρ η)) →
     PathP (λ i → B.El (S.pi A E) ρ (D.sound (L.eq-eta f) ρ i))
-      (W.evalW d ρ η) (W.evalW (R.preserves V (P.etaS f) d) ρ η)
+      (W.evalW d ρ η) (W.evalW (R.function-eta V d) ρ η)
   function-eta-from-weakening {Γ} {a} {b} {s} {A} {E} {f} V d ρ η weak n x h = result x h n
     where
     domain = R.pi-domain (U.formation V d)
