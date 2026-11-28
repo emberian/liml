@@ -22,18 +22,24 @@ module For {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
       callback : R.Tm (Ω R.▻ R.reply key) (R.reply destination)
   open Request
 
-  elaborate : ∀ {Γ Ω} (g : Q.Ground Γ) {T : G.Tel Γ} (V : G.Valid T) (d : S.Request T) →
-    Fields (O.lower-layout g T) Ω → Request Ω
-  elaborate g V d e = request (address e Words.key) (cast-grant e Words.permit Own.permit-owned)
-    (address next Words.destination) (cast-grant next Words.callback Own.callback-owned)
+  cast-grant : ∀ {Γ Ω s} (f : Fields {Γ} s Ω) (v : L.Var Γ L.ticket) {k} →
+    O.owner s v ≡ k → R.Tm Ω (R.reply (address f k))
+  cast-grant f v eq = subst (λ z → R.Tm _ (R.reply (address f z))) eq (grant f v)
+
+  select : ∀ {Γ Ω} (s : O.Layout Γ) (d : Q.Slots Γ) →
+    O.owner s (Q.Slots.permit d) ≡ Q.Slots.key d →
+    O.owner (O.ticket s (Q.Slots.key d)) (Q.Slots.callback d) ≡ Q.Slots.destination d →
+    Fields s Ω → Request Ω
+  select s d owns returns e = request (address e Words.key) (cast-grant e Words.permit owns)
+    (address next Words.destination) (cast-grant next Words.callback returns)
     where
-    module Words = Q.Slots (Q.lower g d)
-    module Own = O.Lower g V d using (permit-owned; callback-owned)
+    module Words = Q.Slots d
     next = declare-grant e Words.key
 
-    cast-grant : ∀ {Γ Ω s} (f : Fields {Γ} s Ω) (v : L.Var Γ L.ticket) {k} →
-      O.owner s v ≡ k → R.Tm Ω (R.reply (address f k))
-    cast-grant f v eq = subst (λ z → R.Tm _ (R.reply (address f z))) eq (grant f v)
+  elaborate : ∀ {Γ Ω} (g : Q.Ground Γ) {T : G.Tel Γ} (V : G.Valid T) (d : S.Request T) →
+    Fields (O.lower-layout g T) Ω → Request Ω
+  elaborate g {T} V d = select (O.lower-layout g T) (Q.lower g d) Own.permit-owned Own.callback-owned
+    where module Own = O.Lower g V d using (permit-owned; callback-owned)
 
   compile : ∀ {Γ} (g : Q.Ground Γ) {T : G.Tel Γ} (V : G.Valid T) (d : S.Request T) →
     Request (fst (chart (O.lower-layout g T)))
@@ -52,8 +58,8 @@ module For {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
     Policy = R.Tm Ω (R.codeT inbox result)
 
     authorize : Policy → R.Tm Ω due
-    authorize policy = N.cast (R.project-type due R.ident written ∙ R.ty-id due)
-      (R.splice policy (R.extend-sub R.ident written))
+    authorize policy = N.cast (R.ty-id due) (N.cast (R.project-type due R.ident written)
+      (R.splice policy (R.extend-sub R.ident written)))
       where written = R.inst w R.ident
 
     dispatch : Policy → N.Normal Ω x
