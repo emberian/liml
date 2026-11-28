@@ -96,6 +96,37 @@ class SectionAttenuationSource(unittest.TestCase):
             self.resolve([], [], source)
         self.assertEqual(self.resolve([], [], MEMBERSHIP), (MEMBERSHIP, []))
 
+    def test_well_formed_menu_validates_dormant_code_without_acquiring_it(self):
+        choose = OperationProgram.compile({}, {}, "Nat", {"return": 0}).source()
+        for bad in ([{"name": False, "from": 1}], [{"from": 1}], [{"name": 3, "from": 1, "reading": 1}],
+                    [{"name": 3, "from": 1, "path": [{"index": 0, "from": 7, "as": 9}]}]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.resolve([], [], {"resident": choose, "inputs": {}, "alternatives": [[], bad]})
+        # A valid unselected program can ask for a grant which is absent at this cut.
+        self.assertEqual(self.resolve([], [], {"resident": choose, "inputs": {}, "alternatives": [[], FORWARD]}),
+                         ([], []))
+
+    def test_old_questions_do_not_determine_the_new_continuation_after_a_change(self):
+        source = relay_program()
+        held = [1, 2, 4]
+        historical = [[40, 2, None, []]]
+        opened = [[40, 3, None, [[7, 0]]]]
+        closed = [[40, 3, None, []]]
+        _, old_trace = self.resolve(historical, held, source)
+        worker = self.store._section_view_worker
+
+        def old_questions_on(rows):
+            table = section_view_native.table(rows)
+            return [section_view_native.read(worker, table, row["method"], row["argument"]) for row in old_trace]
+
+        self.assertEqual(old_questions_on(historical), [True, 2])
+        self.assertEqual(old_questions_on(opened), old_questions_on(closed))
+        self.assertEqual(old_questions_on(opened), [True, 3])
+        for rows, rule, hop in ((opened, FORWARD, [True, 0]), (closed, MEMBERSHIP, [False, 0])):
+            rules, trace = self.resolve(rows, held, source)
+            self.assertEqual(rules, rule)
+            self.assertEqual(trace[-1], {"method": "step", "argument": [40, 7], "answer": hop})
+
     def test_equal_rule_lists_remember_distinct_authored_choices(self):
         resident = OperationProgram.compile({"choice": "Nat"}, {}, "Nat", {"return": _var("choice")}).source()
         binding = {"rows": [], "methods": []}
