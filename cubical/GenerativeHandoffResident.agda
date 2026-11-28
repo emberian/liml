@@ -21,4 +21,4 @@ module Model {ℓ} (K : Type ℓ) (F : K → Type ℓ) where
     origin : R.Origin
     origin = R.seal S.valid S.script ((tt* , x , tt*) , tt* , w)
     module Code = GenerativeRequestMeaning.Model.At.SourceAt K Ticket (λ k _ → F k) F stable S.Scope x F
-      (λ _ → P.ret) origin using (key-path; ρ; γ; loc; result; result-authored)
+      (λ _ → P.ret) origin using (key-path; key-derivation; ρ; γ; loc; destination-derivation; result; result-authored)

@@ -5,6 +5,7 @@ open import Cubical.Foundations.Prelude renaming (I to Interval)
 open import Cubical.Foundations.Equiv using (_≃_; invEq; fiber)
 open import Cubical.Foundations.Transport using (transport⁻-fillerExt)
 import DependentInterface
+import AuthoredNormalizationPath
 import PureLambdaDenotation
 import RequestConversion
 import ResidentLanguage
@@ -17,6 +18,7 @@ import PureLambdaNormal as L
 -- actual resident can represent its reply type by any equivalent family.
 module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ)
   (F : K → Type ℓ) (receipt : (k : K) → (Σ Ticket (Answers k)) ≃ F k) where
+  private module Law = AuthoredNormalizationPath.Model K Ticket
   module E = GenerativeEmbedding.Model K Ticket Answers using (worlds; authored)
   module I = DependentInterface.Model K Ticket using (World; env)
   module D = PureLambdaDenotation.Model K Ticket using (Env; eval; extend; normalization)
@@ -62,6 +64,13 @@ module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ)
       loc : (u : Ticket) → Path K (D.eval S.destination (D.extend ρ u))
         (D.eval (Source.Request.destination normalized) (D.extend ρ u))
       loc u = D.normalization S.destination (D.extend ρ u)
+
+      abstract
+        key-derivation : key-path ≡ Law.route S.key ρ
+        key-derivation = Law.agrees S.key ρ
+
+        destination-derivation : (u : Ticket) → loc u ≡ Law.route S.destination (D.extend ρ u)
+        destination-derivation u = Law.agrees S.destination (D.extend ρ u)
 
       result-token : (u : Ticket) → Path Ticket (D.eval S.callback (D.extend ρ u))
         (D.eval (Source.Request.callback normalized) (D.extend ρ u))
