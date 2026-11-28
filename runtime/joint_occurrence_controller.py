@@ -6,7 +6,6 @@ has an `axis`, a `default` successor and a `cases` list of [reply, successor]
 overrides. Both sides execute the same public menu. Stop bodies can inspect
 control, position, candidate and axis0, axis1, ... at their own occurrence.
 """
-from collections import deque
 
 from calculus.notation import fields, nat, sequence
 from . import json_words, scoped_observation_join
@@ -111,24 +110,30 @@ class OccurrenceController:
         return cases.get(reply, default)
 
     def analyze(self):
-        """Return a closed control set or a shortest distinguishing public experiment."""
-        pending = deque([self._start])
+        """Return a closed set or a separation using the fewest issued axis probes.
+
+        Stopping costs zero probes. A disagreement on the final axis costs one.
+        """
+        layer = [self._start]
         parents = {self._start: None}
-        while pending:
-            state = pending.popleft()
-            old, new = self._stops(state)
-            if old != new:
-                split = {"control": state, "stop": [old, new]}
-                return {"scope": self._scope, "prefix": _prefix(parents, state), "split": split}
-            for axis in self._states[state]:
-                old, new = self._replies(axis)
+        while layer:
+            for state in layer:
+                old, new = self._stops(state)
                 if old != new:
-                    split = {"control": state, "axis": axis, "replies": [old, new]}
+                    split = {"control": state, "stop": [old, new]}
                     return {"scope": self._scope, "prefix": _prefix(parents, state), "split": split}
-                target = self._next(state, axis, old)
-                if target not in parents:
-                    parents[target] = state, axis, old
-                    pending.append(target)
+            next_layer = []
+            for state in layer:
+                for axis in self._states[state]:
+                    old, new = self._replies(axis)
+                    if old != new:
+                        split = {"control": state, "axis": axis, "replies": [old, new]}
+                        return {"scope": self._scope, "prefix": _prefix(parents, state), "split": split}
+                    target = self._next(state, axis, old)
+                    if target not in parents:
+                        parents[target] = state, axis, old
+                        next_layer.append(target)
+            layer = next_layer
         return {"scope": self._scope, "closed": sorted(parents)}
 
     def verify(self, report):

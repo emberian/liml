@@ -32,6 +32,23 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(results["route"]["prefix"], [[0, 0]])
         self.assertEqual(results["route"]["split"], {"control": 1, "stop": [7, 1]})
 
+    def test_stop_on_second_branch_costs_one_probe_less_than_first_branch_reading(self):
+        joined = dict(self.readings, observation={
+            "arity": 3, "old_pairs": [[7, [4, 5, 0]]], "new_pairs": [[1, [4, 5, 1]]]})
+        with patch.object(scoped_observation_join, "verify_publication", return_value="checked"):
+            product = JoinedOccurrences(self.store, joined)
+        stop = {"return": {"if": [{"eq": [{"param": "control"}, 2]}, {"param": "candidate"}, 0]}}
+        menu = {"start": 0, "states": [[action(0, 1), action(1, 2)], [action(2, 1)], []],
+                "stops": {"old": stop, "new": stop}}
+        checker = product.controller(menu, 0, 0)
+        report = checker.analyze()
+        self.assertEqual(report["prefix"], [[1, 5]])
+        self.assertEqual(report["split"], {"control": 2, "stop": [7, 1]})
+        self.assertTrue(checker.verify(report))
+        # The sibling's two-probe witness is valid as well.
+        self.assertTrue(checker.verify(dict(report, prefix=[[0, 4]],
+                                            split={"control": 1, "axis": 2, "replies": [0, 1]})))
+
     def test_positive_replay_checks_every_edge_and_terminal_in_the_submitted_set(self):
         menu = {"start": 0, "states": [[action(0, 1)], [action(0, 0)], [action(1, 0)]]}
         checker = self.product.controller(menu, 0, 0)
