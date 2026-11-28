@@ -8,7 +8,7 @@
 *)
 Theory liveStateServe
 Ancestors
-  liveState mlstring mlint cfApp basis_ffi
+  liveState mlstring mlint TextIOProof cfApp basis_ffi
 Libs
   preamble basis
 
@@ -76,6 +76,51 @@ Theorem ws_outs_show:
 Proof
   Induct >> simp[ws_outs_def,ws_run_def,ws_line_def,ws_parse_show] >> rpt gen_tac >>
   Cases_on `ws_step lax st h` >> simp[]
+QED
+
+val fields_next = prove(
+  ``!l rest. EVERY (\x. x <> c) l ==> FIELDS ($= c) (l ++ c::rest) = l :: FIELDS ($= c) rest``,
+  Cases >> rw[] >> simp[Once FIELDS_def, SPLITP, SPLITP_APPEND, o_DEF] >>
+  rw[] >> gvs[SPLITP_EVERY, EXISTS_MEM, EVERY_MEM, SPLITP, NULL_EQ] >>
+  TRY (qmatch_goalsub_abbrev_tac `SPLITP P t` >> `SPLITP P t = (t,[])` by (irule SPLITP_EVERY >> gvs[EVERY_MEM,Abbr`P`]) >> gvs[]) >> metis_tac[]);
+val fields_lines = prove(
+  ``!body. EVERY (EVERY (\x. x <> c)) body ==>
+      FIELDS ($= c) (FLAT (MAP (\l. l ++ [c]) body)) = body ++ [[]]``,
+  Induct >> rw[FIELDS_def] >>
+  `!rest. FIELDS ($= c) (h ++ [c] ++ rest) = h :: FIELDS ($= c) rest` by (
+     rw[] >> drule fields_next >> disch_then (qspec_then `rest` mp_tac) >>
+     PURE_REWRITE_TAC [GSYM APPEND_ASSOC, APPEND] >> simp[]) >>
+  gvs[]);
+val chr_thm = EVAL ``explode (toString (c:char))``;
+Definition ws_body_def:
+  ws_body ns = FLAT (MAP (\n. explode (num_to_str n) ++ " ") ns)
+End
+val show_body = prove(
+  ``!ns. explode (ws_show ns) = ws_body ns ++ "\n"``,
+  Induct >- EVAL_TAC >> gvs[ws_show_def, ws_body_def, strcat_thm, chr_thm]);
+val digits_clean = prove(
+  ``!n. EVERY (\x. x <> #"\n") (explode (num_to_str n))``,
+  gen_tac >> Cases_on `num_to_str n` >> imp_res_tac num_to_str_every >>
+  fs[EVERY_MEM] >> rpt strip_tac >> gvs[] >> res_tac >> fs[]);
+val body_clean = prove(
+  ``!ns. EVERY (\x. x <> #"\n") (ws_body ns)``,
+  Induct >> gvs[ws_body_def, digits_clean]);
+val concat_show = prove(
+  ``!reqs. explode (concat (MAP ws_show reqs)) = FLAT (MAP (\l. l ++ [#"\n"]) (MAP ws_body reqs))``,
+  Induct >- EVAL_TAC >> gvs[concat_cons, strcat_thm, show_body]);
+val show_alt = prove(
+  ``!x. implode (ws_body x) ^ toString #"\n" = ws_show x``,
+  gen_tac >> CONV_TAC (RAND_CONV (REWR_CONV (GSYM implode_explode))) >>
+  simp[strcat_thm, chr_thm] >> simp[GSYM show_body]);
+
+(* Standard input made of request lines splits back into exactly those lines. *)
+Theorem ws_lines_show:
+  !reqs. lines_of_gen #"\n" (concat (MAP ws_show reqs)) = MAP ws_show reqs
+Proof
+  rw[lines_of_gen_def, splitlines_at_def, concat_show] >>
+  `EVERY (EVERY (\x. x <> #"\n")) (MAP ws_body reqs)` by simp[EVERY_MAP, body_clean] >>
+  drule fields_lines >> strip_tac >> gvs[] >>
+  simp[FRONT_APPEND, MAP_MAP_o, o_DEF, show_alt] >> CONV_TAC (DEPTH_CONV ETA_CONV) >> simp[]
 QED
 
 val _ = use_full_type_names := false;
