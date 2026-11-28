@@ -1,4 +1,6 @@
 """Source notation for readouts of an archived reply in a changed coordinate system."""
+from typing import NamedTuple
+
 from calculus.conversion import frame_result_type
 from calculus.notation import fields, nat, sequence
 from calculus.requests import case_pairs, profile, ticket_receipt
@@ -8,32 +10,109 @@ from runtime.language import decimal_integer
 COORDINATE_OPS = frozenset(("seal-coordinate", "return-coordinate"))
 
 
-def readout_words(program):
-    """Compile a partial readout in postfix order, preserving lexical row references."""
+class _Readout(NamedTuple):
+    kind: str
+    operands: tuple = ()
+    children: tuple = ()
+
+
+_TAGS = {"fail": 0, "const": 1, "field": 2, "lookup": 3, "if": 4, "then": 5,
+         "orElse": 6, "rows": 7, "width": 8}
+_ARITIES = {"if": 4, "then": 2, "orElse": 2}
+_FAIL = _Readout("fail")
+
+
+def _constant(value):
+    return _Readout("const", (value,))
+
+
+def _channel(channel):
+    fields(channel, ["name", "program"])
+    return nat(channel["name"]), channel["program"]
+
+
+def _pull(term, view):
+    """Compile a readout over virtual rows into the host row language (dcv_pull)."""
+    if term.kind == "rows":
+        return _constant(len(view))
+    if term.kind in ("width", "field"):
+        row = term.operands[0]
+        if row >= len(view):
+            return _FAIL
+        width, cells = view[row]
+        if term.kind == "width":
+            return width
+        col = term.operands[1]
+        return cells[col] if col < len(cells) else _FAIL
+    if term.kind == "then":
+        first, second = term.children
+        value = _pull(first, view)
+        if view:
+            width, cells = view[0]
+            focused = [(width, (value, *cells[1:])), *view[1:]]
+        else:
+            focused = [(_constant(1), (value,))]
+        return _Readout("if", children=(value, value, _pull(second, focused), _FAIL))
+    if not term.children:
+        return term
+    return _Readout(term.kind, term.operands, tuple(_pull(child, view) for child in term.children))
+
+
+def _on_view(arg):
+    fields(arg, ["readouts", "names", "program"])
+    channels = {}
+    for channel in sequence(arg["readouts"], "readouts"):
+        name, program = _channel(channel)
+        # ALOOKUP uses the first declaration. Check every authored program.
+        channels.setdefault(name, _readout_term(program))
+    view = []
+    for name in _words(arg["names"], "names"):
+        value = channels.get(name, _FAIL)
+        defined_width = _Readout("if", children=(value, value, _constant(2), _FAIL))
+        width = _Readout("orElse", children=(defined_width, _constant(1)))
+        view.append((width, (_constant(name), value)))
+    return _pull(_readout_term(arg["program"]), view)
+
+
+def _readout_term(program):
     if program == "fail":
-        return [0]
+        return _FAIL
     if program == "rows":
-        return [7]
+        return _Readout("rows")
     if not isinstance(program, dict) or len(program) != 1:
         raise ValueError("a coordinate readout must have one constructor")
     op, arg = next(iter(program.items()))
+    if op == "on-view":
+        return _on_view(arg)
     if op == "const":
-        return [1, nat(arg)]
+        return _constant(nat(arg))
     if op == "field":
         row, col = sequence(arg, op, 2)
-        return [2, nat(row), nat(col)]
+        return _Readout(op, (nat(row), nat(col)))
     if op == "width":
-        return [8, nat(arg)]
+        return _Readout(op, (nat(arg),))
     if op == "lookup":
         fields(arg, ["input", "table"])
         table = case_pairs(arg["table"], "lookup table")
-        return [*readout_words(arg["input"]), 3, len(table), *(n for pair in table for n in pair)]
-    ops = {"if": (4, 4), "then": (5, 2), "orElse": (6, 2)}
-    if op not in ops:
+        operands = (len(table), *(n for pair in table for n in pair))
+        return _Readout(op, operands, (_readout_term(arg["input"]),))
+    if op not in _ARITIES:
         raise ValueError(f"unknown coordinate readout constructor {op!r}")
-    tag, arity = ops[op]
-    children = sequence(arg, op, arity)
-    return [*(n for child in children for n in readout_words(child)), tag]
+    return _Readout(op, children=tuple(_readout_term(child) for child in sequence(arg, op, _ARITIES[op])))
+
+
+def readout_words(program):
+    """Emit the existing postfix instructions after expanding authored named views."""
+    result = []
+
+    def emit(term):
+        for child in term.children:
+            emit(child)
+        result.append(_TAGS[term.kind])
+        result.extend(term.operands)
+
+    emit(_readout_term(program))
+    return result
 
 
 def coordinate_key(image):
@@ -76,9 +155,9 @@ def coordinate_packet(doc):
         history = [_words(row, "history row") for row in sequence(doc.get("history", []), "history")]
         image = [1, nat(doc["scope"]), len(domain), len(readouts), len(history), *domain]
         for channel in readouts:
-            fields(channel, ["name", "program"])
-            code = readout_words(channel["program"])
-            image.extend([nat(channel["name"]), len(code), *code])
+            name, program = _channel(channel)
+            code = readout_words(program)
+            image.extend([name, len(code), *code])
         for row in history:
             image.extend([len(row), *row])
         image.extend(issued)

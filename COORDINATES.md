@@ -10,6 +10,18 @@ Run `python3 examples/coordinate_return.py` from the repository root. In the exa
 
 A readout is a partial program that returns a natural number. It can read a field, compare values, use a lookup table, compose two readings, or recover from an undefined reading. Its first row contains the candidate old reply, the six dispatch words, the branch mode and the selected case ID. The next two rows contain the inspected key-normalization prefix and the saved lexical values. Subsequent rows are the history supplied when the chart was sealed. Old reply candidates vary while the archived context stays fixed. [Readout syntax and semantics](hol/dependentCoordinateProgramScript.sml) · [Source notation](calculus/coordinates.py)
 
+A readout can run on an ordered view of other named readings. This program first asks channel 9 for a value. If that reading is absent, it takes the old reply candidate from channel 7.
+
+```json
+{"on-view": {
+  "readouts": [{"name": 7, "program": {"field": [0, 0]}}],
+  "names": [7, 9],
+  "program": {"orElse": [{"field": [1, 1]}, {"field": [0, 1]}]}
+}}
+```
+
+The undeclared channel gives row `[9]`, so the fallback runs. A defined reading of zero would give `[9, 0]` and return `0` directly. The `names` list controls order and may repeat names. Nested `on-view` programs compose views, and a `then` whose first reading is undefined stays undefined. The source compiler emits ordinary readout instructions that can be sealed and transported with the image. [Reindexing theorem](hol/dependentCoordinatePullbackScript.sml)
+
 `return-coordinate` takes this image, a nonempty collection of named measurements, and the receiver's current facts. For each candidate, the kernel evaluates all the reported channels in that candidate's archived context. A candidate survives exactly when every readout is defined and returns the reported value. Reports from multiple channels intersect their candidate sets. Two measurements can identify a reply even when each alone leaves several possibilities. [Inverse fibers](hol/dependentCoordinateFiberScript.sml)
 
 | Surviving old replies | Worker judgment after the required facts are present |
