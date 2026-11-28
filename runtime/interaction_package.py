@@ -95,6 +95,41 @@ def _surface(compiled):
     return tuple(sorted(offers))
 
 
+def replay_rows(rows):
+    """Freeze the receiver's (issuing control, complete message) approval rows."""
+    try:
+        iterator = iter(rows)
+    except TypeError as error:
+        raise Refused("expected replay approval rows") from error
+    frozen = []
+    for row in iterator:
+        if len(machine._sequence(row)) != 2:
+            raise Refused("a replay approval needs an issuing control and a complete message")
+        pc, message = row
+        reader = _Reader(message)
+        frozen.append((machine._nat(pc), reader.message()))
+        reader.finish()
+    return tuple(frozen)
+
+
+@dataclass(frozen=True)
+class ReplayStages:
+    """Receiver-owned approvals in the two distinct compiled address spaces."""
+    inner: tuple
+    outer: tuple
+
+    def __post_init__(self):
+        object.__setattr__(self, "inner", replay_rows(self.inner))
+        object.__setattr__(self, "outer", replay_rows(self.outer))
+
+    @classmethod
+    def pair(cls, inner, outer):
+        return cls(inner, outer)
+
+
+_ABSENT = object()
+
+
 @dataclass(frozen=True)
 class ResidentPackage:
     entry: int
@@ -169,6 +204,8 @@ class ResidentPackage:
         """Recompile and readmit at this receiver's (joint PC, full message) cut."""
         if allowed is None:
             raise Refused("restoring a resident package requires a receiving cut")
+        if isinstance(allowed, ReplayStages):
+            raise Refused("a single resident stage requires a flat receiving cut")
         fresh = machine.Mounted.install(name, self.options, exchange)
         if _surface(fresh.code) != self.signature:
             raise Refused("resident declaration disagrees with its compiled offers")
@@ -198,6 +235,26 @@ class EnvelopedPackage:
     inner: ResidentPackage
     outer: ResidentPackage
 
+    @property
+    def options(self):
+        return self.outer.options
+
+    @property
+    def history(self):
+        return self.outer.history
+
+    @property
+    def pc(self):
+        return self.outer.pc
+
+    @property
+    def signature(self):
+        return self.outer.signature
+
+    @property
+    def offer(self):
+        return self.outer.offer
+
     def words(self):
         before, after = self.inner.words(), self.outer.words()
         return (2, len(before), *before, len(after), *after)
@@ -224,9 +281,24 @@ class EnvelopedPackage:
         source_pc, inside = self.inner.coordinates(inner_pc)
         return source_pc, inside + outside
 
-    def restore(self, name, exchange, *, inner_allowed, outer_allowed):
+    def restore(self, name, exchange, *, allowed=_ABSENT, inner_allowed=_ABSENT, outer_allowed=_ABSENT):
         """Audit the two journals in their own control spaces across this cut."""
-        before = self.inner.restore(name, exchange, allowed=inner_allowed)
+        if allowed is _ABSENT:
+            allowed = ReplayStages.pair(inner_allowed, outer_allowed)
+        elif not isinstance(allowed, ReplayStages) or inner_allowed is not _ABSENT or outer_allowed is not _ABSENT:
+            raise Refused("an enveloped resident requires one independently supplied pair of replay cuts")
+        before = self.inner.restore(name, exchange, allowed=allowed.inner)
         if self.outer.entry != before.pc or self.outer.resident != _read_table(before.code):
             raise Refused("outer resident does not continue from the audited inner implementation and PC")
-        return self.outer.restore(name, exchange, allowed=outer_allowed)
+        return self.outer.restore(name, exchange, allowed=allowed.outer)
+
+
+def decode_package(words):
+    """Decode an ordinary or enveloped implementation from its version word."""
+    if machine._sequence(words):
+        version = machine._nat(words[0])
+        if version == 1:
+            return ResidentPackage.from_words(words)
+        if version == 2:
+            return EnvelopedPackage.from_words(words)
+    raise Refused("unknown implementation package version")

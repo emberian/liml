@@ -4,7 +4,7 @@ import unittest
 
 from cake.interactionResidentBackend import CheckedResidentMachine
 from runtime.interaction_machine import Mounted, ReplayRefused, reply_words
-from runtime.interaction_package import EnvelopedPackage, ResidentPackage
+from runtime.interaction_package import EnvelopedPackage, ReplayStages, ResidentPackage, decode_package
 from runtime.vat import Refused
 
 
@@ -129,3 +129,21 @@ class InteractionPackage(unittest.TestCase):
                                     inner_allowed=inner_grants, outer_allowed=outer_grants)
                 self.assertEqual((failure.exception.offset, failure.exception.pc, failure.exception.reason),
                                  (0, denied_pc, 2))
+
+    def test_dispatch_and_typed_grants_preserve_stage_boundaries(self):
+        parcel = self.capture(9)
+        message = list(parcel.history[0])
+        grants = ReplayStages.pair([(6, message)], [])
+        message[-1] += 1
+        self.assertEqual(grants.inner, ((6, parcel.history[0]),))
+        envelope, live = parcel.envelop("wrapped", self.sender.exchange, [], allowed=grants.inner)
+        for package in (parcel, envelope):
+            self.assertEqual(decode_package(package.words()).words(), package.words())
+        restored = envelope.restore("receiver", self.receiver.exchange, allowed=grants)
+        self.assertEqual((restored.entry, restored.offer), (live.entry, live.offer))
+        with self.assertRaises(Refused):
+            parcel.restore("receiver", self.receiver.exchange, allowed=grants)
+        with self.assertRaises(Refused):
+            envelope.restore("receiver", self.receiver.exchange, allowed=grants.inner)
+        with self.assertRaises(Refused):
+            envelope.restore("receiver", self.receiver.exchange, allowed=grants, outer_allowed=[])
