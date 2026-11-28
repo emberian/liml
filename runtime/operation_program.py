@@ -9,6 +9,7 @@ from math import isqrt
 from types import MappingProxyType
 
 from . import json_words, language
+from .scoped_family import carrier_type, family_source, family_type, is_family, plain_type as value_type
 from .vat import Refused
 
 
@@ -24,12 +25,9 @@ def _tuple(value, size=None):
     return value
 
 
-def value_type(t):
-    if t in ("Nat", "Bool"):
-        return t
-    if isinstance(t, (tuple, list)) and len(t) == 3 and t[0] == "Pair":
-        return ("Pair", value_type(t[1]), value_type(t[2]))
-    raise Refused("expected Nat, Bool, or a binary Pair type")
+def reply_type(t):
+    """A result family may refine the whole reply to an operation."""
+    return family_type(t) if is_family(t) else value_type(t)
 
 
 def _nat(word):
@@ -62,7 +60,7 @@ def _unflatten(t, words):
 
 def freeze_value(t, value):
     """Validate a binding and copy every product into immutable lexical cells."""
-    t = value_type(t)
+    t = carrier_type(t)
     return _unflatten(t, iter(_flatten(t, value)))
 
 
@@ -75,7 +73,7 @@ def _freeze_answer(v):
 
 def encode_value(t, value):
     """Inject a value into one receipt field at its declared type."""
-    t = value_type(t)
+    t = carrier_type(t)
     if isinstance(t, str):
         return _flatten(t, value)[0]
     a, b = _tuple(value, 2)
@@ -84,7 +82,7 @@ def encode_value(t, value):
 
 
 def decode_value(t, word):
-    t, word = value_type(t), _nat(word)
+    t, word = carrier_type(t), _nat(word)
     if isinstance(t, str):
         return _unflatten(t, iter((word,)))
     diagonal = (isqrt(8 * word + 1) - 1) // 2
@@ -111,6 +109,16 @@ class OperationAnswer:
 
 
 @dataclass(frozen=True)
+class FamilyAnswer(OperationAnswer):
+    """An issued dependent reply whose proof is checked on resumption."""
+    proof: object = None
+
+    @property
+    def warrants(self):
+        return self.proof.claims
+
+
+@dataclass(frozen=True)
 class OperationCall:
     operation: str
     argument: object
@@ -132,11 +140,16 @@ class _Reads:
     def __init__(self):
         self.count = 0
         self.selectors = {}
+        self.warrants = {}
 
     def local(self, binder, index, field):
         selector = binder, index
         slot = self.selectors.setdefault(selector, len(self.selectors))
         return {"param": f"{slot}/{field}"}
+
+    def warrant(self, binder, case, field):
+        slot = self.warrants.setdefault((binder, case, field), len(self.warrants))
+        return {"witness": slot}
 
     def compile(self, leaves, size):
         # All source-level value names have already become lexical field reads.
@@ -144,7 +157,7 @@ class _Reads:
         start = size + self.count
         aliases = {f"{slot}/{field}": {"field": [start + slot, field]}
                    for slot in self.selectors.values() for field in language.FIELDS}
-        return tuple(tuple(language._operand(leaf, start + len(self.selectors), 0, aliases).tape)
+        return tuple(tuple(language._operand(leaf, start + len(self.selectors), len(self.warrants), aliases).tape)
                      for leaf in leaves)
 
 
@@ -169,6 +182,16 @@ def _expr(source, env, size, reads):
         if name not in language.FIELDS:
             raise Refused("unknown operation receipt field")
         return "Nat", (reads.local(binder, index, name),)
+    if op == "warrant":
+        binder, case, field = _tuple(arg, 3)
+        _nat(case)
+        if _name(binder) not in env or not is_family(env[binder][2]):
+            raise Refused("warrant requires a preceding dependent operation reply binder")
+        if case not in (item[0] for item in env[binder][2][3]):
+            raise Refused("warrant case outside the bound reply family")
+        if field not in ("present", "root", "question", "witness"):
+            raise Refused("unknown operation warrant projection")
+        return "Bool" if field == "present" else "Nat", (reads.warrant(binder, case, field),)
     if op in ("field", "evidence"):
         index, name = _tuple(arg, 2)
         if name not in language.FIELDS:
@@ -208,17 +231,28 @@ class _Expression:
     evidence_count: int
 
     selectors: tuple
+    warrants: tuple
 
     def evaluate(self, kernel, bindings, evidence, segments):
         if len(evidence) < self.evidence_count:
             raise Refused("operation expression requires a missing evidence row")
         rows = [*bindings, *evidence[:self.evidence_count]]
         for name, index in self.selectors:
-            segment = segments[name]
+            segment = segments[name].rows
             if not segment or (index != "return" and index >= len(segment)):
                 raise Refused("operation expression requires a missing bound receipt")
             rows.append(segment[-1 if index == "return" else index])
-        return _unflatten(self.type, (kernel.evaluate(rows, tape) for tape in self.tapes))
+        values = []
+        for name, case, field in self.warrants:
+            item = next((item for item in segments[name].warrants if item[0] == case), None)
+            if field == "present":
+                values.append(int(item is not None))
+            elif item is None:
+                raise Refused("operation warrant projection requires an active case")
+            else:
+                values.append(item[{"root": 1, "question": 2, "witness": 3}[field]])
+        return _unflatten(self.type, (kernel.evaluate(rows, language.resolve_witnesses(tape, values))
+                                      for tape in self.tapes))
 
 
 def _compile_expr(source, expected, env, size):
@@ -228,7 +262,8 @@ def _compile_expr(source, expected, env, size):
     actual, leaves = _expr(source, env, size, reads)
     if expected != actual:
         raise Refused("operation expression has the wrong result type")
-    return _Expression(actual, reads.compile(leaves, size), reads.count, tuple(reads.selectors))
+    return _Expression(actual, reads.compile(leaves, size), reads.count, tuple(reads.selectors),
+                       tuple(reads.warrants))
 
 
 def _body(source, result, env, size, operations):
@@ -245,7 +280,9 @@ def _body(source, result, env, size, operations):
             raise Refused("undeclared operation or repeated lexical binder")
         parameter, answer = operations[operation]
         argument = _compile_expr(arg["arg"], parameter, env, size)
-        tail = _body(arg["then"], result, {**env, binder: (answer, size, True)}, size + _width(answer), operations)
+        carrier = carrier_type(answer)
+        tail = _body(arg["then"], result, {**env, binder: (carrier, size, answer)},
+                     size + _width(carrier), operations)
         return op, operation, argument, binder, answer, tail
     raise Refused("operation body requires return, if, or perform with a continuation")
 
@@ -267,15 +304,20 @@ class OperationProgram:
         if not isinstance(inputs, dict) or not isinstance(operations, dict):
             raise Refused("program inputs and operations must be lexical dictionaries")
         types = {_name(name): value_type(t) for name, t in inputs.items()}
-        ops = {_name(name): tuple(value_type(t) for t in _tuple(signature, 2))
-               for name, signature in operations.items()}
+        ops = {}
+        signatures = {}
+        for name, signature in operations.items():
+            argument, reply = _tuple(signature, 2)
+            argument, reply = value_type(argument), reply_type(reply)
+            ops[_name(name)] = argument, reply
+            signatures[name] = argument, family_source(reply) if is_family(reply) else reply
         result = value_type(result)
         env, size = {}, 0
         for name in sorted(types):
             env[name] = types[name], size, False
             size += _width(types[name])
         code = _body(body, result, env, size, ops)
-        document = {"inputs": types, "operations": ops, "result": result, "body": body}
+        document = {"inputs": types, "operations": signatures, "result": result, "body": body}
         return cls(MappingProxyType(types), MappingProxyType(ops), result, code,
                    json_words.dumps(document, sort_keys=True))
 
@@ -326,8 +368,15 @@ class OperationCursor:
 
     def resume(self, kernel, answer):
         reply = answer if isinstance(answer, OperationAnswer) else OperationAnswer(answer)
-        cells = tuple(_cells(_flatten(self._reply_type, reply.value)))
-        segments = MappingProxyType({**self._segments, self._binder: reply.rows})
+        if is_family(self._reply_type):
+            if not isinstance(reply, FamilyAnswer):
+                raise Refused("dependent operation reply requires a checked family proof")
+            from .scoped_family_session import check_answer
+            check_answer(kernel, self._reply_type, self.call.argument, reply, self._evidence, self.call.operation)
+        elif isinstance(reply, FamilyAnswer):
+            raise Refused("family proof does not belong to this ordinary operation reply")
+        cells = tuple(_cells(_flatten(carrier_type(self._reply_type), reply.value)))
+        segments = MappingProxyType({**self._segments, self._binder: reply})
         return _advance(kernel, self._tail, self._bindings + cells, self._evidence + reply.rows, segments)
 
 
