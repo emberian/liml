@@ -1,0 +1,36 @@
+{
+  "request": {
+    "op": "grow-request",
+    "environment": [7],
+    "clock": {"start": 0, "prefix": [], "suffix": []},
+    "key": {"from": {"let": [{"var": 0}, {"var": 0}]}, "to": {"var": 0}},
+    "warrant": 12,
+    "reply": 19,
+    "type": {"ground": [{"add": [{"lit": 2}, {"var": 3}]}, {"var": 4}]},
+    "old": [],
+    "fresh": [],
+    "donors": [],
+    "seams": []
+  },
+  "facts": [[0, 7, 12], [1, 7, 13], [2, 7, 20], [3, 7, 21], [2, 7, 30]],
+  "program": {"seq": [
+    {"do": ["now", {"capture": 1}]},
+    {"do": ["now", {"issue": {
+      "select": {"fresh": 42},
+      "fresh": [42],
+      "donors": [{"case": 42, "clock": ["idle"], "term": {"var": 0}}]
+    }}]},
+    {"do": [{"past": 0}, {"issue": {
+      "select": {"fresh": 42},
+      "fresh": [42],
+      "donors": [{"case": 42, "clock": ["swap"], "term": {"var": 0}}]
+    }}]},
+    {"if": [{"past": 0}, 4, 2,
+      {"if": ["now", 4, 3,
+        {"do": ["now", {"return": 21}]},
+        {"do": ["now", {"return": 30}]}
+      ]},
+      "id"
+    ]}
+  ]}
+}
