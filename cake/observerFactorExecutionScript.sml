@@ -1,5 +1,5 @@
 Theory observerFactorExecution
-Ancestors observerFactor scopedObservationExecution scopedObservationReader scopedObservationTable
+Ancestors observerFactorRepair observerFactor scopedObservationExecution scopedObservationReader scopedObservationTable
           scopedObservationImage scopedFamilyExecution scopedOperationExecution scopedOperationProgram
           residentSource list alist pair option pred_set arithmetic
 
@@ -17,6 +17,39 @@ QED
 Theorem ofe_grant_other_root:
   root <> other ==> ofe_grant ((other,u,v)::fs) root = ofe_grant fs root
 Proof simp[ofe_grant_exact,FUN_EQ_THM]
+QED
+
+(* A batch supplies complete opcode-17 Ground triples. Repeating a grant
+   or changing the order of the batch has the same effect on each query. *)
+Definition ofe_supply_def:
+  ofe_supply fs root supplied = MAP (λ(j,k). (root,j,k)) supplied ++ fs
+End
+
+Theorem ofe_supply_grant:
+  ofe_grant (ofe_supply fs bc supplied) root =
+  if root = bc then ofr_extend (ofe_grant fs root) (set supplied) else ofe_grant fs root
+Proof
+  Cases_on `root = bc` >>
+  simp[ofe_supply_def,ofe_grant_exact,ofr_extend_def,FUN_EQ_THM,MEM_MAP,EXISTS_PROD] >>
+  metis_tac[]
+QED
+
+(* Each missing occurrence edge must be supplied for a client that can
+   inspect position. A client that reads through see may use any newly
+   supplied representative of the same missing reading. *)
+Theorem ofe_ground_repairs:
+  ALL_DISTINCT [ac;ab;bc] ==>
+  let old = ofe_grant fs;
+      fresh = ofe_grant (ofe_supply fs bc supplied);
+      direct = ofc_direct a c (old ac) i;
+      held = ofc_cover a b c (old ab) (old bc) (old ac) i j in
+  fresh ac = old ac /\ fresh ab = old ab /\
+  (j IN ofc_early a b c (fresh ab) (fresh bc) (fresh ac) i <=>
+   j IN ofc_middle a b (old ab) i /\ ofr_edges j (direct DIFF held) SUBSET set supplied) /\
+  (j IN ofc_observers see a b c (fresh ab) (fresh bc) (fresh ac) i <=>
+   j IN ofc_middle a b (old ab) i /\
+   IMAGE see direct DIFF IMAGE see held SUBSET IMAGE see (ofr_additions direct (set supplied) j))
+Proof simp[LET_THM,ofe_supply_grant,ofr_early_repair,ofr_readout_repair]
 QED
 
 (* Retain the actual direct endpoints and both choice orders. A per-middle
