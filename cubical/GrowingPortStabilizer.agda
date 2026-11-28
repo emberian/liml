@@ -163,6 +163,12 @@ module Three where
 
   Old = Σ Port.TwoPort Port.Address
 
+  before-growth : (z : Old) → isContr (Port.Other (fst (fst z)) (snd z))
+  before-growth (I , x) = Port.unique-reply I x
+
+  after-growth : (z : G.Marked) → ∥ G.Remaining z ∥₁
+  after-growth z = Trunc.map (λ e → fst e false) (snd (G.remove z))
+
   -- Embed each old observation at the corresponding old address, as
   -- distinct from the newly introduced address.
   embed : Old → G.Marked
