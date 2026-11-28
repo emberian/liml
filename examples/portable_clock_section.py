@@ -7,8 +7,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from examples import clock_section as local_example, presented_clock_port as clocks
 from examples.scoped_itinerary import MID, PORT, members
-from runtime import json_words
+from examples.scoped_operation import call, var
+from runtime import clock_section, json_words
 from runtime.mesh import Mesh
+from runtime.operation_program import OperationProgram
+
+
+def hop_reader():
+    """Resolve both components of an address under the receiving section's cut."""
+    leaves = {k: clock_section.METHODS[k] for k in ("step-world", "step")}
+    opt = clock_section.OPTION
+    body = call("step-world", var("at"), "world", call("step", var("at"), "root",
+                {"return": {"pair": [var("world"), var("root")]}}))
+    read = OperationProgram.compile({"at": leaves["step"][0]}, leaves, ("Pair", opt, opt), body)
+    return {"leaves": leaves, "programs": [["hop", read.source()]]}
 
 
 def receiving_port(directory, survey):
@@ -62,6 +74,14 @@ def exercise(donor, receiver):
         assert all(p["world"] == MID and p["hops"] == [[MID, 616], [PORT, 616]] for p in receipts)
         imported = mesh.invoke(PORT, {"op": "root-info", "root": 618})
         assert len(imported["image"]["proofs"]) == 2 and imported["image"]["selected"] == [2]
+        reader = hop_reader()
+        cut = [{"query": k, "clock_section": {"world": PORT, "root": section["root"], "component": k}}
+               for k in reader["leaves"]]
+        for i, expected in enumerate(([[True, MID], [True, 616]], [[True, PORT], [True, 616]],
+                                      [[False, 0], [False, 0]])):
+            hop = mesh.invoke(PORT, {"op": "start-environment-query", "branch": 630 + i, "source": reader,
+                                     "query": "hop", "argument": [0, [0, i]], "cut": cut})
+            assert hop["value"] == expected
     return {"donor": asset["donor"], "receiver": [PORT, section["root"]], "section_asset": asset["sha256"],
             "truth": True, "proof_seals": sorted(p["root"] for p in receipts), "route": receipts[0]["hops"]}
 
