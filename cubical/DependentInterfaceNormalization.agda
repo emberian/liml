@@ -4,6 +4,9 @@ module DependentInterfaceNormalization where
 open import Cubical.Foundations.Prelude hiding (Sub)
 open import Cubical.Foundations.Equiv using (_≃_; invEquiv; _∙ₑ_; equivΠCod)
 open import Cubical.Foundations.Equiv.Properties using (congEquiv)
+open import Cubical.Foundations.Path using (PathPIsoPath; compPathlEquiv; compPathrEquiv)
+open import Cubical.Foundations.Transport using (substComposite)
+open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Univalence using (pathToEquiv)
 open import Cubical.Foundations.HLevels using (isSet→SquareP)
 open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-fst; ΣPath≃PathΣ; Σ-contractFst)
@@ -73,33 +76,99 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
       line : L.nf t ≡ L.nf t → Type ℓ
       line p = PathP (λ i → Proof (L.embed (p i))) (snd (normalize (t , h))) (snd (normalize (t , k)))
 
+    Route : Raw → Raw → Type ℓ
+    Route x y = (γ : I.World Ω) → fst (observe x γ) ≡ fst (observe y γ)
+
+    Along : (x y : Raw) → Route x y → Type ℓ
+    Along x y r = PathP (λ i → (γ : I.World Ω) → A γ (r γ i)) (snd x) (snd y)
+
     Over : (x y : Raw) → fst x L.≈ fst y → Type ℓ
-    Over (t , h) (u , k) e = PathP (λ i → (γ : I.World Ω) → A γ (D.sound e (I.env Ω γ) i)) h k
+    Over x y e = Along x y (λ γ → D.sound e (I.env Ω γ))
 
     Compatible : Raw → Raw → Type ℓ
     Compatible x y = Σ[ e ∈ fst x L.≈ fst y ] Over x y e
 
-    -- Two routes around the evaluation square need to agree whenever
-    -- values can have nontrivial loops. Supplying the square works for
-    -- arbitrary higher carriers and arbitrary higher witness fibers.
-    ConversionSquare : (x y : Raw) → fst x L.≈ fst y → Type ℓ
-    ConversionSquare x y e = (γ : I.World Ω) →
-      Square (D.sound e (I.env Ω γ))
-             (cong (λ n → D.eval (L.embed n) (I.env Ω γ)) (E.nf-invariant e))
+    -- Around the square, a source value moves to its value after
+    -- normalization at each end; the normal-form path closes the top.
+    RouteSquare : (x y : Raw) → fst x L.≈ fst y → Route x y → Type ℓ
+    RouteSquare x y e r = (γ : I.World Ω) →
+      Square (r γ) (cong (λ n → D.eval (L.embed n) (I.env Ω γ)) (E.nf-invariant e))
              (D.normalization (fst x) (I.env Ω γ)) (D.normalization (fst y) (I.env Ω γ))
+
+    private
+      classify-route : (x y : Raw) (e : fst x L.≈ fst y) (r : Route x y) →
+        RouteSquare x y e r → Along x y r ≃ (normalize x ≡ normalize y)
+      classify-route x y e r square = pathToEquiv along
+        ∙ₑ invEquiv (Σ-contractFst {B = fiber-line} (p , F.nfSet _ _ p))
+        ∙ₑ normal-path (normalize x) (normalize y)
+        where
+        p = E.nf-invariant e
+        fiber-line : L.nf (fst x) ≡ L.nf (fst y) → Type ℓ
+        fiber-line v = PathP (λ i → Proof (L.embed (v i))) (snd (normalize x)) (snd (normalize y))
+        along : Along x y r ≡ fiber-line p
+        along i = PathP (λ j → (γ : I.World Ω) → A γ (square γ i j))
+          (λ γ → snd (observes x i γ)) (λ γ → snd (observes y i γ))
+
+    canonical-route : (x y : Raw) → fst x L.≈ fst y → Route x y
+    canonical-route x y e γ =
+      D.normalization (fst x) (I.env Ω γ)
+      ∙∙ cong (λ n → D.eval (L.embed n) (I.env Ω γ)) (E.nf-invariant e)
+      ∙∙ sym (D.normalization (fst y) (I.env Ω γ))
+
+    canonical-square : (x y : Raw) (e : fst x L.≈ fst y) →
+      RouteSquare x y e (canonical-route x y e)
+    canonical-square x y e γ i = doubleCompPath-filler
+      (D.normalization (fst x) (I.env Ω γ))
+      (cong (λ n → D.eval (L.embed n) (I.env Ω γ)) (E.nf-invariant e))
+      (sym (D.normalization (fst y) (I.env Ω γ))) (~ i)
+
+    OverCanonical : (x y : Raw) → fst x L.≈ fst y → Type ℓ
+    OverCanonical x y e = Along x y (canonical-route x y e)
+
+    canonical-over : (x y : Raw) (e : fst x L.≈ fst y) →
+      OverCanonical x y e ≃ (normalize x ≡ normalize y)
+    canonical-over x y e = classify-route x y e (canonical-route x y e) (canonical-square x y e)
+
+    ConversionSquare : (x y : Raw) → fst x L.≈ fst y → Type ℓ
+    ConversionSquare x y e = RouteSquare x y e (λ γ → D.sound e (I.env Ω γ))
 
     coherent-over : (x y : Raw) (e : fst x L.≈ fst y) →
       ConversionSquare x y e → Over x y e ≃ (normalize x ≡ normalize y)
-    coherent-over x y e square = pathToEquiv along
-      ∙ₑ invEquiv (Σ-contractFst {B = fiber-line} (p , F.nfSet _ _ p))
-      ∙ₑ normal-path (normalize x) (normalize y)
+    coherent-over x y e = classify-route x y e (λ γ → D.sound e (I.env Ω γ))
+
+    -- Traverse the given conversion, then undo the canonical route. The
+    -- loop acts on the *source witness*. Once canonical compatibility is
+    -- fixed, the fixed-point paths classify ordinary compatibility exactly.
+    Fixed : (x y : Raw) → fst x L.≈ fst y → Type ℓ
+    Fixed x y e = (γ : I.World Ω) →
+      subst (A γ) (D.sound e (I.env Ω γ) ∙ sym (canonical-route x y e γ)) (snd x γ) ≡ snd x γ
+
+    ordinary-fixed : (x y : Raw) (e : fst x L.≈ fst y) →
+      OverCanonical x y e → Over x y e ≃ Fixed x y e
+    ordinary-fixed x y e c = isoToEquiv
+      (iso (λ h γ i → h i γ) (λ f i γ → f γ i) (λ _ → refl) (λ _ → refl))
+      ∙ₑ equivΠCod pointwise
       where
-      p = E.nf-invariant e
-      fiber-line : L.nf (fst x) ≡ L.nf (fst y) → Type ℓ
-      fiber-line r = PathP (λ i → Proof (L.embed (r i))) (snd (normalize x)) (snd (normalize y))
-      along : Over x y e ≡ fiber-line p
-      along i = PathP (λ j → (γ : I.World Ω) → A γ (square γ i j))
-        (λ γ → snd (observes x i γ)) (λ γ → snd (observes y i γ))
+      pointwise : (γ : I.World Ω) →
+        let p = D.sound e (I.env Ω γ)
+            q = canonical-route x y e γ
+            h = snd x γ
+            k = snd y γ
+        in PathP (λ i → A γ (p i)) h k ≃ (subst (A γ) (p ∙ sym q) h ≡ h)
+      pointwise γ =
+        isoToEquiv (PathPIsoPath (λ i → A γ (p i)) h k)
+        ∙ₑ congEquiv (pathToEquiv (cong (A γ) (sym q)))
+        ∙ₑ compPathrEquiv (fromPathP (λ i → c (~ i) γ))
+        ∙ₑ compPathlEquiv (substComposite (A γ) p (sym q) h)
+        where
+        p = D.sound e (I.env Ω γ)
+        q = canonical-route x y e γ
+        h = snd x γ
+        k = snd y γ
+
+    at-normalized-equality : (x y : Raw) (e : fst x L.≈ fst y) →
+      normalize x ≡ normalize y → Over x y e ≃ Fixed x y e
+    at-normalized-equality x y e eq = ordinary-fixed x y e (fst (invEquiv (canonical-over x y e)) eq)
 
     Tracks : {x y : Normal} → (fst x ≡ fst y) →
              (observe (emit x) ≡ observe (emit y)) → Type ℓ
