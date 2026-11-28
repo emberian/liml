@@ -104,8 +104,37 @@ The question pins the **entire field archive**, requester, branch and revision, 
 
 A forecast may project several future inputs. On `supply-field`, the custodian uses opcode 20 to run each slot term at the supplied `filling` of natural numbers, in de Bruijn index order. With one hole, an omitted filling defaults to the submitted value. With zero holes it defaults to the empty list. The first projection must equal the actual submitted value, including when that value came from a capsule. Opcode 32 previews the whole sequence and must reproduce the predicted typed event. The ordinary transition then consumes **one** field. The remaining inputs in the preview still require their own future turns. The transaction journals the producing run when present, donor proof, receiving cut, filling, projected sequence and actual one-field outcome. An exact retry reads the historical receipt. Changing a consumed input or its filling cannot execute a second turn. [Native slot evaluation and preview](runtime/field_forecast.py) · [Current-cut prediction](cake/framedFutureGuardScript.sml) · [First-field commit and exact suffix replay](cake/framedFutureCommitScript.sml)
 
-Sealing an active guard carries its experiment and donor pin. Installation and open regraft issue a fresh question for the new branch and archive. A regraft that would finish before the guarded input is refused. Immutable roots sealed before guard registration still describe their original historical snapshots. These protections use the trusted cluster’s addressed delivery and journal. The forecast proves a screen property, the donor receipt records who supplied the proof, and current-cut field admission controls the state change. [Custody and regraft](runtime/field_store.py)
+Sealing an active guard carries its experiment and donor pin. By default, installation and open regraft issue a fresh question for the new branch and archive. A regraft that would finish before the guarded input is refused. Immutable roots sealed before guard registration still describe their original historical snapshots. These protections use the trusted cluster’s addressed delivery and journal. The forecast proves a screen property, the donor receipt records who supplied the proof, and current-cut field admission controls the state change. [Custody and regraft](runtime/field_store.py)
 
 Run `python3 examples/field_forecast_vats.py` to follow a sensor reading through clocks 3 and 7. Transport maps 47 to 74. At the new checkpoint, choice 9 produces the predicted 83. An independently carried, unguarded copy accepts choice 0 and returns 74. Withdrawing the target reply fact blocks the guarded continuation even though its proof has already arrived. After a restart with the donor offline, restoring that fact lets the custodian spend the guard exactly once. [Three-vat example](examples/field_forecast_vats.py)
 
-In the two-slot example the proof covers *every* filling of the first hole. The second slot forecasts the token 99 at `Ground(17,7)`. Supplying 81, 137 or 251 on three different branches commits their distinct first fields and leaves the token open. Carrying the same field bytes still requires an addressed delivery to the new custodian. Regrafting to clock 7 changes the bytes the donor must certify. A delayed delivery for revision 1 can recover its spent receipt while revision 2 continues to await its own proof. Run `python3 examples/field_forecast_forks.py` to observe the three branches. [Distributed two-slot example](examples/field_forecast_forks.py)
+In the two-slot example the proof covers *every* filling of the first hole. The second slot forecasts the token 99 at `Ground(17,7)`. Supplying 81, 137 or 251 on three different branches commits their distinct first fields and leaves the token open. These branches use the uncharted handoff, which requests an addressed delivery to the new custodian even when the field bytes agree. Regrafting to clock 7 changes the bytes the donor must certify. A delayed delivery for revision 1 can recover its spent receipt while revision 2 continues to await its own proof. Run `python3 examples/field_forecast_forks.py` to observe the three branches. [Distributed two-slot example](examples/field_forecast_forks.py)
+
+## Changing the parameters of a forecast in flight
+
+Suppose a donor certified that two slots, `[var(0), 99]`, lead to the grounded result 99 for every pair of natural numbers. A receiving vat measures a single natural number `x`. It can use that proof if it supplies a program computing the donor's two parameters from its measurement. It can also keep an intermediate coordinate system that another vat introduced earlier.
+
+```python
+to_pair = {"arity": 3, "terms": [
+    {"add": [{"var": 0}, {"var": 2}]},
+    {"let": [{"known": [70, 71, 72]}, {"var": 2}]},
+]}
+from_sensor = {"arity": 1, "terms": [
+    {"var": 0}, {"lit": 5}, {"add": [{"var": 0}, {"lit": 1}]},
+]}
+mesh.carry_fields(1, 71, 131, 2, 72, chart=to_pair)
+mesh.invoke(2, {
+    "op": "chart-field-forecast", "branch": 72, "revision": 1,
+    "charts": [to_pair], "chart": from_sensor,
+})
+receipt = mesh.invoke(2, {
+    "op": "supply-field", "branch": 72, "revision": 1, "value": 17,
+    "filling": [8], "charts": [from_sensor, to_pair],
+})
+```
+
+Each chart declares its input arity and one `Nat` term per output coordinate. Variable 0 reads the first input. A `let` introduces a new variable 0 in its body. An empty term list supplies a zero-coordinate target. When installing a chart, the custodian checks each term's type under its declared evidence hypotheses with opcode 17. A new stage is prepended to the exact prior `charts` list named by the edit. Supplying a field pins the complete list in execution order, so a delayed submission keeps its original interpretation. [Chart formation and evaluation](runtime/field_forecast.py) · [Revision and chart checks](runtime/field_forecast_store.py)
+
+Here `8` gives `[8,5,9]`, then `[17,5]`. Obtaining the second coordinate of the pair requires fact `[70,71,72]`, even though neither donor slot reads it. Withdrawing that fact leaves the original forecast valid. Opcode 20 refuses the second component at the receiving cut and the field stays open. The refusal returns the successful prefix and the outstanding fact triples for the entire chart chain in first-use order. Restoring the fact gives the donor's projected inputs `[17,99]`. Opcode 32 previews both and commits only 17. The next actual field still asks for a witness at `Ground(17,7)`. The journal stores both charts, all three fillings, the projected inputs and the donor's original addressed proof. History reconstruction repeats the calculation at the recorded cut. The chart composition theorem explains why substituting the programs preserves their numerical projections. The separate evidence condition retains the requirements of every intermediate component. [Composition, projection and recutting](hol/replyExperimentChartScript.sml)
+
+A charted handoff can carry a sealed source offer when the receiver opens the very same field archive and retains the original donor, slot terms and event. Both the donor and its original caller check the receipt against their own journals whenever either is the local vat. Another custodian relies on the trusted cluster's pinned handoff. A regraft that changes the flight opens a fresh donor question for that subject. Run `python3 examples/field_forecast_charts.py` for two handoffs with the donor offline, a comparison of clock 3 and clock 7, a refused supply, and recovery after restart. [Three-vat example](examples/field_forecast_charts.py) · [Original receipt binding](runtime/field_forecast_donor.py)

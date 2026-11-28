@@ -100,10 +100,12 @@ def capture(directory):
                descriptor={"event": forks.EVENT, "unpaid": []})
         rejects(mesh, HOME, dict(submitted(EXACT), charts=[]), "different forecast chart history")
         refused = expect(mesh.invoke(HOME, submitted(EXACT)), "forecast-chart-refused", revision=1,
-                         stage=1, component=1, chart_fillings=[[8], [8, 5, 9]], coordinate_prefix=[17])
+                         stage=1, component=1, chart_fillings=[[8], [8, 5, 9]], coordinate_prefix=[17],
+                         missing_chart_facts=[FACT])
         return {"original_ticket": original_ticket, "clock_change": [3, 7],
                 "changed_flight": pending["status"], "revoked_chart_fact": FACT,
-                "refusal": {k: refused[k] for k in ("status", "stage", "component", "coordinate_prefix")}}
+                "refusal": {k: refused[k] for k in ("status", "stage", "component", "coordinate_prefix",
+                                                     "missing_chart_facts")}}
 
 
 def resume(directory):

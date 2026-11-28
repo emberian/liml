@@ -169,9 +169,10 @@ class Mesh:
         return self._carry("capsule", world, branch, root, target, child,
                            ("program", "entry", "prefix", "evidence"), options)
 
-    def carry_fields(self, world, branch, root, target, child):
-        """Move an open reply, its consumed input prefix and its pinned conversion answer."""
-        return self._carry("fields", world, branch, root, target, child, ("archive", "base", "revision"), {})
+    def carry_fields(self, world, branch, root, target, child, *, chart=None):
+        """Move an open reply, optionally selecting new coordinates for its guarded input."""
+        options = {} if chart is None else {"chart": chart}
+        return self._carry("fields", world, branch, root, target, child, ("archive", "base", "revision"), options)
 
     def carry_script(self, world, branch, root, target, child):
         """Replay a sealed conversion script at its historical cuts and install its residual."""
@@ -269,7 +270,7 @@ def main():
                     value = mesh.receive_conversion_reply(request["ticket"])
                 elif op == "carry-fields":
                     value = mesh.carry_fields(request["world"], request["branch"], request["root"],
-                                              request["target"], request["child"])
+                                              request["target"], request["child"], chart=request.get("chart"))
                 elif op == "carry-script":
                     value = mesh.carry_script(request["world"], request["branch"], request["root"],
                                               request["target"], request["child"])

@@ -420,7 +420,7 @@ class Store:
         if state.get("kind") == "coordinate":
             return coordinate_store.handle(self, branch, state, req)
         if state.get("kind") == "fields":
-            if op in ("guard-field-forecast", "field-forecast-question", "deliver-field-forecast"):
+            if op in ("guard-field-forecast", "chart-field-forecast", "field-forecast-question", "deliver-field-forecast"):
                 from . import field_forecast_store
                 return field_forecast_store.handle(self, branch, state, req)
             if op == "field-history":
