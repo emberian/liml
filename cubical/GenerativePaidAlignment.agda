@@ -8,6 +8,7 @@ import GenerativeTelescope as G
 import GenerativeTelescopeActions as C
 import GenerativeReadback as R
 import GenerativeRelatedEnvironments
+import GenerativePaidComparison
 import GenerativeReceiptPasting
 import GenerativeNormalWarrants
 import GenerativeConversionCoherence
@@ -21,12 +22,7 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
   module N = GenerativeNormalWarrants.Model K T Answers
   module Q = GenerativeConversionCoherence.Model K T Answers
 
-  Comparison : Type ℓ
-  Comparison = ∀ {Γ a} {s u : G.Tel Γ} {A B′ : G.Ty Γ a} {t v : L.Term Γ a}
-    (V : G.Valid s) (X : G.Valid u) (q : A G.≅ B′) (e : t L.≈ v)
-    (h : G.Has s A t) (k : G.Has u B′ v)
-    (ρ : D.Env Γ) (η : W.WEnv s ρ) (ξ : W.WEnv u ρ) → S.Slots s u ρ η ξ →
-    PathP (λ i → B.convert-family q ρ (D.sound e ρ i) i) (W.evalW h ρ η) (W.evalW k ρ ξ)
+  open GenerativePaidComparison.Model K T Answers public using (Comparison)
 
   Readback : Type ℓ
   Readback = ∀ {Γ a} {s : G.Tel Γ} {A : G.Ty Γ a} {t : L.Term Γ a}
