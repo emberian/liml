@@ -1,4 +1,4 @@
-"""A portable, turn-based graph of typed state signals and incremental view patches.
+"""A portable, turn-based graph of typed signals, event occurrences and incremental view patches.
 
 Each input slot has one subscription. Delivery uses its incarnation and source
 cursor, and asks the receiver's current grant function. Each advance consumes
@@ -57,38 +57,58 @@ def payload(kind, value):
 
 
 def signature(op, options):
-    if op in ("source", "hold", "switch", "render"):
-        kind = options.get("kind", "text")
-        if kind not in KINDS:
-            raise Refused("unknown port kind")
-        allowed = {"kind", "template"} if op == "render" else {"kind"}
-        if options.keys() - allowed:
-            raise Refused(f"unexpected {op} options")
-        if op == "source":
-            return {}, kind
+    def protocol(kind, mode="signal"):
+        if kind not in KINDS or mode not in ("signal", "event"):
+            raise Refused("unknown payload kind or delivery mode")
+        return kind, mode
+
+    if op in ("source", "hold", "switch", "render", "count", "react"):
+        default_mode = "event" if op in ("count", "react") else "signal"
+        feed = protocol(options.get("kind", "text"), options.get("mode", default_mode))
+        allowed = {"kind", "mode"}
+        if op == "render":
+            allowed.add("template")
         if op == "switch":
-            return {"select": "port", "value": kind}, kind
+            allowed.add("select_mode")
+        if options.keys() - allowed or op in ("count", "react") and feed[1] != "event":
+            raise Refused(f"unexpected {op} options or delivery mode")
+        if op == "source":
+            return {}, feed
+        if op == "switch":
+            select = protocol("port", options.get("select_mode", "signal"))
+            return {"select": select, "value": feed}, feed
         if op == "render":
             template = options.get("template", "{}")
             if not isinstance(template, str) or template.count("{}") != 1:
                 raise Refused("render template needs one {} placeholder")
-            return {"value": kind}, "text"
-        return {"value": kind}, kind
+            return {"value": feed}, protocol("text", feed[1])
+        if op == "count":
+            return {"value": feed}, protocol("nat")
+        if op == "hold":
+            return {"value": feed}, protocol(feed[0])
+        return {"value": feed}, feed
     if op == "word" and set(options) == {"index"} and natural(options["index"]):
-        return {"value": "words"}, "nat"
+        return {"value": protocol("words")}, protocol("nat")
     if not options:
         if op == "view":
-            return {"value": "text"}, "text"
+            return {"value": protocol("text")}, protocol("text")
         if op == "not":
-            return {"value": "bool"}, "bool"
+            return {"value": protocol("bool")}, protocol("bool")
         if op == "match":
-            return {"text": "text", "query": "text"}, "text"
+            return {"text": protocol("text"), "query": protocol("text")}, protocol("text")
     raise Refused(f"unknown process or unexpected options: {op}")
+
+
+def host_admission(bound, incoming, permitted, prior, cursor, react):
+    if bound != incoming or not permitted or prior is not None and cursor <= prior:
+        return 0
+    return 2 if react else 1
 
 
 @dataclass
 class Slot:
     kind: str
+    mode: str
     epoch: int = 0
     provider: str | None = None
     origin: str = "local"
@@ -101,6 +121,7 @@ class Port:
     op: str
     options: dict
     kind: str
+    mode: str
     slots: dict[str, Slot]
     revision: int = 0
     value: object = None
@@ -114,12 +135,15 @@ class Delivery:
 
 
 class InteractionNet:
-    def __init__(self, permit, *, origin="local"):
+    def __init__(self, permit, *, origin="local", admission=host_admission):
         if not identifier(origin):
             raise Refused("a receiving world needs a binding origin")
         self.origin = origin
         if not callable(permit):
             raise Refused("supply the receiving world's current route grant")
+        if not callable(admission):
+            raise Refused("admission must be a callable routing decision")
+        self._admission = admission
         self._permit = permit
         self._ports = {}
         self._subscribers = defaultdict(dict)
@@ -130,13 +154,15 @@ class InteractionNet:
     def node(self, name, op, **options):
         if not identifier(name) or name in self._ports:
             raise Refused("choose a fresh port name")
-        inputs, kind = signature(op, options)
-        self._ports[name] = Port(op, dict(options), kind,
-                                 {slot: Slot(t) for slot, t in inputs.items()})
+        inputs, output = signature(op, options)
+        port = Port(op, dict(options), *output, {s: Slot(*t) for s, t in inputs.items()})
+        if op == "count":
+            port.value, port.revision = 0, 1
+        self._ports[name] = port
         return name
 
-    def source(self, name, kind):
-        return self.node(name, "source", kind=kind)
+    def source(self, name, kind, *, mode="signal"):
+        return self.node(name, "source", kind=kind, mode=mode)
 
     def _port(self, name):
         if not identifier(name) or name not in self._ports:
@@ -158,6 +184,10 @@ class InteractionNet:
     def kind(self, name):
         return self._port(name).kind
 
+    def protocol(self, name):
+        port = self._port(name)
+        return port.kind, port.mode
+
     def value(self, name):
         return self._port(name).value
 
@@ -171,6 +201,18 @@ class InteractionNet:
     def pending(self):
         return len(self._queue)
 
+    def pending_readings(self, routes):
+        """Highest still-pending cursor on each requested live binding, before grants."""
+        routes = set(routes)
+        pending = {}
+        for event in self._queue:
+            r = event.route
+            if r in routes and self.route(r.sink, r.slot) == r:
+                last = pending[r][0] if r in pending else self.cursor(r.sink, r.slot)
+                if last is None or event.cursor > last:
+                    pending[r] = (event.cursor, event.value)
+        return pending
+
     def publish(self, name, value):
         port = self._port(name)
         if port.op != "source":
@@ -179,7 +221,9 @@ class InteractionNet:
 
     def _emit(self, name, value):
         port = self._ports[name]
-        if value == port.value:
+        if port.mode == "event" and value is None:
+            raise Refused("an event occurrence requires a payload")
+        if port.mode == "signal" and value == port.value:
             return
         port.revision += 1
         port.value = value
@@ -202,13 +246,13 @@ class InteractionNet:
         if route:
             self._subscribers[provider][route] = None
             source = self._ports[provider]
-            if source.revision:
+            if source.mode == "signal" and source.revision:
                 self._queue.append(Delivery(route, source.revision, source.value))
         return route
 
     def connect(self, provider, sink, slot="value"):
         binding = self._slot(sink, slot)
-        if self._port(provider).kind != binding.kind:
+        if self.protocol(provider) != (binding.kind, binding.mode):
             raise Refused("route endpoints have different payload types")
         route = self._rebind(provider, sink, slot)
         self._compute(sink, slot)
@@ -222,20 +266,30 @@ class InteractionNet:
         if not isinstance(route, Route) or not natural(cursor):
             raise Refused("a reply needs a route and a natural source cursor")
         provider = self._port(route.provider)
-        if self._slot(route.sink, route.slot).kind != provider.kind:
-            raise Refused("reply payload type disagrees with receiver")
+        binding = self._slot(route.sink, route.slot)
+        if self.protocol(route.provider) != (binding.kind, binding.mode):
+            raise Refused("reply protocol disagrees with receiver")
+        if provider.mode == "event" and value is None:
+            raise Refused("an event occurrence requires a payload")
         self._queue.append(Delivery(route, cursor, payload(provider.kind, value)))
 
-    def _compute(self, name, changed):
+    def _compute(self, name, changed, *, occurrence=False):
         port = self._ports[name]
         data = port.slots
+        if data[changed].mode == "event" and not occurrence:
+            # Binding a stream never fabricates an occurrence or resets its fold.
+            return
         if port.op == "switch" and changed == "select":
             selected = data["select"].value
-            if selected not in self._ports or self._ports[selected].kind != port.kind:
+            if selected not in self._ports or self.protocol(selected) != (port.kind, port.mode):
                 selected = None
-            if data["value"].provider != selected:
+            if occurrence or data["value"].provider != selected:
                 self._rebind(selected, name, "value")
-        if port.op == "match":
+            if port.mode == "event":
+                return
+        if port.op == "count":
+            value = port.value + 1
+        elif port.op == "match":
             text, query = data["text"].value, data["query"].value
             value = text if None not in (text, query) and query.casefold() in text.casefold() else None
         else:
@@ -257,42 +311,44 @@ class InteractionNet:
         for i, event in enumerate(batch):
             r = event.route
             slot = self._slot(r.sink, r.slot)
-            if self.route(r.sink, r.slot) != r:
-                continue
+            bound = self.route(r.sink, r.slot)
+            occurrence = slot.mode == "event"
+            react = occurrence or slot.value != event.value
             try:
-                allowed = self._permit(r)
+                allowed = bound == r and self._permit(r) is True
+                decision = self._admission(bound, r, allowed, slot.cursor, event.cursor, react)
+                if (type(decision) is not int or decision not in (0, 1, 2)
+                        or not allowed and decision != 0):
+                    raise Refused("invalid routing decision")
             except Exception:
-                # Previously delivered events and their patches remain committed.
-                # Resume from the failed grant check ahead of newly generated work.
+                # Keep the failed event before new work. Prior deliveries stand.
                 self._queue[:0] = batch[i:]
                 raise
-            if allowed is not True:
-                continue
-            if slot.cursor is not None and event.cursor <= slot.cursor:
-                continue
-            slot.cursor = event.cursor
-            if slot.value != event.value:
-                slot.value = event.value
-                self._compute(r.sink, r.slot)
+            if decision:
+                slot.cursor = event.cursor
+                if decision == 2:
+                    slot.value = event.value
+                    self._compute(r.sink, r.slot, occurrence=occurrence)
         patches, self._patches = self._patches, []
         return patches
 
     def snapshot(self):
         """Serialize trusted continuation state, including order of fan-out and queued work."""
         ports = {name: asdict(port) for name, port in self._ports.items()}
-        return json_words.dumps(dict(version=1, origin=self.origin, turn=self.turn, ports=ports,
+        return json_words.dumps(dict(version=2, origin=self.origin, turn=self.turn, ports=ports,
                                      subscribers=[asdict(r) for provider in sorted(self._subscribers)
                                                   for r in self._subscribers[provider]],
                                      queue=[asdict(e) for e in self._queue], patches=self._patches))
 
-    def fork(self, origin, permit):
+    def fork(self, origin, permit, *, admission=None):
         """Choose a fresh receiver name for all future subscriptions in this fork."""
         if origin == self.origin:
             raise Refused("a fork needs its own receiving origin")
-        return self.resume(self.snapshot(), permit, origin=origin)
+        return self.resume(self.snapshot(), permit, origin=origin,
+                           admission=self._admission if admission is None else admission)
 
     @classmethod
-    def resume(cls, image, permit, *, origin=None):
+    def resume(cls, image, permit, *, origin=None, admission=host_admission):
         """Rebuild the graph against destination grants. The image contains no grant."""
         def read(kind, value):
             if kind == "route" and isinstance(value, dict):
@@ -301,21 +357,24 @@ class InteractionNet:
 
         try:
             data = json_words.loads(image)
-            net = cls(permit, origin=data["origin"] if origin is None else origin)
-            if type(data["version"]) is not int or data["version"] != 1 or not natural(data["turn"]):
+            net = cls(permit, origin=data["origin"] if origin is None else origin, admission=admission)
+            version = data["version"]
+            if type(version) is not int or version not in (1, 2) or not natural(data["turn"]):
                 raise Refused("unsupported interaction image")
             net.turn = data["turn"]
             for name, saved in data["ports"].items():
                 net.node(name, saved["op"], **saved["options"])
                 port = net._ports[name]
-                if saved["kind"] != port.kind or not natural(saved["revision"]):
+                mode = saved["mode"] if version == 2 else "signal"
+                if (saved["kind"], mode) != (port.kind, port.mode) or not natural(saved["revision"]):
                     raise Refused("invalid saved port")
                 port.revision, port.value = saved["revision"], read(port.kind, saved["value"])
                 if set(saved["slots"]) != set(port.slots):
                     raise Refused("saved slot signature changed")
                 for slot, record in saved["slots"].items():
                     binding = port.slots[slot]
-                    if (record["kind"] != binding.kind or not natural(record["epoch"])
+                    mode = record["mode"] if version == 2 else "signal"
+                    if ((record["kind"], mode) != (binding.kind, binding.mode) or not natural(record["epoch"])
                             or record["cursor"] is not None and not natural(record["cursor"])):
                         raise Refused("invalid saved binding")
                     binding.epoch, binding.provider = record["epoch"], record["provider"]
@@ -326,7 +385,8 @@ class InteractionNet:
             expected = {net.route(n, s) for n, p in net._ports.items() for s in p.slots} - {None}
             for row in data["subscribers"]:
                 r = Route(**row)
-                if r not in expected or net._port(r.provider).kind != net._slot(r.sink, r.slot).kind:
+                binding = net._slot(r.sink, r.slot)
+                if r not in expected or net.protocol(r.provider) != (binding.kind, binding.mode):
                     raise Refused("invalid saved subscription")
                 net._subscribers[r.provider][r] = None
                 expected.remove(r)

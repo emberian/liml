@@ -10,16 +10,30 @@ from runtime import json_words
 from runtime.interaction_net import InteractionNet
 
 
-def board(permit):
+def board(permit, *, clicks=False):
     net = InteractionNet(permit, origin="dispatch")
     for source in ("harbor", "rail", "query"):
         net.source(source, "text")
-    net.source("channel", "port")
-    net.node("selected", "switch", kind="text")
+    mode = "event" if clicks else "signal"
+    net.source("channel", "port", mode=mode)
+    net.node("selected", "switch", kind="text", select_mode=mode)
     net.node("filtered", "match")
     net.node("caption", "render", kind="text", template="Dispatch · {}")
     net.node("headline", "view")
-    net.connect("channel", "selected", "select")
+    if clicks:
+        net.node("pick", "react", kind="port")
+        net.node("last-picked", "hold", kind="port", mode="event")
+        net.node("click-count", "count", kind="port")
+        net.node("click-label", "render", kind="nat", template="Channel clicks: {}")
+        net.node("counter", "view")
+        net.connect("channel", "pick")
+        for name in ("last-picked", "click-count"):
+            net.connect("pick", name)
+        net.connect("pick", "selected", "select")
+        net.connect("click-count", "click-label")
+        net.connect("click-label", "counter")
+    else:
+        net.connect("channel", "selected", "select")
     net.connect("query", "filtered", "query")
     net.connect("selected", "filtered", "text")
     net.connect("filtered", "caption")
@@ -27,7 +41,10 @@ def board(permit):
     net.publish("harbor", "Ferry Juniper at Pier 4")
     net.publish("rail", "Westbound sleeper at Platform 2")
     net.publish("query", "")
-    net.publish("channel", "harbor")
+    if clicks:
+        net.connect("harbor", "selected")
+    else:
+        net.publish("channel", "harbor")
     return net
 
 
@@ -58,13 +75,21 @@ def run():
     search = settle(resumed)
     resumed.publish("rail", "Juniper shuttle at Platform 5")
     found = settle(resumed)
+    widget = board(allow, clicks=True)
+    settle(widget)
+    widget.publish("channel", "rail")
+    widget.publish("channel", "rail")
+    widget.advance()  # both button presses are now queued on the pick port
+    restored = InteractionNet.resume(widget.snapshot(), allow)
+    click_patches = settle(restored)
     return dict(initial=initial, reconnected=arrival, restricted_fork=denied,
+                clicks=click_patches, last_clicked=restored.value("last-picked"),
                 filtered=search, fresh_match=found)
 
 
 def interact():
-    net = board(lambda route: True)
-    print("Dispatch board. Commands: use harbor|rail, search TEXT, harbor TEXT, rail TEXT, quit")
+    net = board(lambda route: True, clicks=True)
+    print("Dispatch board. Commands: click harbor|rail, search TEXT, harbor TEXT, rail TEXT, quit")
     while True:
         for patch in settle(net):
             print(f"{patch['view']}: {patch['value'] or '[empty]'}")
@@ -74,7 +99,7 @@ def interact():
             return
         if command == "quit":
             return
-        if command == "use" and value in ("rail", "harbor"):
+        if command in ("click", "use") and value in ("rail", "harbor"):
             net.publish("channel", value)
         elif command == "search":
             net.publish("query", value)

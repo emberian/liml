@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from examples import reactive_view
-from runtime.interaction_net import InteractionNet
+from runtime import json_words
+from runtime.interaction_net import InteractionNet, host_admission
 from runtime.vat import Refused
 
 
@@ -118,6 +119,90 @@ class InteractionTests(unittest.TestCase):
         net.publish("a", "a")
         self.assertEqual(net.pending(), 0)
         self.assertEqual(net.advance(), [])
+
+    def test_two_identical_clicks_are_distinct_and_one_duplicate_ticket_is_ignored(self):
+        net = reactive_view.board(allow, clicks=True)
+        reactive_view.settle(net)
+        before = net.route("selected").epoch
+        net.publish("channel", "rail")
+        net.publish("channel", "rail")
+        # The second ticket can be redelivered at the first hop after a retry.
+        net.reply(net.route("pick"), 2, "rail")
+        net.advance()
+        image = net.snapshot()
+        restored = InteractionNet.resume(image, allow)
+        denied = net.fork("locked", lambda route: route.sink != "click-count")
+        patches = reactive_view.settle(restored)
+        reactive_view.settle(denied)
+        self.assertEqual([p["value"] for p in patches if p["view"] == "counter"],
+                         ["Channel clicks: 1", "Channel clicks: 2"])
+        self.assertEqual(restored.route("selected").epoch, before + 2)
+        self.assertEqual(restored.value("last-picked"), "rail")
+        self.assertEqual(restored.value("click-count"), 2)
+        self.assertEqual(denied.value("click-count"), 0)
+        restored.node("count-from-now", "count", kind="port")
+        restored.connect("pick", "count-from-now")
+        reactive_view.settle(restored)
+        self.assertEqual(restored.value("count-from-now"), 0)  # no historical clicks on bind
+
+    def test_event_mode_checked_at_endpoint_and_capture_restoration(self):
+        net = InteractionNet(allow)
+        net.source("ticks", "nat", mode="event")
+        net.node("v", "hold", kind="nat")
+        net.node("pulse", "react", kind="nat")
+        before = net.snapshot()
+        with self.assertRaises(Refused):
+            net.connect("ticks", "v")
+        with self.assertRaises(Refused):
+            net.publish("ticks", True)
+        with self.assertRaises(Refused):
+            net.publish("ticks", None)
+        self.assertEqual(before, net.snapshot())
+        ticket = net.connect("ticks", "pulse")
+        with self.assertRaises(Refused):
+            net.reply(ticket, 0, False)
+        image = json_words.loads(net.snapshot())
+        image["ports"]["pulse"]["slots"]["value"]["mode"] = "signal"
+        with self.assertRaises(Refused):
+            InteractionNet.resume(json_words.dumps(image), allow)
+
+    def test_older_signal_only_image_restarts_with_signal_semantics(self):
+        net = InteractionNet(allow)
+        net.source("line", "text")
+        net.node("v", "view")
+        net.connect("line", "v")
+        net.publish("line", "incoming")
+        data = json_words.loads(net.snapshot())
+        data["version"] = 1
+        for port in data["ports"].values():
+            port.pop("mode")
+            port["options"].pop("mode", None)
+            for slot in port["slots"].values():
+                slot.pop("mode")
+        restored = InteractionNet.resume(json_words.dumps(data), allow)
+        self.assertEqual(restored.advance(), [{"view": "v", "value": "incoming"}])
+
+    def test_pending_readings_and_native_admission_contract(self):
+        decisions = []
+        def check(*args):
+            decisions.append(args)
+            return host_admission(*args)
+        net = InteractionNet(allow, admission=check)
+        net.source("a", "text")
+        net.node("v", "view")
+        a = net.connect("a", "v")
+        net.reply(a, 2, "first")
+        net.reply(a, 1, "older")
+        net.reply(a, 2, "duplicate")
+        self.assertEqual(net.pending_readings([a]), {a: (2, "first")})
+        net.advance()
+        old = a
+        a = net.connect("a", "v")
+        net.reply(old, 50, "retired")
+        self.assertEqual(net.pending_readings([old, a]), {})
+        fork = net.fork("next", allow)
+        fork.advance()
+        self.assertEqual(decisions[-1][0:3], (a, old, False))
 
 
 if __name__ == "__main__":
