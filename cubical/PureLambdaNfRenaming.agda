@@ -31,17 +31,22 @@ mutual
   neId : ∀ {Γ A} (n : Ne Γ A) → renNe idR n ≡ n
   neId (head v) = refl
   neId (n · a) i = neId n i · nfId a i
+  neId (firstN n) = cong firstN (neId n)
+  neId (secondN n) = cong secondN (neId n)
 
   nfId : ∀ {Γ A} (n : Nf Γ A) → renNf idR n ≡ n
   nfId (atomK n) = cong atomK (neId n)
   nfId (atomT n) = cong atomT (neId n)
   nfId (abs b) = cong abs (nfCong (liftR idR) idR liftId b ∙ nfId b)
+  nfId (pairN a b) = cong₂ pairN (nfId a) (nfId b)
 
 mutual
   neComp : ∀ {Γ Δ Θ A} (r : Ren Γ Δ) (s : Ren Δ Θ) (n : Ne Γ A) →
     renNe s (renNe r n) ≡ renNe (thenR r s) n
   neComp r s (head v) = refl
   neComp r s (n · a) i = neComp r s n i · nfComp r s a i
+  neComp r s (firstN n) = cong firstN (neComp r s n)
+  neComp r s (secondN n) = cong secondN (neComp r s n)
 
   nfComp : ∀ {Γ Δ Θ A} (r : Ren Γ Δ) (s : Ren Δ Θ) (n : Nf Γ A) →
     renNf s (renNf r n) ≡ renNf (thenR r s) n
@@ -50,3 +55,4 @@ mutual
   nfComp r s (abs b) = cong abs
     (nfComp (liftR r) (liftR s) b ∙
      nfCong (thenR (liftR r) (liftR s)) (liftR (thenR r s)) (liftComp r s) b)
+  nfComp r s (pairN a b) = cong₂ pairN (nfComp r s a) (nfComp r s b)
