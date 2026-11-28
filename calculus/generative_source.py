@@ -94,17 +94,19 @@ def _receiving(origin, capture):
     return ground, closure
 
 
+def _stop(checkpoint):
+    fields(checkpoint, ["occurrence", "intermediate"])
+    address = _terms(checkpoint["occurrence"], "nat", "occurrence")
+    saved = _terms(checkpoint["intermediate"], "nat", "intermediate term words")
+    return f"(C.stop {address} {saved})"
+
+
 def _stops(checkpoints):
-    stops = []
-    for checkpoint in sequence(checkpoints, "key trace"):
-        fields(checkpoint, ["occurrence", "intermediate"])
-        address = _terms(checkpoint["occurrence"], "nat", "occurrence")
-        saved = _terms(checkpoint["intermediate"], "nat", "intermediate term words")
-        stops.append(f"(C.stop {address} {saved})")
-    return _list(stops)
+    return _list(_stop(stop) for stop in sequence(checkpoints, "key trace"))
 
 
-def _source(data, *, checkpoints=None, occurrence=None, extension=(), regraft=None, projection_facts=None):
+def _source(data, *, checkpoints=None, occurrence=None, extension=(), regraft=None,
+            projection_facts=None, merge_stops=None):
     fields(data, ["spine", "declarations", "frame", "values", "home", "clock"], ["capture"])
     origin = sequence(data["spine"], "spine")
     context = _spine(origin)
@@ -143,7 +145,11 @@ def _source(data, *, checkpoints=None, occurrence=None, extension=(), regraft=No
             ground, closure = _receiving(origin, regraft)
         trace = _stops(checkpoints)
         cursor_import = "import GenerativeKeyTrace as C"
-        if occurrence is not None:
+        if merge_stops is not None:
+            left, right = merge_stops
+            cursor_import += "\nimport GenerativeKeyTraceMerge as Merge"
+            program = f"Merge.join-words incoming {trace} {_stop(left)} {_stop(right)}"
+        elif occurrence is not None:
             address = _terms(occurrence, "nat", "occurrence")
             program = f"C.achieve-words incoming {trace} {address}"
         else:
@@ -208,6 +214,12 @@ def advance_frame(source, checkpoints, occurrence, **options):
     return _evaluate(source, "Agda rejected the source, key trace, or selected contraction", options,
                      checkpoints=sequence(checkpoints, "key trace"),
                      occurrence=sequence(occurrence, "occurrence"))
+
+
+def merge_frame(source, common, left, right, **options):
+    """Reopen the common ancestor, verify both children and compute the join in Agda."""
+    return _evaluate(source, "Agda rejected the common trace, recorded intermediate, or independent contractions",
+                     options, checkpoints=common, merge_stops=(left, right))
 
 
 def resume_trace_frame(source, checkpoints, *, extension=(), regraft=None, **options):

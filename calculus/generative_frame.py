@@ -146,6 +146,7 @@ def main(argv=None):
         ("compile", "SOURCE", "open a JSON source frame in Agda and lower its closed fields"),
         ("park", "SOURCE", "save a key reduction at an authored occurrence, with its residual"),
         ("advance", "CURSOR", "check every saved stop and contract the next addressed redex"),
+        ("merge", "LEFT_CURSOR", "join two independent contractions from the same saved history"),
         ("resume", "CURSOR", "check the key reduction, append a clock suffix and issue at the current cut"),
         ("issue", "IMAGE", "check the current facts and save the complete outstanding offer"),
         ("deliver", "OFFER", "reopen an offer with an independently supplied reply and current facts"),
@@ -156,7 +157,7 @@ def main(argv=None):
         phase = phases.add_parser(command, help=help_text)
         phase.add_argument("source", type=Path, metavar=metavar)
         phase.add_argument("-o", "--output", type=Path, help="write the successful result here (default stdout)")
-        if command in ("export", "compile", "park", "advance", "resume"):
+        if command in ("export", "compile", "park", "advance", "merge", "resume"):
             phase.add_argument("--agda", help="Agda executable (default AGDA or agda)")
             phase.add_argument("--cubical-dir", type=Path, help="cubical-0.9 sources (default CUBICAL_DIR or registry)")
             phase.add_argument("-I", "--include-dir", type=Path, action="append", default=[], help="Agda module root")
@@ -173,6 +174,10 @@ def main(argv=None):
         elif command in ("park", "advance"):
             phase.add_argument("--at", nargs="*", type=decimal_integer, default=[], metavar="CHILD",
                                help="path from the request key root (default root)")
+        elif command == "merge":
+            phase.add_argument("right_cursor", type=Path, metavar="RIGHT_CURSOR")
+            phase.add_argument("--order", choices=("left-first", "right-first", "both"), default="left-first",
+                               help="emit a resumable cursor in this order, or a pair with both histories")
         elif command == "resume":
             phase.add_argument("--clock-extension", nargs="+", type=int, choices=(0, 1), metavar="BIT", default=[],
                                help="append these steps to the clock carried by the cursor")
@@ -188,6 +193,10 @@ def main(argv=None):
     try:
         if hasattr(args, "agda"):
             options = dict(agda=args.agda, cubical_dir=args.cubical_dir, include_dirs=tuple(args.include_dir))
+        if args.command == "merge":
+            joined = cursor.merge(args.source, args.right_cursor, args.order, options)
+            write_text(json.dumps(joined, indent=2, ensure_ascii=False) + "\n", args.output)
+            return 0
         if args.command in ("park", "advance"):
             save = cursor.park if args.command == "park" else cursor.advance
             parked = save(args.source, args.at, options)

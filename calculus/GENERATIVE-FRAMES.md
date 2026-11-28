@@ -35,6 +35,20 @@ python3 -m calculus.generative_frame deliver returned-offer.json --reply 9 \
 
 The extra swap takes the request back to its starting port. Its two-swap history has code 7. The externally arriving ticket, transported ticket and callback each require the same new fact. `debts` returns `[4,1,0,10,9]` (one missing triple). Supplying that triple allows delivery and produces `[3,10,10,9,9,9,7]`. A fresh native process can inspect or deliver the offer with Agda absent. The saved syntax and the payment of the current cut are separate inputs.
 
+### Fork and join two saved conversions
+
+The fork example projects a dependent pair. Two vats can simplify its key and ticket independently, each from the same source and capture. The occurrence `0 0` is the application's position on the key side. The occurrence `0 1` is the application's position on the ticket side.
+
+```sh
+python3 -m calculus.generative_frame park calculus/examples/generative-fork.json --at 0 0 -o left.json
+python3 -m calculus.generative_frame park calculus/examples/generative-fork.json --at 0 1 -o right.json
+python3 -m calculus.generative_frame merge left.json right.json --order left-first -o joined.json
+python3 -m calculus.generative_frame resume joined.json --fact 0 10 4 -o offer.json
+python3 -m calculus.generative_frame deliver offer.json --reply 9 --fact 0 10 4 --fact 0 10 9
+```
+
+`merge` reopens the exact authored program and its saved world, replays the ordered common history and checks each branch's last intermediate at that ancestor. At the first differing child the two contractions lie in separate subterms. Agda constructs the other contraction on each side of the fork, yielding the same annotated key term in both orders. In this example both orders deliver `[3,10,10,9,9,9,1]`. Use `--order right-first` for the other resumable cursor or `--order both` to inspect both histories in one JSON object. Overlapping occurrences, mismatched ancestry and stale intermediate words fail the join. [Typed commuting square](../cubical/GenerativeConcurrentKeyTrace.agda) · [Checked history merge](../cubical/GenerativeKeyTraceMerge.agda)
+
 ### Run a projected copy
 
 The example in `generative-source.json` was written in a scope with tickets 4 for key 10 and 6 for key 20. Its four annotated operands need only key 10 and ticket 4. To save that smaller execution environment, present both original grants at compilation. Keep the resulting image for the next two commands.

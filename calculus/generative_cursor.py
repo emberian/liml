@@ -65,3 +65,28 @@ def reopen(path, extension, regraft, options):
         stop = steps[0]
         return resume_frame(source, stop["occurrence"], stop["intermediate"], **current)
     return resume_trace_frame(source, steps, **current)
+
+
+def merge(left_path, right_path, order, options):
+    """Finish both independently saved contractions at their common authored ancestor."""
+    from calculus.generative_source import merge_frame
+    left_source, left = parked(left_path)
+    right_source, right = parked(right_path)
+    # JSON distinguishes boolean ports from numeric slots (Python equality does not).
+    if json.dumps(left_source, sort_keys=True) != json.dumps(right_source, sort_keys=True):
+        raise ValueError("the cursors have different source programs or capture worlds")
+    if left[:-1] != right[:-1]:
+        raise ValueError("the two contractions must branch from the exact same saved history")
+    final = merge_frame(left_source, left[:-1], left[-1], right[-1], **options)
+
+    def complete(branch, other):
+        return {"format": TRACE, "source": left_source,
+                "steps": [*branch, checkpoint(other[-1]["occurrence"], final)]}
+
+    if order == "both":
+        return {"left-first": complete(left, right), "right-first": complete(right, left)}
+    if order == "right-first":
+        return complete(right, left)
+    if order == "left-first":
+        return complete(left, right)
+    raise ValueError("unknown merge order")
