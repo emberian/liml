@@ -17,7 +17,16 @@ GENERATED = CAKE / "generated"
 TARGETS = {"arm64": "arm8", "aarch64": "arm8", "x86_64": "x64", "amd64": "x64"}
 
 
-def compile_archives(check):
+# Both executables use the same natural-number stdio adapter and CakeML FFI.
+# The function service has its own exported declarations and machine code.
+PROGRAMS = {
+    "vat-worker": ("kernel.sexp", "worker", "vat_wire"),
+    "function-worker": ("function.sexp", "function", "fct_service"),
+}
+
+
+def compile_archives(check, program="vat-worker"):
+    kernel, prefix, entry = PROGRAMS[program]
     toolchain = os.environ.get("CAKE_DIR")
     if not toolchain:
         raise SystemExit("Set CAKE_DIR to the bootstrapped CakeML v3400 directory")
@@ -26,10 +35,15 @@ def compile_archives(check):
         raise SystemExit("CAKE_DIR has a different FFI implementation")
     with tempfile.TemporaryDirectory(dir=GENERATED) as temp:
         temp = Path(temp)
+        driver = CAKE / "harness.cml"
+        if entry != "vat_wire":
+            original = driver.read_text()
+            driver = temp / "stdio.cml"
+            driver.write_text(f"val vat_wire = {entry};\n" + original)
         for target in ("arm8", "x64"):
-            assembly = temp / f"worker-{target}.S"
+            assembly = temp / f"{prefix}-{target}.S"
             subprocess.run([CAKE / "compile-native.sh", "--assembly", target,
-                            CAKE / "kernel.sexp", CAKE / "harness.cml", assembly],
+                            CAKE / kernel, driver, assembly],
                            check=True)
             archive = GENERATED / (assembly.name + ".gz")
             if check:
@@ -44,12 +58,16 @@ def compile_archives(check):
                 os.replace(packed, GENERATED / packed.name)
 
 
-def native_worker():
+def native_worker(program="vat-worker"):
+    _, prefix, _ = PROGRAMS[program]
     target = TARGETS.get(platform.machine().lower())
     if target is None or sys.platform not in ("darwin", "linux"):
         raise SystemExit("Bundled worker targets Linux and macOS on arm64 or x86_64")
     cc = shlex.split(os.environ.get("CC", "cc"))
-    archive = GENERATED / f"worker-{target}.S.gz"
+    archive = GENERATED / f"{prefix}-{target}.S.gz"
+    if not archive.is_file():
+        raise SystemExit(f"Missing {archive.name}. Restore the shipped archive, or set CAKE_DIR "
+                         f"to CakeML v3400 and run cake/{program} --regenerate.")
     ffi = GENERATED / "basis_ffi.c"
     # Select the cache by input bytes, including the compiler command and linker
     # arguments, so switching checkouts or compilers cannot reuse a stale worker.
@@ -62,8 +80,10 @@ def native_worker():
               archive.read_bytes(), ffi.read_bytes())
     tag = hashlib.sha256(b"\0".join(inputs)).hexdigest()[:20]
     cache = CAKE.parent / "build" / "native"
-    binary = cache / f"vat-worker-{tag}"
+    binary = cache / f"{program}-{tag}"
     if not binary.is_file():
+        if not cc or shutil.which(cc[0]) is None:
+            raise SystemExit(f"Linking {program} requires a C compiler. Set CC to its command.")
         cache.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             temp = Path(temp)
@@ -77,7 +97,7 @@ def native_worker():
     return binary
 
 
-def main():
+def main(program="vat-worker"):
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--build", action="store_true", help="build locally and print the executable path")
@@ -85,11 +105,11 @@ def main():
     group.add_argument("--check", action="store_true", help="compare both archives with compiler output")
     args = parser.parse_args()
     if args.check or args.regenerate:
-        compile_archives(args.check)
+        compile_archives(args.check, program)
     elif args.build:
-        print(native_worker())
+        print(native_worker(program))
     else:
-        binary = native_worker()
+        binary = native_worker(program)
         os.execv(binary, [str(binary)])
 
 

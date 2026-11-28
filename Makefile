@@ -5,7 +5,7 @@ HOL ?= $(if $(HOLDIR),$(HOLDIR)/bin/hol,hol)
 # Every checked theory in a layer participates in its public build.
 theory_targets = $(patsubst %Script.sml,%Theory.uo,$(notdir $(wildcard $(1)/*Script.sml)))
 
-.PHONY: halfway historical demo resident grow handoff observe refoliate witness transport spatial escrow test kernel proof translation differential check-assembly cubical metatheory
+.PHONY: function-worker function-translation halfway historical demo resident grow handoff observe refoliate witness transport spatial escrow test kernel proof translation differential check-assembly cubical metatheory
 
 demo: kernel
 	$(PYTHON) -B examples/living_image.py
@@ -45,6 +45,14 @@ escrow: kernel
 
 kernel:
 	@cake/vat-worker --build
+
+function-worker:
+	@cake/function-worker --build
+
+function-translation:
+	@test -n "$(CAKEMLDIR)" || { echo "Set CAKEMLDIR to a built CakeML source tree." >&2; exit 1; }
+	cd cake && "$(HOLMAKE)" --nolmbc -j1 conversionFunctionTranslationTheory.uo
+	"$(HOL)" run -q -b "$(CAKEMLDIR)/misc/cakeml-heap" cake/exportFunction.sml
 
 test: kernel
 	$(PYTHON) -B -m unittest discover -s tests -v
