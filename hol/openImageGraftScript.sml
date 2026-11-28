@@ -407,3 +407,54 @@ Proof
     by simp[og_redirect_law_def,og_host_dispatch] >>
   drule_all og_first_recheck >> simp[]
 QED
+
+Theorem og_table_step:
+  pc < LENGTH host ==>
+  oi_step (og_table host site reply donor entry) facts grants pc tape =
+  og_reroute site reply (LENGTH host + entry) pc (oi_step host facts grants pc tape)
+Proof
+  strip_tac >> simp[oi_step_def,og_fetch_host] >>
+  Cases_on `oi_fetch host pc` >> Cases_on `pc=site` >> gvs[og_reroute_def] >>
+  Cases_on `x` >> simp[og_redirect_def,og_reroute_def] >>
+  BasicProvers.every_case_tac >> gvs[og_reroute_def,og_cases_dispatch]
+QED
+
+Triviality og_move_advance:
+  oi_step host facts grants pc tape = OIMove u q a b ==> oi_advance host pc q a = SOME u
+Proof
+  simp[oi_step_def,oi_advance_def] >>
+  Cases_on `oi_fetch host pc` >> simp[] >>
+  Cases_on `x` >> simp[] >> BasicProvers.every_case_tac >> simp[] >> metis_tac[]
+QED
+
+
+Theorem og_host_closed:
+  oi_image_ok host start ==> !pc t u q a b. pc < LENGTH host /\
+    oi_step host facts grants pc t = OIMove u q a b ==> u < LENGTH host
+Proof
+  rpt strip_tac >> imp_res_tac og_move_advance >> metis_tac[oi_advance_bound]
+QED
+
+Theorem og_online_graft:
+  oi_image_ok host start /\ pc < LENGTH host ==>
+  oi_drive (og_table host site reply donor entry) facts grants fuel pc tape =
+    case og_cross host site reply facts grants fuel pc tape of
+      NONE => oi_drive host facts grants fuel pc tape
+    | SOME (n,kept) => ((og_out (LENGTH host)) ## I)
+                          (oi_drive donor facts grants n entry kept)
+Proof
+  strip_tac >>
+  mp_tac (BETA_RULE (Q.INST [
+    `live` |-> `λp. p < LENGTH (host:oi_ins list)`,
+    `joined` |-> `og_table host site reply donor entry`,
+    `dest` |-> `LENGTH (host:oi_ins list)+entry`] og_online_split)) >>
+  impl_tac >- (conj_tac >- metis_tac[og_table_step] >> metis_tac[og_host_closed]) >>
+  disch_then (qspecl_then [`fuel`,`pc`,`tape`] mp_tac) >>
+  asm_rewrite_tac[] >> disch_then SUBST1_TAC >>
+  Cases_on `og_cross host site reply facts grants fuel pc tape` >> simp[] >>
+  Cases_on `x` >> simp[] >>
+  `!p. oi_fetch (og_table host site reply donor entry) (LENGTH host+p) =
+        OPTION_MAP (og_shift (LENGTH host)) (oi_fetch donor p)` by simp[og_fetch_donor] >>
+  `entry + LENGTH host = LENGTH host + entry` by decide_tac >>
+  metis_tac[og_shift_drive]
+QED
