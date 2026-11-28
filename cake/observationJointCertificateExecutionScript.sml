@@ -176,6 +176,57 @@ Proof
   metis_tac[ojx_preserve]
 QED
 
+(* A validated numerical program always has a bounded successor, including
+   on cycles. The two proof formats are jointly complete on this domain. *)
+Triviality ojt_bounded:
+  ojt_ok old fresh rows start /\ c < LENGTH rows ==>
+    ojt_delta rows c q r < LENGTH rows
+Proof
+  strip_tac >>
+  `MEM (EL c rows) rows` by simp[EL_MEM] >>
+  fs[ojt_ok_def,EVERY_MEM,LET_THM] >>
+  qpat_x_assum `!row. MEM row rows ==> _` (qspec_then `EL c rows` mp_tac) >>
+  simp[] >> strip_tac >>
+  simp[ojt_delta_def,ojt_edges_def,ojt_row_def,oEL_THM] >>
+  Cases_on `ALOOKUP (SND (SND (EL c rows))) q` >> simp[] >>
+  PairCases_on `x` >> simp[] >>
+  drule ALOOKUP_MEM >> strip_tac >>
+  qpat_x_assum `!e. MEM e (SND (SND (EL c rows))) ==> _` (qspec_then `(q,x0,x1)` mp_tac) >>
+  simp[] >> strip_tac >>
+  Cases_on `ALOOKUP x1 r` >> simp[] >> drule ALOOKUP_MEM >> metis_tac[SND]
+QED
+
+Theorem ojt_closed_complete:
+  ojt_ok old fresh rows start ==>
+   ((?states. AppReturns (PAIR_TYPE OJT_IMAGE_TYPE OJT_PROOF_TYPE
+       (OJTImage old fresh rows start,OJTClosed states)) ojt_check_v (BOOL T)) <=>
+    ojt_all old fresh rows start)
+Proof
+  strip_tac >> eq_tac >- metis_tac[ojt_verified_closed] >>
+  simp[ojt_execution,ojt_check_def,ojt_closed_def,ojt_depths] >> strip_tac >>
+  qexists_tac
+    `FILTER (λc. !n. ojs_safe n (ojt_menu rows) (ojt_delta rows) (ojt_read old)
+               (ojt_before rows) (ojt_read fresh) (ojt_after rows) c) (GENLIST I (LENGTH rows))` >>
+  `start < LENGTH rows` by fs[ojt_ok_def] >>
+  simp[FILTER_ALL_DISTINCT,ALL_DISTINCT_GENLIST,ojs_cert_def,MEM_FILTER,MEM_GENLIST,EVERY_MEM] >>
+  qx_gen_tac `c` >> strip_tac >>
+  qpat_x_assum `!n. ojs_safe n _ _ _ _ _ _ c` (strip_assume_tac o MATCH_MP ojs_forever) >>
+  simp[] >> metis_tac[ojt_bounded]
+QED
+
+Theorem ojt_counter_complete:
+  ojt_ok old fresh rows start ==>
+  ((?tape c u v. AppReturns (PAIR_TYPE OJT_IMAGE_TYPE OJT_PROOF_TYPE
+     (OJTImage old fresh rows start,OJTStop tape c u v)) ojt_check_v (BOOL T)) \/
+   (?tape c q u v. AppReturns (PAIR_TYPE OJT_IMAGE_TYPE OJT_PROOF_TYPE
+     (OJTImage old fresh rows start,OJTAxis tape c q u v)) ojt_check_v (BOOL T)) <=>
+    ~ojt_all old fresh rows start)
+Proof
+  strip_tac >> eq_tac >- metis_tac[ojt_verified_counterplay] >>
+  simp[ojt_depths,ojt_execution,ojt_check_def,ojt_counter_def] >>
+  strip_tac >> drule ojx_obstruction >> strip_tac >> Cases_on `clash` >> metis_tac[]
+QED
+
 val ojt_prog = get_ml_prog_state () |> ml_progLib.clean_state |> ml_progLib.remove_snocs;
 Definition ojt_ast_def:
   ojt_ast = ^(ml_progLib.get_prog ojt_prog)
@@ -184,3 +235,6 @@ Theorem ojt_declarations =
   ml_progLib.get_Decls_thm ojt_prog |> PURE_REWRITE_RULE [GSYM ojt_ast_def]
 val ojt_env = List.nth (snd (strip_comb (concl ojt_declarations)),3);
 Theorem ojt_lookup = ml_progLib.nsLookup_conv “nsLookup ^ojt_env.v (Short «ojt_check»)”
+
+Theorem ojt_parse_roundtrip =
+  Q.INST [`ds` |-> `ojt_ast`] exportEncodingTheory.serialize_kernel_roundtrip
