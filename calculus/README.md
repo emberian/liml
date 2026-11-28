@@ -174,6 +174,14 @@ The checker accepts `op: "verify-hole-future"` with a `schema`, the captured `co
 
 Each verdict includes an `archive` of natural words. Send `{"op":"verify-hole-future","archive":[…]}` to a vat. The recipient checks it against its current cut and reports the `cut_version`. If the receiver has already admitted `(3,7,11)`, the original separator is refused because the two returns now differ with an empty donation. The uniform archive still yields 7 and its unpaid list is empty. The standalone checker accepts an explicit `facts` list for exploring a particular cut. [Vat operation](../runtime/resident.py) · [HOL4 archive exporter](../cake/holeFutureExportLib.sig)
 
+Two ready-to-send requests contain the literal archive words exported by HOL4. The separator fills an unknown field with 0 or 1. A later field already holds 11 at address `(4,8)`. Admitting that one statement reveals returns 3 and 9, and every separating donation must include it. The uniform archive uses selector 7 to rule out an unreachable branch through a repeated comparison. With premise `(6,1,2)` present, every natural filling yields the result 21 at ground address `(3,9)` as soon as `(3,9,21)` arrives. [Separator archive](examples/future-separator.json) · [Uniform archive](examples/future-uniform.json) · [Export theorems](../cake/holeFutureExportScript.sml)
+
+Run the two-vat transfer with a fresh journal directory. It sends both archives to a recipient with different evidence, reopens both vat processes, and reads the certificates against the persisted cuts.
+
+```sh
+python3 -B examples/future_certificates.py --transfer /tmp/liml-future-vats
+```
+
 ## Program a conversion over its history
 
 ```sh
