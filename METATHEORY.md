@@ -67,7 +67,7 @@ Step 5 is the shape an adequacy theorem should have. About 390 other statements,
 
 The chain stops at the closure. Not covered: `cake/harness.cml` (reads numbers, calls the function, prints numbers), the basis library and its C FFI, the compiler release that produced `cake/generated/*.S.gz`, and the assembler and linker. CakeML's compiler-correctness theorem is not instantiated ([OPEN.md](OPEN.md), O5).
 
-## 5. Normalization for simply typed terms (Agda; does not run)
+## 5. Normalization and type checking for simply typed terms (Agda; run by the type checker)
 
 Source: [cubical/PureLambdaSyntax.agda](cubical/PureLambdaSyntax.agda) and the modules [cubical/PureLambda.agda](cubical/PureLambda.agda) re-exports.
 
@@ -91,6 +91,8 @@ check : Valid T → Form T A → (n : Nf Γ a) → Dec (Has T A (embed n))
 ```
 
 so typing of a normal form is decidable, and a rejection is a proof that no derivation exists. The supporting modules prove substitution for the judgment, uniqueness of the synthesized type of a neutral term up to conversion, and decidability of code conversion. The dependency is thin (types mention terms only through `reply`), terms that are not normal are not checked, and there is no evaluator for the dependent layer ([OPEN.md](OPEN.md), O1).
+
+**How it is executed.** `calculus/generative_source.py` writes an Agda module in which a request is a closed term and `words` is a decoder applied to it, and runs Agda on that module. The decoder decides the typing of the request's four terms: `GenerativeWireRequest` calls `GenerativeAnnotatedRequest.At.receive`, a checker for annotated terms in the same telescope system, and `GenerativeRequestReceiver.receive`, which calls `check` and `nf`, is among the modules imported. Which of these a given example evaluates was not traced. Python reads the resulting list of numbers and sends it to `generativeFrameWorker`. Three examples and two command-line tools use this path. It is evaluation inside the type checker: nothing is compiled, and no theorem relates the numbers Agda prints to the HOL function that receives them ([OPEN.md](OPEN.md), O7).
 
 **An intrinsic dependent syntax with no normalizer.** [cubical/ReflectedCalculus.agda](cubical/ReflectedCalculus.agda) defines contexts, types, substitutions and terms mutually, with types indexed by contexts and terms by types, and with the conversion equations as path constructors. It is a definition. No normalization or decidability result exists for it.
 

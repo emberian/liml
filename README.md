@@ -11,7 +11,7 @@ This repository is the output of one overnight run (27 to 28 November 2026): a m
 
 - twelve small CakeML programs ("workers"), each a pure function from a list of natural numbers to a list of natural numbers, translated from HOL4 with a certificate;
 - HOL4 theories about those functions and about models nothing runs (978 theories, 612 of them connected to a worker);
-- a Cubical Agda development (997 modules, 249 of them imported from the root);
+- a Cubical Agda development (997 modules, 330 of them imported from the root);
 - a Python prototype (about 24,000 lines in `runtime/`) that holds all the state and runs the scenarios in `examples/`.
 
 [LEDGER.md](LEDGER.md) takes each theorem the earlier version of this page leaned on and says what it states with the project's vocabulary removed. [OPEN.md](OPEN.md) lists what is not done. [METATHEORY.md](METATHEORY.md) gives the statements that carry weight. [records/BUILD.md](records/BUILD.md) says what was built, where, and what failed.
@@ -28,15 +28,17 @@ This repository is the output of one overnight run (27 to 28 November 2026): a m
 
 **A translator certificate for each worker.** For each of the twelve worker functions the CakeML translator produced a theorem that the generated closure computes the HOL function on every input, and a theorem that the exported declarations evaluate to an environment containing that closure. For `vat-worker` a further theorem says the bytes of `cake/kernel.sexp` parse back to those declarations under HOL's model of the s-expression parser.
 
-## What is proved and does not run
+## What is proved in Agda
 
-**A normalizer.** [cubical/PureLambda.agda](cubical/PureLambda.agda) and the `PureLambda*` modules give normalization by evaluation for the simply typed lambda calculus with binary products over two base types, with beta and eta. It is sound (`normalizes`: a term is convertible to its normal form), complete (`nf-invariant`: convertible terms have equal normal forms), and yields `decide-conversion`. This is a standard result, done in full. Nothing compiles it or calls it.
+**A normalizer.** [cubical/PureLambda.agda](cubical/PureLambda.agda) and the `PureLambda*` modules give normalization by evaluation for the simply typed lambda calculus with binary products over two base types, with beta and eta. It is sound (`normalizes`: a term is convertible to its normal form), complete (`nf-invariant`: convertible terms have equal normal forms), and yields `decide-conversion`. This is a standard result, done in full.
 
-**A dependent type checker for normal forms.** [cubical/GenerativeTelescope.agda](cubical/GenerativeTelescope.agda) defines type codes over those simply typed terms. A type may mention a term in one place: `reply k`, for a term `k` of the first base type. There are dependent function and pair types, telescopes, and a typing judgment with a conversion rule. [cubical/GenerativeNormalCheck.agda](cubical/GenerativeNormalCheck.agda) decides typing for terms in normal form, with a proof in the negative case that no derivation exists. It is the one place where dependent typing is done on real syntax. It was written near the end of the run, was unreachable from the root until this branch, and is not compiled to anything.
+**A dependent type checker for normal forms.** [cubical/GenerativeTelescope.agda](cubical/GenerativeTelescope.agda) defines type codes over those simply typed terms. A type may mention a term in one place: `reply k`, for a term `k` of the first base type. There are dependent function and pair types, telescopes, and a typing judgment with a conversion rule. [cubical/GenerativeNormalCheck.agda](cubical/GenerativeNormalCheck.agda) decides typing for terms in normal form, with a proof in the negative case that no derivation exists. It is the one place where dependent typing is done on real syntax. It was written near the end of the run and was not imported from the root until this branch.
+
+**How these two are executed.** No worker runs them, and nothing is compiled or extracted from Agda. Python reaches them by running the type checker. `calculus/generative_source.py` writes an Agda module that contains a request as constructor applications and defines `words` as a decoder applied to it. Checking that module makes Agda evaluate the decoder, which decides the typing of the request's four terms in the telescope system (`GenerativeWireRequest` calls `GenerativeAnnotatedRequest.At.receive`, a checker for annotated terms) and encodes the result as a list of numbers. The modules imported this way include the normalizer and the normal-form checker; this audit did not trace which of their functions each example evaluates. Python reads the list from Agda's output and passes it to `generativeFrameWorker`. This happens in `examples/generative_vats.py`, `generative_cursor_vats.py` and `generative_trace_choice.py`, and in `calculus/guarded_query.py` and `calculus/generative_compact.py`. It needs Agda 2.8.0 and the cubical library at run time. A vat without Agda accepts the issuer's statement that the check was done (`runtime/generative_publication.py`). The 14 modules that Python imports this way, and the 81 others they depend on, are in the live tree for this reason and have not been graded.
 
 **Standard facts.** The Agda and HOL trees also prove, under the project's names: the dependent universal property of a pushout; that the nontrivial double cover of the circle has no section; that an infinite run is the limit of its finite prefixes; a Cantor diagonal argument against a universal decoder; that a function factors through another exactly when it is constant on its fibres; that a function respecting a relation respects its equivalence closure. They are correct. The ledger names each.
 
-**A "dependent source language" that is not syntax.** [cubical/DependentSyntax.agda](cubical/DependentSyntax.agda) indexes each term by the Agda function it denotes, and `meaning` returns that index. Soundness and adequacy statements about it hold by definition. [cubical/ResidentLanguage.agda](cubical/ResidentLanguage.agda) builds trees of requests over those terms; its adequacy theorems relate two functions defined by the same recursion. 140 of the 249 live Agda modules import one of these two files, directly or through others.
+**A "dependent source language" that is not syntax.** [cubical/DependentSyntax.agda](cubical/DependentSyntax.agda) indexes each term by the Agda function it denotes, and `meaning` returns that index. Soundness and adequacy statements about it hold by definition. [cubical/ResidentLanguage.agda](cubical/ResidentLanguage.agda) builds trees of requests over those terms; its adequacy theorems relate two functions defined by the same recursion. 140 of the 330 live Agda modules import one of these two files, directly or through others.
 
 ## What the workers decide
 
@@ -82,7 +84,7 @@ HOL4 has theorems about epochs, revocation and custody (`replaced_route_never_re
 
 ## What is not connected
 
-- **Agda and the binaries.** No Agda definition is compiled, extracted, or checked against a worker. Two Agda modules contain hand-written copies of `rc_term`; nothing proves the copies match the HOL definition.
+- **Agda and the binaries.** No Agda definition is compiled or extracted. The only link is the run-time call described above: Agda prints a list of numbers and Python forwards it to a worker. Nothing proves that the format the Agda decoder writes is the format the HOL function reads. Two Agda modules contain hand-written copies of `rc_term`; nothing proves the copies match the HOL definition.
 - **Agda and HOL.** The two developments share vocabulary and no theorems.
 - **The worker and the machine code.** The certificates are about a closure in CakeML's source semantics. The input harness is unverified CakeML. CakeML's compiler-correctness theorem is not instantiated for any shipped assembly file, and there is no theorem about a whole program, its I/O, or the C runtime.
 - **HOL models and the Python that plays their part.** See above.
@@ -94,8 +96,8 @@ HOL4 has theorems about epochs, revocation and custody (`replaced_route_never_re
 | Path | Contents |
 |---|---|
 | `hol/`, `cake/` | The 612 HOL4 theories that are ancestors of a root in [ROOTS](ROOTS): the theories translated into a worker, three loaded by the HOL interpreter at run time, and the theories that state what a worker's closure returns. `cake/` also holds the exported programs, the bundled assembly and the link scripts. |
-| `cubical/` | The 249 Agda modules imported, directly or not, by `cubical/Resident.agda`. |
-| `attic/` | 366 HOL4 theories and 748 Agda modules that nothing above depends on, moved here unedited. They include a second copy of the normalizer generalized over base types (`ConversionLambda*`) and 374 `Generative*` modules. |
+| `cubical/` | The 330 Agda modules imported, directly or not, by `cubical/Resident.agda`. The root imports what it re-exports and the 14 modules Python loads at run time. |
+| `attic/` | 366 HOL4 theories and 667 Agda modules that nothing above depends on, moved here unedited. They include a second copy of the normalizer generalized over base types (`ConversionLambda*`) and 303 `Generative*` modules. |
 | `runtime/`, `calculus/`, `cluster/`, `candle/`, `examples/`, `tests/` | Python. |
 | `notes/` | The 39 topic documents the run wrote. They are in the run's vocabulary and have not been audited. Where they disagree with this page or the ledger, they are wrong. |
 | `scripts/`, `records/` | The gates below, and the records of the builds and the mutation run. |

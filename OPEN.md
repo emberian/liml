@@ -22,7 +22,7 @@ Status: open
 ## O4. Replace the meaning-indexed syntax
 Status: open
 
-`cubical/DependentSyntax.agda` indexes terms by their denotations, and 140 of the 249 live Agda modules depend on it or on `ResidentLanguage.agda`. Statements about it that are named soundness, adequacy or initiality hold by definition. Closing this means those modules are restated over a syntax with decidable equality (O1) or moved to the attic.
+`cubical/DependentSyntax.agda` indexes terms by their denotations, and 140 of the 330 live Agda modules depend on it or on `ResidentLanguage.agda`. Statements about it that are named soundness, adequacy or initiality hold by definition. Closing this means those modules are restated over a syntax with decidable equality (O1) or moved to the attic.
 
 ## O5. A theorem about a whole worker program
 Status: open
@@ -37,7 +37,7 @@ Epochs, grants, revocation, custody, journals and the dataflow graph are Python 
 ## O7. Agda and HOL say nothing to each other
 Status: open
 
-`cubical/GroundEmbedding.agda` and `cubical/ReplyUniverse.agda` contain hand-written copies of `rc_term`. No file states, and nothing checks, that the copies agree with `hol/residentCalculusScript.sml`. Nothing in Agda is compiled or extracted. Closing this means either a mechanical export with a check, or dropping the claim that the Agda development is about the workers.
+`cubical/GroundEmbedding.agda` and `cubical/ReplyUniverse.agda` contain hand-written copies of `rc_term`. No file states, and nothing checks, that the copies agree with `hol/residentCalculusScript.sml`. Nothing in Agda is compiled or extracted. The one run-time link is Python running the Agda type checker on a generated module and forwarding the numbers it prints to `generativeFrameWorker`; the packet format on the two sides is kept in step by hand. Closing this means a mechanical export with a check, or one definition of each shared format from which both sides are generated.
 
 ## O8. Capture a running program
 Status: open

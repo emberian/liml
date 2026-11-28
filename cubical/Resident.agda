@@ -166,3 +166,21 @@ import GenerativeNormalCheck
 -- Evidence needed when a finite family of cases or a cell signature grows.
 import InternalOperationFiniteFamily
 import CellularSignatureGrowth
+
+-- Loaded at run time. calculus/generative_source.py, generative_compact.py and
+-- guarded_query.py write a module of constructor applications that imports
+-- these, run the type checker on it, and read back a normal form.
+import GenerativeCompactHistory
+import GenerativeGroundSelectors
+import GenerativeGuardedGroundQuery
+import GenerativeGuardedQueryService
+import GenerativeKeyTrace
+import GenerativeKeyTraceGrid
+import GenerativeNativeClosureImage
+import GenerativeNativeClosureTrace
+import GenerativeNativeImage
+import GenerativeNativeSliceCapture
+import GenerativeNativeSliceImage
+import GenerativeWire
+import GenerativeWireImage
+import GenerativeWirePacket

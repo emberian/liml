@@ -64,7 +64,7 @@ In the owner journal, `fill.question.claim` describes the actual ticket. On a tr
 
 ## Running with Candle
 
-Run `make witness` in a checkout with an installed Candle runner. The trusted operator can configure `CANDLE_ROOT` for the pinned upstream source and x86-64 Linux binary, or `CANDLE_DOCKER_TREE` for a locally built x86-64 Candle tree used with offline Docker. A checkout can point `build/candle-docker` at that tree. See [Candle setup and proof boundaries](../candle/README.md).
+Run `make witness` in a checkout with an installed Candle runner. The trusted operator can configure `CANDLE_ROOT` for the pinned upstream source and x86-64 Linux binary, or `CANDLE_DOCKER_TREE` for a locally built x86-64 Candle tree used with offline Docker. A checkout can point `build/candle-docker` at that tree. See [Candle setup and proof boundaries](../../candle/README.md).
 
 To keep a screenshot at the point where the provider has answered and the resident still owes a fill, use `python3 examples/witness_hole.py --capture parked` with a fresh directory. Use `python3 examples/witness_hole.py --resume parked` to reopen both journals, refoliate, deliver the first reply and resume the protected write. With a saved owner claim and addressed reply, `python3 -m candle.common owner-claim.json provider-reply.json --save-event witness.event` replays the actual derivation independently and saves its sequent and definition context.
 
