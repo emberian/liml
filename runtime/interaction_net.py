@@ -618,7 +618,20 @@ class InteractionNet:
                 raise Refused("unsupported interaction image")
             net.turn = data["turn"]
             for name, saved in data["ports"].items():
-                net.node(name, saved["op"], **saved["options"])
+                # Serializers may reorder object keys. Declare a demand gate's
+                # provider chain before checking its receive protocol.
+                missing = {}
+                provider = name
+                while provider not in net._ports:
+                    if provider in missing:
+                        raise Refused("cyclic demand declarations")
+                    spec = data["ports"][provider]
+                    missing[provider] = spec
+                    if spec["op"] != "demand":
+                        break
+                    provider = spec["options"]["provider"]
+                for node, spec in reversed(missing.items()):
+                    net.node(node, spec["op"], **spec["options"])
                 port = net._ports[name]
                 mode = saved["mode"] if version >= 2 else "signal"
                 if (saved["kind"], mode) != (port.kind, port.mode) or not natural(saved["revision"]):

@@ -1,6 +1,7 @@
 """A live subscription stops at a real routing boundary when its final lens sleeps."""
 import unittest
 
+from runtime import json_words
 from runtime.interaction_net import InteractionNet
 from runtime.vat import Refused
 
@@ -27,6 +28,24 @@ def panel(kind, mode, permit=allow):
 
 
 class DemandTests(unittest.TestCase):
+    def test_canonical_key_order_and_older_screenshot_reopen_nested_gates(self):
+        net = InteractionNet(allow)
+        net.source("z", "text")
+        net.demand("b", "z", listeners=("here",))
+        net.demand("a", "b", listeners=("here",))
+        net.source("eye", "bool")
+        for gate in ("a", "b"):
+            net.connect("eye", gate, "here")
+        net.publish("eye", True)
+        net.publish("z", "current")
+        drain(net)
+        data = json_words.loads(net.snapshot())
+        data["version"] = 3
+        del data["registrations"], data["frusta"]
+        reopened = InteractionNet.resume(json_words.dumps(data, sort_keys=True), allow)
+        self.assertEqual(reopened.value("a"), "current")
+        self.assertEqual(reopened.active_registrations("z"), (net.route("b"),))
+
     def test_two_lenses_share_one_input_and_coalesce_a_sleeping_signal(self):
         net = panel("text", "signal")
         net.node("label", "render", template="Active {}")

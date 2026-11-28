@@ -66,6 +66,33 @@ The dispatch CLI runs one persistent translated CakeML admission worker for the 
 
 Run the graph regressions with `python3 -B tests/test_interaction_net.py`.
 
+## Withdrawing a live query
+
+Run `python3 examples/frustum_interest.py` to follow two viewers sharing a scene. The camera opens the geometry feed. The inspector can keep that same subscription alive after the camera leaves. When both leave, the external source receives a close for its exact registration. It can continue changing its own scene without sending, shading, or queuing geometry for this viewer. An unrelated subscriber can stay live.
+
+```python
+graph.source("geometry", "words", mode="event")
+graph.demand("lens", "geometry", listeners=("camera", "inspector"))
+graph.node("viewport", "frustum")
+graph.connect("lens", "viewport")
+graph.source("camera", "bool")
+graph.connect("camera", "lens", "camera")
+```
+
+Each listener is a Boolean signal. At least one accepted true reading and a current data grant open the data input. The external publisher consumes typed, addressed opens and closes with `take_registrations(provider)`. After losing its transport state, it can recover currently active addresses with `active_registrations(provider)`. Source-side culling happens where a publisher observes these registrations. Other inputs to an independently running computation continue on their own schedules.
+
+| What slept | What the receiver can do on wake |
+| --- | --- |
+| A signal | Read the provider's latest published value. A cleared or changed value is observable. |
+| An event listener | Retain its previous fold and accept new occurrences. A separate journal is needed to reconstruct missed effects. |
+| A viewport with a registered scene authority | Request a complete frame for the current scene revision, then consume sparse geometry edits. This restores the current display without playing actions during the gap. |
+
+A screenshot saves interest, active bindings, pending registrations and deliveries, and the viewport's per-object visible widths and shaded rows. Same-origin restoration rechecks the destination grants. A named fork negotiates a fresh demand address and leaves the parent's external subscription alone. During idle time a grant change can be applied with `recheck_interest("lens")`. Admission rechecks the grant again at delivery. The receiver can still retain previously accepted data. A present grant reports no history of a revoke-and-regrant interval unless the granting service tracks custody epochs. [Sleep criteria and custody](cake/interactionDemand.md)
+
+In the example the source orders its two objects first as hidden–visible, then as visible–hidden. Both frames display `[1, 1]`. Inserting the same visible mesh after the first object produces a screen splice at offset 0 for the first scene and offset 2 for the second. The viewport's balanced tree maps a source position to its visible rank and shades the inserted vertices. A missed or divergent revision emits `NeedBaseline` while preserving the previous screen. The registered source can then send a full frame. A request that arrives after closure waits until the next opening. [Rank obstruction in Cubical Agda](cubical/InteractionDerivativeSplice.agda) · [Ranked viewport implementation](runtime/frustum_view.py)
+
+The example runs the translated CakeML admission worker. HOL4 characterizes when coalescing a signal or skipping an event gap preserves a chosen reader's observations. The geometry publisher, rank tree, snapshot parser and renderer run in Python. A lineage digest detects inconsistent input from this trusted scene source. Randomized source-splice tests compare the incremental result with full rendering. [Demand theorems](hol/interactionDemandScript.sml) · [End-to-end tests](tests/test_frustum_interest.py) · [Rank and rendering tests](tests/test_frustum_view.py)
+
 ## Mounting guarded source
 
 Run `python3 examples/reactive_view.py --mounted --interactive`. The harbor and railway desks are the two states of one protocol. Type `depart`, `save`, `arrive`, then `restore`. The worker compiles a resident table and its private wire into a joint program. Its current offer selects the live bulletin source feeding the screen. The scripted run also exercises an old offer at a repeated desk and a delayed reply to a replaced connection.
