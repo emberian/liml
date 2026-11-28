@@ -76,23 +76,37 @@ fun POSITIVE (source:source) {seed,branches} =
      else package source 1 (listSyntax.mk_append (seed,branches))
   end
 
-fun FUTURE (source:source) {branches} =
-  let val {arity,context,values,protocol,slots,base} = source
+fun source_tree ({context,values,protocol,slots,...}:source) =
+  let val literals = fapp "list" "MAP"
+           [prim_mk_const {Thy="residentCalculus",Name="RLit"},values]
+  in fapp "holeProtocol" "hp_compile" [context,literals,protocol,slots] end
+
+val pruning = fst (strip_comb (lhs (concl (SPEC_ALL holeForecastPruningTheory.hfp_branches_def))))
+
+fun propose_auto source program seed =
+  POSITIVE source {seed=seed,branches=normal (mk_icomb (pruning,program))}
+
+fun POSITIVE_AUTO source =
+  let val arity = hd (source_args source)
+      val seed = ``REPLICATE ^arity 0n``
+  in propose_auto source (source_tree source) seed end
+
+fun classify (source:source) propose =
+  let val {arity,base,...} = source
       val args = source_args source
-      val branches = closed_word "FUTURE" branches
       val entry = EVAL (fapp "holeFutureCertificate" "hfc_enter" (args @ [base]))
   in if aconv (rhs (concl entry)) F then Unadmitted entry
      else if not (aconv (rhs (concl entry)) T) then fail "FUTURE" "unresolved source admission"
      else
-    let val literals = fapp "list" "MAP" [prim_mk_const {Thy="residentCalculus",Name="RLit"},values]
-        val program = fapp "holeProtocol" "hp_compile" [context,literals,protocol,slots]
+    let val {context,values,protocol,slots,...} = source
+        val program = source_tree source
         val verdict = holeResidentLib.FUTURE {arity=arity,program=program,
                                               permit= ``λw:num list. T``,base=base}
     in case #stability verdict of
       holeResidentLib.NoCompletion th => NoCompletion th
     | holeResidentLib.Stable {witness,proof,...} =>
         Stable {witness=witness,proof=proof,
-                certificate=POSITIVE source {seed=witness,branches=branches}}
+                certificate=propose program witness}
     | holeResidentLib.Distinguished {left,right,gift,proof,least} =>
         let val recipient = listSyntax.mk_append (gift,base)
             fun screen w = normal (fapp "holeFutureCertificate" "hfc_screen"
@@ -106,4 +120,10 @@ fun FUTURE (source:source) {branches} =
         end
     end
   end
+
+fun FUTURE source {branches} =
+  let val choices = closed_word "FUTURE" branches
+  in classify source (fn _ => fn seed => POSITIVE source {seed=seed,branches=choices}) end
+
+fun FUTURE_AUTO source = classify source (propose_auto source)
 end

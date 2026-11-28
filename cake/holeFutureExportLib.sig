@@ -16,6 +16,10 @@ sig
      Returns NONE when the selected receiving vat rejects the proposal. *)
   val POSITIVE : source -> {seed : Term.term, branches : Term.term} -> export option
 
+  (* Generate the positive selectors from the archived guards. A zero seed
+     proposes their common residue; the recipient checks the finished words. *)
+  val POSITIVE_AUTO : source -> export option
+
   datatype result =
       Unadmitted of Thm.thm
     | NoCompletion of Thm.thm
@@ -28,4 +32,6 @@ sig
      even when those selectors do not suffice for the portable checker.
      Arithmetic outside the resident solver's fragment can raise HOL_ERR. *)
   val FUTURE : source -> {branches : Term.term} -> result
+  (* Classify the source and synthesize selectors at the solver's witness. *)
+  val FUTURE_AUTO : source -> result
 end
