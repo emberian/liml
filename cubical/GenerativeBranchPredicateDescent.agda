@@ -3,6 +3,8 @@ module GenerativeBranchPredicateDescent where
 
 open import Cubical.Foundations.Prelude
 open import Cubical.Foundations.Equiv using (_≃_; invEq; invEquiv; retEq; _∙ₑ_; propBiimpl→Equiv)
+open import Cubical.Foundations.Univalence using (ua)
+open import Cubical.HITs.Pushout.Base using (inl)
 open import Cubical.Data.Bool using (false; true; false≢true)
 open import Cubical.Data.Empty.Base using (⊥)
 open import Cubical.Data.Unit.Base using (tt)
@@ -36,11 +38,27 @@ module At (p : C.Point) (shape : C.At.Shape p) where
 
   -- The assertion that some completion is possible has a common
   -- interpretation on the merged case, even with the full old table fixed.
+  possible-across : Possible (Cut.old false) ≃ Possible (Cut.old true)
+  possible-across = propBiimpl→Equiv squash₁ squash₁
+    (λ _ → ∣ invEq (shape .snd .snd .snd) tt ∣₁)
+    (λ _ → ∣ invEq (shape .snd .snd .fst) false ∣₁)
+
+  module Hole = Predicate.Hole Possible
+  answer : Hole.Runs
+  answer = Hole.submit (ua possible-across)
+
   possibility-survives : Predicate.Extensions Possible
-  possibility-survives = invEq (Predicate.witnesses Possible)
-    (propBiimpl→Equiv squash₁ squash₁
-      (λ _ → ∣ invEq (shape .snd .snd .snd) tt ∣₁)
-      (λ _ → ∣ invEq (shape .snd .snd .fst) false ∣₁))
+  possibility-survives = Hole.Ask.VM.value Hole.Ask.resident answer
+
+  keeps-possibility : (x : Input) → fst possibility-survives (inl x) ≡ Possible x
+  keeps-possibility = Hole.old-value (ua possible-across)
+
+  module WithProof (saved : (v : Input) → Possible v) where
+    private module D = Paid Possible saved
+    -- At a cut already carrying proof objects, the same answer also
+    -- identifies the transported proof with the proof stored across it.
+    accepted : D.Hole.Runs
+    accepted = invEq D.repayments (possible-across , squash₁ _ _)
 
 module Captured = At C.start C.source-shape
 module After {y} (clock : C.Code.address C.origin i1 ≡ y) where
