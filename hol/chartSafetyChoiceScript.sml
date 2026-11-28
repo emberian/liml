@@ -59,3 +59,21 @@ Proof
                      (r * cg_width states+b) (s * cg_width states+k)`] cgs_find_unique) >>
   fs[]
 QED
+
+(* The generic section operator and the packet implementation perform
+   exactly the same root choice and lift on the advertised region. *)
+Theorem cgc_choose_lookup:
+  MEM s region ==>
+  cg_choose states charts region s =
+    cgs_lookup
+      (λi. LENGTH (cg_moves (cg_nth (CGNode 0 F []) states i)))
+      (λr b i a. MEM (i * cg_width states + a)
+          (cso_orbit (cg_edges states charts) (r * cg_width states + b)))
+      (cg_root states charts)
+      (λr. OPTION_MAP FST (cs_pick (cg_reduce states charts) region r)) s
+Proof
+  strip_tac >>
+  Cases_on `cs_pick (cg_reduce states charts) region (cg_root states charts s)` >>
+  simp[cg_choose_def,cg_choose_in_def,cgs_lookup_def,UNCURRY] >>
+  PairCases_on `x` >> simp[cg_lift_def]
+QED
