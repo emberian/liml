@@ -56,6 +56,9 @@ module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ)
         grant : Answers key (D.eval S.permit ρ)
         grant = fst (E.authored (valid o) S.permit-typed) γ
 
+        grant-authored : grant ≡ fst (E.authored (valid o) S.permit-typed) γ
+        grant-authored = refl
+
       loc : (u : Ticket) → Path K (D.eval S.destination (D.extend ρ u))
         (D.eval (Source.Request.destination normalized) (D.extend ρ u))
       loc u = D.normalization S.destination (D.extend ρ u)
