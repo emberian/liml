@@ -1,16 +1,16 @@
 ## resident-attempt1-journal.txt
-Nov 28 15:20:26 dregg-build2 systemd[4188]: Started swarm-liml-agda-3597059.scope - /usr/bin/time -v /srv/lanes/liml-clean/tools/agda/agda --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9 -i cubical cubical/Resident.agda .
-Nov 28 15:32:51 dregg-build2 systemd[4188]: swarm-liml-agda-3597059.scope: A process of this unit has been killed by the OOM killer.
-Nov 28 15:32:54 dregg-build2 systemd[4188]: swarm-liml-agda-3597059.scope: Failed with result 'oom-kill'.
-Nov 28 15:32:54 dregg-build2 systemd[4188]: swarm-liml-agda-3597059.scope: Consumed 12min 30.585s CPU time, 40G memory peak.
+Nov 28 15:20:26 buildbox systemd[4188]: Started swarm-liml-agda-3597059.scope - /usr/bin/time -v <lane>/tools/agda/agda --no-default-libraries --library-file=<lane>/tools/libraries --library=cubical-0.9 -i cubical cubical/Resident.agda .
+Nov 28 15:32:51 buildbox systemd[4188]: swarm-liml-agda-3597059.scope: A process of this unit has been killed by the OOM killer.
+Nov 28 15:32:54 buildbox systemd[4188]: swarm-liml-agda-3597059.scope: Failed with result 'oom-kill'.
+Nov 28 15:32:54 buildbox systemd[4188]: swarm-liml-agda-3597059.scope: Consumed 12min 30.585s CPU time, 40G memory peak.
 ## resident-attempt2-journal.txt
-Nov 28 15:33:57 dregg-build2 systemd[4188]: Started swarm-liml-agda-3676100.scope - /usr/bin/time -v /srv/lanes/liml-clean/tools/agda/agda --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9 -i cubical cubical/Resident.agda .
-Nov 28 15:42:06 dregg-build2 systemd[4188]: swarm-liml-agda-3676100.scope: A process of this unit has been killed by the OOM killer.
-Nov 28 15:42:10 dregg-build2 systemd[4188]: swarm-liml-agda-3676100.scope: Failed with result 'oom-kill'.
-Nov 28 15:42:10 dregg-build2 systemd[4188]: swarm-liml-agda-3676100.scope: Consumed 8min 13.928s CPU time, 56G memory peak.
+Nov 28 15:33:57 buildbox systemd[4188]: Started swarm-liml-agda-3676100.scope - /usr/bin/time -v <lane>/tools/agda/agda --no-default-libraries --library-file=<lane>/tools/libraries --library=cubical-0.9 -i cubical cubical/Resident.agda .
+Nov 28 15:42:06 buildbox systemd[4188]: swarm-liml-agda-3676100.scope: A process of this unit has been killed by the OOM killer.
+Nov 28 15:42:10 buildbox systemd[4188]: swarm-liml-agda-3676100.scope: Failed with result 'oom-kill'.
+Nov 28 15:42:10 buildbox systemd[4188]: swarm-liml-agda-3676100.scope: Consumed 8min 13.928s CPU time, 56G memory peak.
 ## attempt 3 (PurePresentation alone, 56G cap, +RTS -M50G -s)
 start 2026-11-28T15:42:51Z
-swarm-build: swarm-liml-agda-3692654 cap=56G :: /usr/bin/time -v /srv/lanes/liml-clean/tools/agda/agda +RTS -M50G -s -RTS --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9 -i cubical cubical/PurePresentation.agda
+swarm-build: swarm-liml-agda-3692654 cap=56G :: /usr/bin/time -v <lane>/tools/agda/agda +RTS -M50G -s -RTS --no-default-libraries --library-file=<lane>/tools/libraries --library=cubical-0.9 -i cubical cubical/PurePresentation.agda
  813,012,789,688 bytes allocated in the heap
  212,146,323,400 bytes copied during GC
   32,840,885,864 bytes maximum residency (40 sample(s))
@@ -35,7 +35,7 @@ swarm-build: swarm-liml-agda-3692654 cap=56G :: /usr/bin/time -v /srv/lanes/liml
 
   Productivity  44.7% of total user, 44.5% of total elapsed
 
-	Command being timed: "/srv/lanes/liml-clean/tools/agda/agda +RTS -M50G -s -RTS --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9 -i cubical cubical/PurePresentation.agda"
+	Command being timed: "<lane>/tools/agda/agda +RTS -M50G -s -RTS --no-default-libraries --library-file=<lane>/tools/libraries --library=cubical-0.9 -i cubical cubical/PurePresentation.agda"
 	User time (seconds): 647.46
 	System time (seconds): 31.18
 	Percent of CPU this job got: 100%
@@ -61,7 +61,7 @@ swarm-build: swarm-liml-agda-3692654 cap=56G :: /usr/bin/time -v /srv/lanes/liml
 exit=0
 end 2026-11-28T15:54:08Z
 ## attempt 4 (Resident.agda, 40G cap, PurePresentation cached): time -v tail
-	Command being timed: "/srv/lanes/liml-clean/tools/agda/agda --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9 -i cubical cubical/Resident.agda"
+	Command being timed: "<lane>/tools/agda/agda --no-default-libraries --library-file=<lane>/tools/libraries --library=cubical-0.9 -i cubical cubical/Resident.agda"
 	User time (seconds): 1035.55
 	System time (seconds): 16.63
 	Percent of CPU this job got: 99%

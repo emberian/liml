@@ -33,7 +33,7 @@ What was built, where, and what failed. Two trees: the run's final commit `1392c
 
 ## Examples under mutation (the Agda box)
 
-`records/mutation/accept-mutation-bb2.log`. 93 examples: 20 change when a refusal is replaced by acceptance, 34 never see a refusal, 1 calls no worker, 38 could not run there (33 need a Candle binary, 3 need Agda on the path, 2 need arguments).
+`records/mutation/accept-mutation.log`. 93 examples: 20 change when a refusal is replaced by acceptance, 34 never see a refusal, 1 calls no worker, 38 could not run there (33 need a Candle binary, 3 need Agda on the path, 2 need arguments).
 
 ## What this says about "make metatheory passed"
 

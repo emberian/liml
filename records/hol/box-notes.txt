@@ -48,12 +48,12 @@ Resume with: bin/hol --holstate=presentationWire.pw_converted_check.dumpedheap
 Starting work on interactionFieldDemandExampleTheory
 framedExperimentChartExecutionTheory   liml-clean/src/cake (22s)        FAIL<1>
  Run out of store - interrupting threads
- error in quse /home/hbox/liml-clean/src/cake/vatTranslationTheory.sml : Interrupt
- error in load /home/hbox/liml-clean/src/cake/vatTranslationTheory : Interrupt
- error in load /home/hbox/liml-clean/src/cake/requestMoveExecutionTheory : Interrupt
+ error in quse <lane>/src/cake/vatTranslationTheory.sml : Interrupt
+ error in load <lane>/src/cake/vatTranslationTheory : Interrupt
+ error in load <lane>/src/cake/requestMoveExecutionTheory : Interrupt
 --
- Full log: /home/hbox/liml-clean/src/cake/.hol/logs/presentationWireTheory
+ Full log: <lane>/src/cake/.hol/logs/presentationWireTheory
 *** framedExperimentChartExecutionTheory in liml-clean/src/cake (status 1)
  Run out of store - interrupting threads
- error in quse /home/hbox/liml-clean/src/cake/vatTranslationTheory.sml : Interrupt
- error in load /home/hbox/liml-clean/src/cake/vatTranslationTheory : Interrupt
+ error in quse <lane>/src/cake/vatTranslationTheory.sml : Interrupt
+ error in load <lane>/src/cake/vatTranslationTheory : Interrupt

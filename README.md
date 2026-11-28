@@ -80,7 +80,7 @@ The other eleven workers:
 
 HOL4 has theorems about epochs, revocation and custody (`replaced_route_never_reappears`, `revoked_never_resurrects`, `ec_step`). They are about HOL functions that are not translated and that Python does not call.
 
-`make mutation` measures how much the examples depend on a proved check. It replaces each native check's refusals by acceptance and reruns every example. On the build box, of 93 examples: 20 change their output, 34 never see a refusal from any worker, 1 never calls a worker, and 38 could not be run there (33 need a Candle binary, 3 need Agda, 2 need arguments). The table is [records/mutation/accept-mutation-bb2.log](records/mutation/accept-mutation-bb2.log).
+`make mutation` measures how much the examples depend on a proved check. It replaces each native check's refusals by acceptance and reruns every example. On the build box, of 93 examples: 20 change their output, 34 never see a refusal from any worker, 1 never calls a worker, and 38 could not be run there (33 need a Candle binary, 3 need Agda, 2 need arguments). The table is [records/mutation/accept-mutation.log](records/mutation/accept-mutation.log).
 
 ## What is not connected
 

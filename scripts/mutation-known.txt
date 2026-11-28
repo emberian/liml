@@ -1,6 +1,6 @@
 # Examples whose output does not depend on any native check refusing, or that could
-# not be run where the list was made (bb2, no Candle, no Agda). From
-# records/mutation/accept-mutation-bb2.log. Shorten it; never extend it by hand.
+# not be run where the list was made (no Candle, no Agda). From
+# records/mutation/accept-mutation.log. Shorten it; never extend it by hand.
 authored_publication.py	NO REFUSAL
 berth_observation.py	NO REFUSAL
 calculus_release.py	NO REFUSAL
