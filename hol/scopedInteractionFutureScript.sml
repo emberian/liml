@@ -23,7 +23,7 @@ Theorem sif_future_unfold:
     FST (left x cmd) = FST (right y cmd) /\
     sif_future left lv (SND (left x cmd)) right rv (SND (right y cmd))
 Proof
-  simp_tac bool_ss [sif_future_def] >> eq_tac >> strip_tac >> simp[] 
+  simp_tac bool_ss [sif_future_def] >> eq_tac >> strip_tac >> simp[]
   >- (gen_tac >> first_assum (qspec_then `[cmd]` mp_tac) >>
       simp_tac (srw_ss()) [sif_trace_def,LET_THM] >> strip_tac >> simp[] >> gen_tac >>
       first_assum (qspec_then `cmd::word` mp_tac) >> simp_tac (srw_ss()) [sif_trace_def,LET_THM] >>
