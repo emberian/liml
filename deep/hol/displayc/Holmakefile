@@ -1,0 +1,8 @@
+INCLUDES = ../net ../display ../base ../vat ../node ../host ../displayProg \
+           $(CAKEMLDIR)/misc \
+           $(CAKEMLDIR)/semantics \
+           $(CAKEMLDIR)/basis/pure $(CAKEMLDIR)/translator \
+           $(CAKEMLDIR)/compiler/backend/proofs \
+           $(CAKEMLDIR)/compiler/backend/x64/proofs \
+           $(CAKEMLDIR)/compiler/backend/arm8/proofs \
+           $(CAKEMLDIR)/cv_translator
