@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from . import capsule_evidence, capsule_store, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
+from . import script_store
 
 
 def packed(value):
@@ -49,7 +50,7 @@ class Store:
             self.db.execute("PRAGMA synchronous=FULL")
             self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA + escrow.SCHEMA
                                   + growing_requests.SCHEMA + capsule_evidence.SCHEMA + capsule_store.SCHEMA
-                                  + conversion_store.SCHEMA)
+                                  + conversion_store.SCHEMA + script_store.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (language.decimal_text(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != language.decimal_text(world):
@@ -342,6 +343,10 @@ class Store:
         if op in ("answer", "explain"):
             return self.answer(vector(req["question"], 7), explain=(op == "explain"))
         branch = language.decimal_text(nat(req["branch"]))
+        if op == "start-script":
+            return script_store.start(self, branch, req)
+        if op == "install-script":
+            return script_store.install(self, branch, req)
         if op == "start-conversion":
             return conversion_store.capture(self, branch, req)
         if op == "install-conversion":
@@ -372,6 +377,8 @@ class Store:
         state = self.state(branch)
         if op == "inspect":
             return self.inspect(branch, state)
+        if state.get("kind") == "script":
+            return script_store.handle(self, branch, state, req)
         if state.get("kind") in ("conversion-source", "conversion"):
             return conversion_store.handle(self, branch, state, req)
         if state.get("kind") == "capsule":
