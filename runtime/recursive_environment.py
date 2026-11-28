@@ -1,7 +1,8 @@
-"""Explicit finite stages of a mutually recursive environment of value queries.
+"""Explicit finite stages of a mutually recursive environment of value and evidence queries.
 
-A source body is a unary OperationProgram. At stage zero every recursive call
-is unknown. At stage n+1 each body runs with recursive imports at stage n and
+A source body is a unary OperationProgram or a citation of a completed call.
+At stage zero every recursive call is unknown. At stage n+1 each body runs
+with recursive imports at stage n and
 primitive imports at the current immutable cut. A completed execution therefore
 witnesses a finite approximant in derivedQueryFixedPointTheory.
 """
@@ -20,8 +21,32 @@ def _ranked(distance, name):
     return f"{distance}:{name}"
 
 
+@dataclass(frozen=True)
+class _Citation:
+    target: str
+    observe: str
+
+    def source(self):
+        return {"cite": self.target, "observe": self.observe}
+
+
+class _RecursiveStage(QueryNetwork):
+    """The physical graph is ranked. Its judgments name the original admitted module."""
+
+    def __init__(self, kernel, leaves, programs, original):
+        self.original = original
+        super().__init__(kernel, leaves, programs)
+
+    def _statement(self, address, value):
+        statement = super()._statement(address, value)
+        statement.update(source=self.original, query=_logical(address)[0])
+        return statement
+
+
 def _qualify(program, called_name):
     """Rename exactly the lexical operation imports. Parameters and binders stay local."""
+    if isinstance(program, _Citation):
+        return {"cite": called_name(program.target), "observe": program.observe}
     source = program.source()
     source["operations"] = {called_name(name): sig for name, sig in source["operations"].items()}
     todo = [source["body"]]
@@ -59,13 +84,34 @@ class RecursiveEnvironment:
         residents = {}
         for row in sequence(source["programs"], "simultaneous query declarations"):
             name, body = sequence(row, "query definition", 2)
-            if not isinstance(name, str) or not name.strip() or name in signatures:
+            if not isinstance(name, str) or not name.strip() or name in signatures or name in residents:
                 raise Refused("expected a fresh recursive query name")
+            if isinstance(body, dict) and "cite" in body:
+                fields(body, ["cite", "observe"])
+                if (not isinstance(body["cite"], str) or not body["cite"].strip()
+                        or body["observe"] not in ("statement", "proof")):
+                    raise Refused("a query citation must select a named statement or proof")
+                residents[name] = _Citation(body["cite"], body["observe"])
+                continue
             program = OperationProgram.from_source(body)
             if len(program.input_types) != 1:
                 raise Refused("a recursive environment query takes one argument")
             signatures[name] = next(iter(program.input_types.values())), program.result_type
             residents[name] = program
+        # Bodies declare an independent result carrier. A citation adds one pair
+        # layer to its target; a cycle of only citations would need an infinite type.
+        for name in residents:
+            trail, visited = [], set()
+            target = name
+            while target not in signatures:
+                if target not in residents or target in visited:
+                    raise Refused("recursive citation lacks a finite declared target type")
+                trail.append(target)
+                visited.add(target)
+                target = residents[target].target
+            for alias in reversed(trail):
+                argument, result = signatures[residents[alias].target]
+                signatures[alias] = argument, ("Pair", result, "Nat")
         self.programs = MappingProxyType(residents)
         self.signatures = MappingProxyType(signatures)
         self.source_id = digest(self.source())
@@ -91,7 +137,7 @@ class RecursiveEnvironment:
                 return _ranked("p" if name in self.leaves else distance + 1, name)
             for name, program in self.programs.items():
                 layers.append([_ranked(distance, name), _qualify(program, imported)])
-        return QueryNetwork(self.kernel, leaves, layers)
+        return _RecursiveStage(self.kernel, leaves, layers, self.source_id)
 
     def _graph(self, stage):
         return self._first_stage if nat(stage) == 1 else self._unfold(stage)
@@ -120,7 +166,7 @@ class RecursiveEnvironment:
         return RecursiveImage(self, stage, image)
 
 
-    def open_certificate(self, certificate):
+    def open_certificate(self, certificate, *, max_stage=None):
         """Replay an unranked completed derivation at its own recursive call height.
 
         The primitive assumptions are carried by the certificate. Repair the
@@ -130,6 +176,8 @@ class RecursiveEnvironment:
         if (certificate["format"] != "finite-query-derivation/1"
                 or certificate["source"] != self.source_id):
             raise Refused("finite derivation differs from admitted source")
+        if max_stage is not None:
+            nat(max_stage)
         heights, leaves = [], {}
         rows = sequence(certificate["nodes"], "finite query derivation")
         if not rows or nat(certificate["root"]) != len(rows) - 1:
@@ -149,6 +197,8 @@ class RecursiveEnvironment:
                 heights.append(0)
             else:
                 heights.append(1 + max((heights[i] for i in calls), default=0))
+        if max_stage is not None and heights[-1] > max_stage:
+            raise Refused("finite derivation exceeds the admitted unfolding stage")
         image = self.start(name, arg, heights[-1], lambda op, arg: leaves.get((op, arg)))
         if (image.value is None or json_words.dumps(image.certificate(), sort_keys=True)
                 != json_words.dumps(certificate, sort_keys=True)):
@@ -171,6 +221,28 @@ class RecursiveImage:
     @property
     def value(self):
         return self._image.value
+
+    @property
+    def root(self):
+        return _logical(self._image.root)
+
+    @property
+    def pending(self):
+        return tuple(map(_logical, self._image.pending))
+
+    @property
+    def root_citations(self):
+        root = self._image.nodes[self._image.root]
+        return root.statement, root.proof
+
+    def resolve(self, reference):
+        """Read a reached, closed judgment, including premises of a parked root."""
+        return self._image.resolve(reference)
+
+    @property
+    def reuse_rows(self):
+        return [[int(address[0].split(":", 1)[0]), *_logical(address), count]
+                for address, count in self._image.reused.items()]
 
     @property
     def frontier(self):
@@ -206,11 +278,12 @@ class RecursiveImage:
             raise Refused("deepening requires a strictly greater stage")
         graph = self.environment._graph(stage)
         # Distance-indexed names make the old bodies and their lexical call sites
-        # identical above the boundary. Old boundary cells were always withheld,
-        # so no saved cursor ever consumed an answer from a dropped cell.
+        # identical above the boundary. Statement and proof projections use the same
+        # original module and actual ordered premises at every stage. Old boundary
+        # cells were withheld, so no cursor consumed an answer from a dropped cell.
         boundary = f"{self.stage}:"
         previous = {k: v for k, v in self._image.nodes.items() if not k[0].startswith(boundary)}
-        image = graph._evaluate(self._image.root, _guard(read), previous, {})
+        image = graph._evaluate(self._image.root, _guard(read), previous, self._image._judgments)
         return RecursiveImage(self.environment, stage, image)
 
     def certificate(self):

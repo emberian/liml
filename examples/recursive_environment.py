@@ -17,8 +17,11 @@ from runtime.vat import Refused
 
 def source():
     nn = ["Nat", "Nat"]
-    leaves = {"ready": ["Nat", "Bool"], "delegate": nn}
-    programs = []
+    observations = {"ready": ["Nat", "Bool"], "delegate": nn}
+    leaves = {**observations, "admit": ["Nat", "Bool"]}
+    # Both citations look forward. The proof import also recurs through handover.
+    programs = [["next-proof", {"cite": "handover", "observe": "proof"}],
+                ["next-statement", {"cite": "handover", "observe": "statement"}]]
     for name, other in (("dispatch", "review"), ("review", "dispatch")):
         # Encountering a ready desk ends the recursion at its current address.
         descend = call("delegate", var("desk"), "next",
@@ -26,7 +29,24 @@ def source():
         expr = call("ready", var("desk"), "open",
                     {"if": [var("open"), {"return": var("desk")}, descend]})
         programs.append([name, {"inputs": {"desk": "Nat"}, "result": "Nat",
-                                "operations": {other: nn, **leaves}, "body": expr}])
+                                "operations": {other: nn, **observations}, "body": expr}])
+    claim_type = ["Pair", "Nat", "Nat"]
+    transfer = call("delegate", var("desk"), "next",
+                    call("next-proof", var("next"), "claim",
+                         call("admit", {"snd": var("claim")}, "allow",
+                              {"if": [var("allow"), {"return": {"fst": var("claim")}},
+                                      {"return": 0}]})))
+    handover = call("ready", var("desk"), "open",
+                    {"if": [var("open"), {"return": var("desk")}, transfer]})
+    programs.append(["handover", {"inputs": {"desk": "Nat"}, "result": "Nat",
+                                  "operations": {"next-proof": ["Nat", claim_type], **leaves},
+                                  "body": handover}])
+    statement = call("next-statement", var("desk"), "claim",
+                     call("admit", {"snd": var("claim")}, "allow", {"return": var("allow")}))
+    programs.append(["allow-statement", {"inputs": {"desk": "Nat"}, "result": "Bool",
+                                         "operations": {"next-statement": ["Nat", claim_type],
+                                                        "admit": leaves["admit"]},
+                                         "body": statement}])
     # A forwarding cycle without a primitive or base case.
     programs.append(["loop", {"inputs": {"desk": "Nat"}, "result": "Nat",
                               "operations": {"loop": nn},
@@ -82,6 +102,54 @@ def run(directory):
                          ("ready", 31, False, (east, 1, 0)), ("delegate", 31, 11, (east, 2, 0)),
                          ("ready", 11, True, (west, 3, 0))]
 
+        # A recursive body can *compute with* the canonical proof of its recursive
+        # result. Bind policy rows at two desks to precisely those completed proofs.
+        def current():
+            return VatQueryCut(receiver, mesh, pins)
+
+        tail = receiver.start("handover", 11, 1, current())
+        tail_statement, tail_proof = tail.root_citations
+        publish(east, 101, "admit", tail_proof, True)
+        publish(east, 102, "admit", tail_statement, True)
+        middle = receiver.start("handover", 31, 3, current())
+        assert middle.value == 11
+        publish(east, 103, "admit", middle.root_citations[1], True)
+        chain = receiver.start("handover", 7, 5, current())
+        high = chain.deepen(8, current())
+        assert chain.value == high.value == 11
+        assert chain.certificate() == high.certificate() and chain.root_citations == high.root_citations
+        assert list(chain.primitive_evidence())[-2:] == [
+            ("admit", tail_proof, True, (east, 101, 0)),
+            ("admit", middle.root_citations[1], True, (east, 103, 0))]
+        assert receiver.open_certificate(chain.certificate(), max_stage=5).stage == 5
+        try:
+            receiver.open_certificate(chain.certificate(), max_stage=4)
+        except Refused:
+            pass
+        else:
+            raise AssertionError("unranked admission exceeded the receiver's chosen stage")
+        by_statement = receiver.start("allow-statement", 11, 3, current())
+        assert by_statement.value is True
+
+        # Republish the same value at the same desk with another actual proof
+        # origin. The previous statement policy still succeeds. The proof-reading
+        # resident now asks the receiver about that new proof and branches on it.
+        publish(west, 5, "ready", 11, True)
+        replacement = tail.repair(current())
+        new_statement, new_proof = replacement.root_citations
+        assert new_statement == tail_statement and new_proof != tail_proof
+        assert by_statement.repair(current()).value is True
+        unpaid = high.repair(current())
+        assert unpaid.frontier.kind == "read" and unpaid.pending[-1] == ("admit", new_proof)
+        assert unpaid.root_citations == (None, None)
+        assert unpaid.resolve(new_proof)["conclusion"] == new_statement
+        publish(east, 104, "admit", new_proof, False)
+        denied = middle.repair(current())
+        assert denied.value == 0
+        publish(east, 105, "admit", denied.root_citations[1], True)
+        redirected = unpaid.repair(current())
+        assert redirected.value == 0
+
         # The receiving cut can change even after success. A new first delegate
         # skips desk 31; the old derivation no longer supplies an active premise.
         publish(west, 4, "delegate", desks[0], desks[2])
@@ -111,6 +179,8 @@ def run(directory):
         raise AssertionError("a receiving archive supplied the unfolding boundary")
     return {"unfolding_frontier": start.frontier.stack, "missing_publication": waiting.frontier.stack,
             "prefix_replies_reused": waiting.reused_replies, "value": done.value,
+            "recursive_policy_at_stages_5_and_8": [chain.value, high.value],
+            "same_statement_new_proof_policy": redirected.value,
             "primitive_evidence": facts, "rerouted_evidence": list(changed.primitive_evidence())}
 
 
