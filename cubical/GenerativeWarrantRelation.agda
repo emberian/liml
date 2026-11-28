@@ -53,3 +53,13 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
       Rel (C.eq-trans f (C.eq-sym e)) w z → Rel f w (transport (convert-family e ρ v) z)
     right f e {z = z} h = unpack f
       (pack (C.eq-trans f (C.eq-sym e)) h ∙ pack e (transport-filler (convert-family e ρ v) z))
+
+    chain : (e : A S.≅ B) (f : B S.≅ F) {x : El A ρ v} {y : El B ρ v} {z : El F ρ v} →
+      Rel e x y → Rel f y z → Rel (C.eq-trans e f) x z
+    chain e f p q = unpack (C.eq-trans e f) (pack e p ∙ pack f q)
+
+    between : ∀ {A₀ B₀ : S.Ty Γ a} (d : A₀ S.≅ A) (e : A S.≅ B) (f : B₀ S.≅ B)
+      {v₀ : El A₀ ρ v} {x : El A ρ v} {w₀ : El B₀ ρ v} {y : El B ρ v} →
+      Rel d v₀ x → Rel (C.eq-trans d (C.eq-trans e (C.eq-sym f))) v₀ w₀ → Rel f w₀ y → Rel e x y
+    between d e f p q r = unpack e
+      (sym (pack d p) ∙∙ pack (C.eq-trans d (C.eq-trans e (C.eq-sym f))) q ∙∙ pack f r)
