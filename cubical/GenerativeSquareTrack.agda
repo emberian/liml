@@ -4,6 +4,8 @@ module GenerativeSquareTrack where
 open import Cubical.Foundations.Prelude hiding (Square)
 open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; isEquiv; isPropIsEquiv; invEq; secEq; fiber)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
+open import Cubical.Foundations.Path using (compPathl-isEquiv)
+open import Cubical.Foundations.GroupoidLaws using (rUnit; assoc)
 open import Cubical.Data.Unit.Base using (Unit*; tt*)
 open import Cubical.Data.Empty.Base using (⊥)
 open import GenerativeMaskDescent using (Pullback)
@@ -52,9 +54,20 @@ module At {ℓ} {C : Type ℓ} (c : C) where
     captured : (h : isEquiv track) (u : U) → Q.track (paid h) u ≡ track u
     captured _ _ = refl
 
+  -- Prepending a resident clock route preserves the pullback property.
+  -- Running two such routes exposes the composition in the actual record.
+  reroute : Loop → Q.Square Loop (Unit* {ℓ}) (Unit* {ℓ}) C
+  reroute p = Cone.paid Loop (p ∙_) (compPathl-isEquiv p)
+
+  exposes : (p : Loop) → Q.track (reroute p) refl ≡ p
+  exposes p = sym (rUnit p)
+
+  sequence : (p q u : Loop) → Q.track (reroute p) (Q.track (reroute q) u) ≡ Q.track (reroute (p ∙ q)) u
+  sequence = assoc
+
 module Circle where
   import Cubical.HITs.S1.Base as C
-  open import Cubical.Data.Int using (0≢1-ℤ)
+  open import Cubical.Data.Int using (ℤ; _+_; 0≢1-ℤ)
   open import Cubical.Foundations.Equiv using (idEquiv)
 
   module Keep = At.Cone C.base C.ΩS¹ (λ p → p)
@@ -62,6 +75,20 @@ module Circle where
 
   cartesian : Q.Square C.ΩS¹ (Unit* {ℓ-zero}) (Unit* {ℓ-zero}) C.S¹
   cartesian = Keep.paid (snd (idEquiv C.ΩS¹))
+
+  -- Infinitely many invertible resident clocks have identical edge
+  -- functions. The caller can read their offset from the overlap token.
+  clock : ℤ → Q.Square C.ΩS¹ (Unit* {ℓ-zero}) (Unit* {ℓ-zero}) C.S¹
+  clock n = At.reroute C.base (C.intLoop n)
+
+  observed : (n : ℤ) (p : C.ΩS¹) → C.winding (Q.track (clock n) p) ≡ n + C.winding p
+  observed n p = C.winding-hom (C.intLoop n) p ∙ cong (_+ C.winding p) (C.windingℤLoop n)
+
+  distinguish : (m n : ℤ) → Q.track (clock m) ≡ Q.track (clock n) → m ≡ n
+  distinguish m n same = sym (reads m) ∙ cong C.winding (cong (λ f → f refl) same) ∙ reads n
+    where
+    reads : (j : ℤ) → C.winding (Q.track (clock j) refl) ≡ j
+    reads j = cong C.winding (At.exposes C.base (C.intLoop j)) ∙ C.windingℤLoop j
 
   -- Keep and Forget have the same erased west, east, left, and right
   -- maps. Lifting the once-around token separates the two cones.
