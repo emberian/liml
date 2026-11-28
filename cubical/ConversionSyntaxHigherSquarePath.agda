@@ -31,3 +31,23 @@ module For {ℓ} (Base : Type ℓ) (Op : ConversionLambda.Over.Sort Base → Typ
       (observe : I.Val F A → V) (ρ : I.Env F Γ) (p : t ≡ u) →
       cong observe (M.invariant (along p) ρ) ≡ cong (λ w → observe (M.eval w ρ)) p
     observe-along observe ρ p = cong (cong observe) (read-along ρ p)
+
+    module Section {v w Γ A} (X : Type v) (W : Type w) (ρ : I.Env F Γ)
+      (build : X → T.Term Γ A) (observe : I.Val F A → W)
+      (read : X → W) (point : (x : X) → observe (M.eval (build x) ρ) ≡ read x) where
+      -- Keep the chosen certificate opaque when a concrete section
+      -- expands into operand-machine execution. Its computation and
+      -- observed action are available separately.
+      abstract
+        itinerary : ∀ {x y : X} → x ≡ y → identity-call (build x) T.≈ build y
+        itinerary p = along (congS build p)
+
+        itinerary-computes : ∀ {x y : X} (p : x ≡ y) → itinerary p ≡ along (congS build p)
+        itinerary-computes p = refl
+
+        read-itinerary : ∀ {x y : X} (p : x ≡ y) →
+          PathP (λ j → point x j ≡ point y j)
+            (congS observe (M.invariant (itinerary p) ρ)) (congS read p)
+        read-itinerary {x} {y} p =
+          subst (λ edge → PathP (λ j → point x j ≡ point y j) edge (congS read p))
+            (sym (observe-along observe ρ (congS build p))) (λ j i → point (p i) j)
