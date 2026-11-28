@@ -10,6 +10,7 @@ open import Cubical.Data.Nat.Base using (ℕ)
 open import Cubical.Data.Nat.Properties using (discreteℕ)
 open import Cubical.Relation.Nullary using (yes; no)
 import PureLambdaSyntax as L
+import PureLambdaDirected as P
 import GenerativeAnnotation as N
 import GenerativeAnnotatedRequest as A
 import GenerativeAnnotatedScope as Scope
@@ -44,8 +45,8 @@ park im p with W.open-image im
 ... | no _ = nothing
 ... | yes o = map-Maybe (λ { (t , e) → paused o t e }) (K.step p (original-key o))
 
-module Saved {im p} (s : Paused im p) where
-  open Paused s
+module Endpoint {im} (origin : W.Origin im) (residual : N.ExprCode (W.Image.spine im) L.key)
+  (reduction : P.Step (N.term (original-key origin)) (N.term residual)) where
   private module O = W.Origin origin
   T = Scope.scope O.scope
   original : S.Request T
@@ -56,10 +57,10 @@ module Saved {im p} (s : Paused im p) where
   code = Raw.emitE residual
   words = Wire.encode code
   direct-key : F.key L.≈ key
-  direct-key = K.equation edge
+  direct-key = P.equation reduction
 
   key-typed : G.Has T G.name key
-  key-typed = Read.preserves O.valid (K.directed edge) F.key-typed
+  key-typed = Read.preserves O.valid reduction F.key-typed
 
   -- Regraft the suspended continuation under the new dependent binder.
   -- These are transported derivations of precisely the original permit,
@@ -78,8 +79,10 @@ module Saved {im p} (s : Paused im p) where
     F.destination F.callback (move F.destination-typed) (move F.callback-typed)
 
   same-closure : (g : Q.Ground (W.Image.spine im)) → Q.lower g original ≡ Q.lower g source
-  same-closure g i = Q.slots (K.owner-stable g edge i) old.permit old.destination old.callback
-    where module old = Q.Slots (Q.lower g original)
+  same-closure g i = Q.slots (owner i) old.permit old.destination old.callback
+    where
+    module old = Q.Slots (Q.lower g original)
+    owner = Q.key-unique _ _ (L.eq-trans (L.eq-sym (Q.key-eq g F.key)) (L.eq-trans direct-key (Q.key-eq g key)))
 
   image-stable : (g : Q.Ground (W.Image.spine im)) (ρ : Store.D.Env (W.Image.spine im))
     (home : Bool) (route : List Bool) →
@@ -95,6 +98,9 @@ module Saved {im p} (s : Paused im p) where
   resume g stored values home route with discreteList discreteℕ stored words | Native.read-world g (rev values)
   ... | yes _ | just (Native.world ρ) = Native.packet g O.valid source ρ home route
   ... | _ | _ = []
+
+module Saved {im p} (s : Paused im p) where
+  open Endpoint (Paused.origin s) (Paused.residual s) (K.directed (Paused.edge s)) public
 
 park-words : (im : W.Image) → List ℕ → List ℕ
 park-words im p with park im p
