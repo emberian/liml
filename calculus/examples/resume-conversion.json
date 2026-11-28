@@ -1,0 +1,5 @@
+{
+  "op": "resume-conversion",
+  "select": {"fresh": 3},
+  "extension": {"fresh": [3], "seams": [[2, 3]]}
+}

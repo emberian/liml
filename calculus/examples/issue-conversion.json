@@ -1,0 +1,10 @@
+{
+  "op": "issue-conversion",
+  "select": {"fresh": 3},
+  "extension": {
+    "fresh": [3],
+    "donors": [{"case": 3, "clock": ["swap"], "term": {"let": [{"known": [9, 77, 501]}, {"var": 1}]}}],
+    "seams": [[2, 3]]
+  },
+  "facts": [[0, 13, 100], [1, 13, 101]]
+}

@@ -78,3 +78,22 @@ Use a fresh directory for capture. The first process publishes addressed observa
 For separated issuance and delivery, use `send-capsule-query` with the owner’s `world` and `branch`. Later call `receive-capsule-query` with its `ticket`. A pending slot is bound to the target issuer and root, caller, branch, program and consumed prefix. Acceptance checks the current pin again. The owner journals the first delivery result and replays that result if the same ticket arrives twice. An obsolete delivery can be recorded as `displaced`.
 
 Admission during installation or forking only inspects the native verdict. An explicit execution turn that reaches an authorized write creates a branch-local object at its grant key in the same SQLite transaction as completion. Redelivery and a repeated execution turn leave the object at version 1. Each fork owns an independent output. This protocol assumes trusted member processes and a finite receiving cut. [Capsule source and status vocabulary](../calculus/README.md#edit-and-resume-a-carried-program) · [Durable custodian](../runtime/capsule_store.py)
+
+## Carry a conversion and deliver its actual reply
+
+```sh
+python3 examples/halfway_conversion.py --capture /tmp/liml-flight
+python3 examples/halfway_conversion.py --resume /tmp/liml-flight
+```
+
+Use a fresh directory for capture. The origin seals two key programs after they agree on their first affine coordinate. Two receiving branches install the same image and grow it by the same new case. Their pinned donors publish different callback bodies and schedules for that case. Each recipient issues an address containing the converted key, both ports, clock code and both warrant values. A reply provider can distinguish calls that reach the same port. The first process obtains both actual replies and delivers them after the destination warrant has been revoked. The second opens the receiver alone, readmits the missing fact and settles each parked branch.
+
+| Turn | Fields | Result |
+| --- | --- | --- |
+| `start-conversion` | `branch`, `count`, `request` | Captures a prefix of the open key comparison using the source vat’s current growth cut. Supply a grow-request without inline facts. |
+| `carry-conversion` (router) | `world`, `branch`, `root`, `target`, `child`, optionally `select`, `extension`, `providers`, `reply_provider` | Installs the origin's immutable frame. The receiving extension may declare new case IDs and seams. A provider pins a case to a world and callback publication root. The reply provider pins a world and reply publication root. |
+| `publish-conversion-replies` | `root`, `replies` | Publishes rows of the form `{"offer":[key,sourcePort,destPort,clockCode,sourceWarrant,destWarrant],"reply":actual}`. Each row names the full offer. |
+| `send-conversion-reply`, `receive-conversion-reply` (router) | `world` and `branch` to send, saved `ticket` to receive | Obtains the provider's pinned answer, then presents it to the issued frame in a later owner transaction. |
+| `advance` (router) | `world`, `branch` | Advances a resident with its current facts. A successful typed return is recorded once for that branch. |
+
+Callbacks use the existing `publish-callbacks` and `send-callback` / `receive-callback` turns. In the example, the two native offers have clock codes 5 and 6. Their replies are 201 and 203. Pulling them back gives 200 and 202. The donor programs return 15 and 26. Both return attempts are missing exactly `[1,13,101]` at the revoked cut. A replay of an already delivered ticket retrieves that original decision, while a new execution turn uses the repaired cut and retained answer. The resulting effect is the resident’s durable typed return. [Native source notation](../calculus/README.md#carry-a-suspended-conversion-to-another-cut) · [Complete exchange](../examples/halfway_conversion.py)

@@ -95,6 +95,23 @@ To supply a candidate from the archive itself, add `"inherit": [[2, 7]]`. This s
 
 Fresh case 9 has no seam and can supply a different continuation. In the two-vat run its donor sends `var 2 + 10` with the word `["swap", "idle"]`. The exact schedule returns 15, and the exchange schedule returns 16. Both reach port 1 with warrant 101. Between the donor's answer and delivery, the owner removes the fact admitting that warrant. The first delivery records a refusal. Restoring the fact lets a later owner turn execute the retained code. Replaying the first delivery retrieves its original refusal, and the branch journal records one completed return. The evidence in this example is a finite, owner-managed fact table in a trusted mesh. [Two-vat run](../examples/growing_request.py) · [Durable callback protocol](../runtime/growing_requests.py)
 
+## Carry a suspended conversion to another cut
+
+The example seals the comparison of `q + 1` with `1 + q` after evaluating both at zero. Its saved prefix is `[1]`. One basis observation remains because the key has one lexical variable. The receiving vat verifies that prefix against both saved programs and checks the remaining coordinate. For example, replacing the right key with `1 + q + q` in the capture source still produces `[1]`. The continuation then refuses to issue because the two keys return 2 and 3 at the unit assignment. [Key cuts and their composition](../hol/dependentFrameKeyScript.sml)
+
+```sh
+python3 -m calculus.check calculus/examples/capture-conversion.json > /tmp/liml-captured.json
+python3 -m calculus.check calculus/examples/resume-conversion.json --frame /tmp/liml-captured.json
+python3 -m calculus.check calculus/examples/issue-conversion.json --frame /tmp/liml-captured.json > /tmp/liml-issued.json
+python3 -m calculus.check calculus/examples/return-conversion.json --frame /tmp/liml-issued.json
+```
+
+The second command reports `awaiting` for case 3 and exits with status 1. Case 3 was absent from the capture. Its donor in the issue judgment supplies the clock word `["swap"]` and a callback that binds evidence 501 for statement 77 at root 9, then returns the pulled-back reply. The binding shifts the reply variable from 0 to 1. The seam to old case 2 checks both clock words and agrees with its simpler callback on every valuation. The resulting offer is `[13, 0, 1, 3, 100, 101]` (key, source port, destination port, observed clock, source warrant, destination warrant). The recipient can issue with the two warrant facts alone. The returned frame fixes the selected callback, transported warrant, observed clock and dependent result family before any reply arrives. [Suspension and issuance](../cake/dependentFrameServiceScript.sml)
+
+The last command supplies the actual destination reply, 203. The native worker admits it at `Ground(3, 13)`, pulls it back to 202 at `Ground(2, 13)`, and runs the callback in the source context. The returned value is 202. The displayed `type` is the archived open result family over that context. Remove `[1, 13, 101]` from the return cut to see `missing-facts` with just that triple. Remove `[9, 77, 501]` instead and the result names the new callback’s outstanding evidence. Issuance succeeded without that triple. Even though both callbacks compute the same value, the new source program carries an extra premise when its body runs. Passing the issued frame at another cut rechecks both endpoints, the concrete reply and the callback evidence. The entire worker image is carried in the JSON word list. Facts used by the producer belong to its historical cut and must be supplied afresh by the receiver. [Evidence selection](../hol/dependentFrameScript.sml) · [Flight wire format](../cake/dependentFlightWordsScript.sml)
+
+For a synchronous return, `resume-conversion` uses the request’s archived reply value. For an externally obtained reply, `issue-conversion` and `return-conversion` split the send and return. Without a selector or extension, opening uses the selection baked into the frame. An extension supplies a new selector (`null` asks for a plan) and can append fresh cases, donor programs and seams. Each new donor word can be materialized under `extension.schedule` (`exact` or `exchange`). The archive already contains its original scheduled words. Issuance requires a selected branch. [Authored judgments](conversion.py) · [Two-vat handoff](../examples/halfway_conversion.py)
+
 ## Synthesize a policy from what the resident can observe
 
 ```sh

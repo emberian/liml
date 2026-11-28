@@ -1,0 +1,24 @@
+{
+  "op": "capture-conversion",
+  "count": 1,
+  "request": {
+    "op": "grow-request",
+    "environment": [12],
+    "clock": {"start": 0, "prefix": [], "suffix": []},
+    "key": {
+      "from": {"add": [{"var": 0}, {"lit": 1}]},
+      "to": {"add": [{"lit": 1}, {"var": 0}]}
+    },
+    "warrant": 100,
+    "reply": 201,
+    "type": {"ground": [
+      {"add": [{"lit": 2}, {"var": 3}]},
+      {"add": [{"var": 4}, {"lit": 1}]}
+    ]},
+    "old": [{"case": 2, "clock": ["swap"], "term": {"var": 0}}],
+    "fresh": [],
+    "donors": [],
+    "seams": [],
+    "select": {"old": 2}
+  }
+}
