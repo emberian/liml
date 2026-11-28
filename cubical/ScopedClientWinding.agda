@@ -20,6 +20,7 @@ import NativeReplyWinding as History
 import ScopedOperation as O
 import ScopedOperationSource as Src
 import ScopedClientInterface as Public
+import ScopedClientGround as Ground
 
 -- Use the same finite receiving cut and the same complete clock-bearing
 -- source history under both implementations. A provider chooses which
@@ -33,49 +34,16 @@ orientation false z = - z
 required : Bool → History.Fixed → _
 required side h = History.address-of (orientation side (History.measure (fst h)))
 
-lookup : O.Operation Words
-O.Operation.Arg lookup _ = History.Fixed
-O.Operation.Reply lookup w h = ℕ
-O.Operation.next lookup w h n = n ∷ w
-O.Operation.Law lookup w h n z p = Σ[ side ∈ Bool ] M.C.Evidence (address (required side h) w) n
-
-module L = O.One M.signature lookup
-Out : Words → Type
-Out _ = ℕ
-
-method : Bool → (w : Words) (h : History.Fixed) → Src.Source M.signature (O.atEnd lookup w h) w
-method side w h = Src.ask (M.supply (required side h)) λ { (n , grant) → Src.pure (n , refl , side , grant) }
-
--- The client does not know an implementation, a particular orientation,
--- or the name of a primitive ground row. Its entire call goes through the
--- lexical argument, and it projects only the granted number.
-client : ∀ w → History.Fixed → Src.Source (O.Extend M.signature lookup) Out w
-client w h = Src.ask (inr h) (λ v → Src.pure (fst (snd v)))
-
-Installed : Type₁
-Installed = ∀ w (h : History.Fixed) → Src.Source M.signature (O.atEnd lookup w h) w
-
-link : ∀ {w} → Installed → Src.Source (O.Extend M.signature lookup) Out w → M.P.Program Out w
-link provider client = Src.compile (Src.declare lookup provider client)
-
--- An ordinary interpreter with a late-bound implementation obtains the
--- same entire primitive program for any independently loaded client.
-heap : ∀ {w} → L.Method → Src.Source (O.Extend M.signature lookup) Out w → M.P.Program Out w
-heap d c = L.close d (Src.compile c)
-
-same-machine : ∀ {w} (d : Installed) (c : Src.Source (O.Extend M.signature lookup) Out w) →
-  heap (λ w a → Src.compile (d w a)) c ≡ link d c
-same-machine d c = refl
-
-run : ∀ side w → History.Fixed → M.P.Program Out w
-run side w h = link (method side) (client w h)
-
-resolved : ∀ side w → History.Fixed → M.P.Program Out w
-resolved side w h = M.P.call (M.supply (required side h)) (λ v → M.P.ret (fst v))
-
+module Service = Ground.Scope (Cut.Allowed History.table) History.Fixed (λ _ → Bool) (λ h side → required side h)
+open Service public using (lookup; module L; Out; client; Installed; link; heap; same-machine)
+method : Bool → Installed
+method side = Service.method (λ _ → side)
+run : Bool → ∀ w → History.Fixed → M.P.Program Out w
+run side = Service.run (λ _ → side)
+resolved : Bool → ∀ w → History.Fixed → M.P.Program Out w
+resolved side = Service.resolved (λ _ → side)
 whole-run : ∀ side w h → run side w h ≡ resolved side w h
-whole-run side w h i = M.P.call (M.supply (required side h)) λ v →
-  substRefl {B = M.P.Program Out} (M.P.ret (fst v)) i
+whole-run side = Service.whole-run (λ _ → side)
 
 -- The test inspects whether the public next field will admit 88. This is
 -- the receiving vat's membership predicate on the evaluated address.
