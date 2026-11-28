@@ -235,6 +235,56 @@ Proof
   Cases_on `sf_require_with (sf_eval env) cs` >> fs[sf_require_def]
 QED
 
+Triviality sfl_eval_fault:
+  (sf_eval env e = NONE ==> ?p. sfl_absent_fields env (sfl_expr_fields env e) = {p}) /\
+  (!v. sf_eval env e = SOME v ==> sfl_absent_fields env (sfl_expr_fields env e) = {})
+Proof
+  rw[sf_eval_def,sfl_expr_fields_def] >> metis_tac[sfl_source_first_fault,sfl_absent_success]
+QED
+
+Theorem sfl_one_first_fault:
+  sf_one (sf_eval env) c = NONE ==> ?p. sfl_absent_fields env (sfl_case_fields env c) = {p}
+Proof
+  Cases_on `c` >> rename1 `SFCase tag g r q w` >>
+  Cases_on `sf_eval env g` >> simp[sf_one_def,sfl_case_fields_def]
+  >- metis_tac[sfl_eval_fault] >>
+  Cases_on `x = 0` >> simp[] >>
+  Cases_on `sf_eval env r` >> Cases_on `sf_eval env q` >> Cases_on `sf_eval env w` >>
+  imp_res_tac (CONJUNCT2 sfl_eval_fault) >>
+  simp[sfl_ground_fields_def] >> metis_tac[sfl_eval_fault]
+QED
+
+Theorem sfl_require_first_fault:
+  !cs env. sf_require env cs = NONE ==> ?p. sfl_absent_fields env (sfl_fields env cs) = {p}
+Proof
+  Induct >- simp[sf_require_def,sf_require_with_def] >> rpt gen_tac >>
+  Cases_on `sf_one (sf_eval env) h` >> simp[sfl_fields_def,sf_require_def,sf_require_with_def]
+  >- metis_tac[sfl_one_first_fault] >>
+  `sfl_absent_fields env (sfl_case_fields env h) = {}`
+      by simp[sfl_absent_none,GSYM sfl_case_present] >>
+  simp[] >> metis_tac[sf_require_def]
+QED
+
+(* Once envelope checks admit the call, unavailable identifies a single
+   blocking lexical coordinate. Satisfying it may expose a later read. *)
+Theorem sfl_gate_unavailable:
+  sf_wf (SFEdition A v cs) /\ LENGTH q = 7 /\ row = q ++ [LAST row] /\
+  so_value A (LAST row) /\ EVERY (\r. LENGTH r = 8) journal ==>
+  (sf_gate fs (SFEdition A v cs) q row journal = SFUnavailable <=>
+     ?p. sfl_absent_fields (row::journal) (sfl_fields (row::journal) cs) = {p})
+Proof
+  strip_tac >>
+  `~(~sf_wf (SFEdition A v cs) \/ LENGTH q <> 7 \/ row <> q ++ [LAST row] \/
+       ~so_value A (LAST row) \/ ~EVERY (\r. LENGTH r = 8) journal)` by metis_tac[] >>
+  pop_assum (fn th => pure_rewrite_tac[sf_gate_def,EQF_INTRO th,COND_CLAUSES]) >>
+  Cases_on `sf_require (row::journal) cs`
+  >- (pure_rewrite_tac[option_CLAUSES] >> metis_tac[sfl_require_first_fault]) >>
+  `sfl_absent_fields (row::journal) (sfl_fields (row::journal) cs) = {}`
+      by metis_tac[sfl_absent_none,sfl_require_available,IS_SOME_DEF] >>
+  pop_assum (fn th => pure_rewrite_tac[th]) >>
+  Cases_on `sf_holes fs x = []` >> simp[]
+QED
+
 Triviality sfl_filter_facts:
   !xs. (!t. MEM t xs ==> (MEM t fs <=> MEM t gs)) ==>
     FILTER (\t. ~MEM t fs) xs = FILTER (\t. ~MEM t gs) xs
