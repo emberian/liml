@@ -1,6 +1,7 @@
 Theory interactionResidentReplayWire
 Ancestors
   interactionResidentReplay interactionResidentCodec interactionResidentWords
+  interactionResidentProtocolCodec interactionResidentProtocol
   interactionResidentParts interactionResident list pair option
 
 (* The approving cut names both the source control and the complete message.
@@ -46,18 +47,38 @@ Definition rrx_audit_words_def:
       (λ(code,allowed,tape). rrx_result (rrt_audit code entry allowed tape)) ws
 End
 
+(* The input certificate can come from an untrusted graph search. A decoded
+   relation that fails closure has its own answer, distinct from bad framing,
+   an invalid private machine or a starting cut outside either table. *)
+Definition rrx_cert_result_def:
+  rrx_cert_result pc world (code,pub,rel) =
+    if rr_valid code /\ pc < LENGTH code /\ world < LENGTH pub then
+      if rrp_cert code pub rel pc world then [1n] else [0]
+    else []
+End
+
+Definition rrx_cert_words_def:
+  rrx_cert_words pc world words =
+    rrc_whole (ird_pair ird_code (ird_pair rrpc_get rrpc_get_cert))
+      (rrx_cert_result pc world) words
+End
+
 Definition rrx_wire_def:
   rrx_wire [] = rrc_wire [] /\
   rrx_wire (opcode::rest) =
     if opcode = 5 then (case rest of [] => [] | entry::ws => rrx_replay_words entry ws)
     else if opcode = 6 then (case rest of [] => [] | entry::ws => rrx_audit_words entry ws)
+    else if opcode = 7 then
+      (case rest of pc::world::ws => rrx_cert_words pc world ws | _ => [])
     else rrc_wire (opcode::rest)
 End
 
 Theorem rrx_base:
   rrx_wire [] = rrc_wire [] /\
-  (!opcode ws. opcode <> 5 /\ opcode <> 6 ==> rrx_wire (opcode::ws) = rrc_wire (opcode::ws)) /\
-  rrx_wire [0] = [18;1] /\ rrx_wire [5] = [] /\ rrx_wire [6] = []
+  (!opcode ws. opcode <> 5 /\ opcode <> 6 /\ opcode <> 7 ==>
+     rrx_wire (opcode::ws) = rrc_wire (opcode::ws)) /\
+  rrx_wire [0] = [18;1] /\ rrx_wire [5] = [] /\ rrx_wire [6] = [] /\
+  rrx_wire [7] = [] /\ !pc. rrx_wire [7;pc] = []
 Proof simp[rrx_wire_def,rrc_wire_def]
 QED
 
@@ -163,4 +184,63 @@ Proof
       (code,allowed,tape)` by simp[iwr_pair_def] >>
   pop_assum (fn th => pure_rewrite_tac[th]) >>
   simp[rrx_wire_def,rrx_audit_words_def,rrx_whole_trailing,rrx_audit_codec]
+QED
+
+Triviality rrx_cert_parse:
+  ird_pair ird_code (ird_pair rrpc_get rrpc_get_cert) xs = SOME ((c,pub,rel),tail) <=>
+  rrpc_valid pub /\ xs = iwr_code c ++ (rrpc_put pub ++ (rrpc_put_cert rel ++ tail))
+Proof
+  simp[ird_pair_def,AllCaseEqs(),EXISTS_PROD,
+       REWRITE_RULE[ird_exact_def] ird_code_exact,rrpc_get_exact,
+       REWRITE_RULE[ird_exact_def] rrpc_get_cert_exact] >> metis_tac[APPEND_ASSOC]
+QED
+
+Triviality rrx_cert_dispatch:
+  rrx_wire (7::pc::w::xs) = rrc_whole
+    (ird_pair ird_code (ird_pair rrpc_get rrpc_get_cert)) (rrx_cert_result pc w) xs
+Proof simp[rrx_wire_def,rrx_cert_words_def]
+QED
+
+Theorem rrx_cert_round:
+  rrpc_valid pub ==>
+  rrx_wire (7::pc::w::(iwr_code c ++ (rrpc_put pub ++ rrpc_put_cert rel))) =
+    rrx_cert_result pc w (c,pub,rel)
+Proof
+  strip_tac >>
+  `ird_pair ird_code (ird_pair rrpc_get rrpc_get_cert)
+    (iwr_code c ++ (rrpc_put pub ++ rrpc_put_cert rel)) = SOME ((c,pub,rel),[])`
+    by simp[rrx_cert_parse] >>
+  pure_rewrite_tac[rrx_cert_dispatch,rrc_whole_def] >>
+  qpat_x_assum `ird_pair _ _ _ = SOME _` (fn th => pure_rewrite_tac[th]) >> simp[]
+QED
+
+Triviality rrx_cert_result_cons:
+  rrx_cert_result pc w (c,pub,rel) = tag::out <=>
+  rr_valid c /\ pc < LENGTH c /\ w < LENGTH pub /\
+  tag = (if rrp_cert c pub rel pc w then 1 else 0) /\ out = []
+Proof simp[rrx_cert_result_def] >> rw[] >> metis_tac[]
+QED
+
+(* No assumption on bytes coming from the proposer. This is also the
+   inversion principle for a structurally well-formed negative certificate. *)
+Theorem rrx_cert_exact:
+  rrx_wire (7::pc::w::xs) = tag::out <=>
+    ?c pub rel. rrpc_valid pub /\ xs = iwr_code c ++ (rrpc_put pub ++ rrpc_put_cert rel) /\
+      rr_valid c /\ pc < LENGTH c /\ w < LENGTH pub /\
+      tag = (if rrp_cert c pub rel pc w then 1 else 0) /\ out = []
+Proof
+  simp[rrx_wire_def,rrx_cert_words_def,rrc_whole_def,AllCaseEqs(),EXISTS_PROD,
+       NULL_EQ,rrx_cert_result_cons,rrx_cert_parse] >> metis_tac[]
+QED
+
+Theorem rrx_cert_malformed:
+  rrx_wire (7::pc::w::xs) = [] <=>
+   ~?c pub rel. rrpc_valid pub /\ xs = iwr_code c ++ (rrpc_put pub ++ rrpc_put_cert rel) /\
+     rr_valid c /\ pc < LENGTH c /\ w < LENGTH pub
+Proof
+  eq_tac
+  >- (rpt strip_tac >> gvs[rrx_cert_round,rrx_cert_result_def,Excl "APPEND_ASSOC"] >>
+      BasicProvers.every_case_tac >> gvs[]) >>
+  strip_tac >> Cases_on `rrx_wire (7::pc::w::xs)` >> simp[] >>
+  qpat_x_assum `rrx_wire _ = _::_` (strip_assume_tac o REWRITE_RULE[rrx_cert_exact]) >> metis_tac[]
 QED
