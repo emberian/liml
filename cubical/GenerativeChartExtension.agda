@@ -5,6 +5,7 @@ open import Cubical.Foundations.Prelude
 open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; equivΠCod; invEq; invEquiv; secEq; retEq; equivEq)
 open import Cubical.Foundations.Equiv.Properties using (congEquiv)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
+open import Cubical.Foundations.GroupoidLaws using (lUnit; rUnit; assoc; cong-∙)
 open import Cubical.Foundations.Path using (PathPIsoPath; compPathlEquiv; compPathrEquiv)
 open import Cubical.Foundations.Univalence using (univalence)
 open import Cubical.Data.Sigma.Properties using (ΣPath≃PathΣ; Σ-cong-equiv-fst; Σ-cong-equiv-snd)
@@ -46,6 +47,41 @@ module Relative {A : Type ℓ} {B : Type ℓ′} {X Y : Type ℓ″}
     (inputs a ≡ inputs b) ≃ (output a ≡ output b)
   old-identifications (whole , saved) a b = congEquiv whole
     ∙ₑ compPathlEquiv (sym (saved a)) ∙ₑ compPathrEquiv (saved b)
+
+-- A saved chart can cross successive reindexings. Keep the most recent
+-- chart and compose its two paths of agreement. Associativity below is
+-- equality of the entire repair record rather than just its final map.
+module Composition {u v} where
+  private variable
+    X X′ X″ X‴ : Type u
+    Y Y′ Y″ Y‴ : Type v
+
+  idle : (old : X ≃ Y) → Along old (λ x → x) (λ y → y)
+  idle old = old , λ _ → refl
+
+  chain : {old : X ≃ Y} {i₁ : X → X′} {j₁ : Y → Y′} →
+    (i₂ : X′ → X″) (j₂ : Y′ → Y″) (r : Along old i₁ j₁) →
+    Along (r .fst) i₂ j₂ → Along old (λ x → i₂ (i₁ x)) (λ y → j₂ (j₁ y))
+  chain _ j₂ (middle , first) (last , second) = last , λ x → second _ ∙ cong j₂ (first x)
+
+  unit-left : {old : X ≃ Y} (i₁ : X → X′) (j₁ : Y → Y′) (r : Along old i₁ j₁) →
+    chain {old = old} {i₁ = λ x → x} {j₁ = λ y → y} i₁ j₁ (idle old) r ≡ r
+  unit-left i₁ j₁ (c , valid) s = c , λ x → rUnit (valid x) (~ s)
+
+  unit-right : {old : X ≃ Y} {i₁ : X → X′} {j₁ : Y → Y′} (r : Along old i₁ j₁) →
+    chain {old = old} {i₁} {j₁} (λ x → x) (λ y → y) r (idle (r .fst)) ≡ r
+  unit-right (c , valid) s = c , λ x → lUnit (valid x) (~ s)
+
+  associate : {old : X ≃ Y} {i₁ : X → X′} {j₁ : Y → Y′}
+    (i₂ : X′ → X″) (j₂ : Y′ → Y″) (i₃ : X″ → X‴) (j₃ : Y″ → Y‴)
+    (r : Along old i₁ j₁) (s : Along (r .fst) i₂ j₂) (t : Along (s .fst) i₃ j₃) →
+    chain {old = old} {λ x → i₂ (i₁ x)} {λ y → j₂ (j₁ y)} i₃ j₃
+      (chain {old = old} {i₁} {j₁} i₂ j₂ r s) t ≡
+    chain {old = old} {i₁} {j₁} (λ x → i₃ (i₂ x)) (λ y → j₃ (j₂ y)) r
+      (chain {old = r .fst} {i₂} {j₂} i₃ j₃ s t)
+  associate {i₁ = i₁} i₂ j₂ i₃ j₃ (c , first) (d , second) (e , third) s =
+    e , λ x → (cong (third (i₂ (i₁ x)) ∙_) (cong-∙ j₃ (second (i₁ x)) (cong j₂ (first x)))
+               ∙ assoc (third (i₂ (i₁ x))) (cong j₃ (second (i₁ x))) (cong j₃ (cong j₂ (first x)))) s
 
 -- For split growth compare the new cases and fresh labels explicitly.
 Extension : (A ≃ B) → (C : Type ℓ″) → (D : Type ℓ‴) → Type _

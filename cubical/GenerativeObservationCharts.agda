@@ -4,7 +4,7 @@ module GenerativeObservationCharts where
 open import Cubical.Foundations.Prelude
 open import Cubical.Foundations.Equiv using (_≃_; equivEq; idEquiv; invEquiv; invEq; retEq; isPropIsEquiv; _∙ₑ_; equivΠCod)
 open import Cubical.Foundations.Equiv.Properties using (congEquiv)
-open import Cubical.Foundations.Path using (compPathrEquiv)
+open import Cubical.Foundations.Path using (compPathlEquiv; compPathrEquiv)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Data.Sigma.Properties using (Σ≡PropEquiv)
 open import Cubical.Data.Bool using (Bool; false; true; false≢true)
@@ -12,6 +12,28 @@ open import Cubical.Data.Empty.Base using (⊥)
 open import Cubical.Data.Unit.Base using (Unit; Unit*; tt; tt*)
 import GenerativeObservationDispatch
 import TwoPort as Ports
+
+-- A responding fiber may itself depend on the cut. At an arbitrary
+-- clock the grant is exactly a higher square between the input action
+-- and the answer action, evaluated at every possible original witness.
+module Moving {ℓ ℓ′ ℓ″} {X : Type ℓ} (F : X → Type ℓ′) (G : X → Type ℓ″) where
+  Chart : X → Type (ℓ-max ℓ′ ℓ″)
+  Chart k = F k ≃ G k
+
+  Commutes : {k j : X} (p : k ≡ j) → Chart k → Chart j → Type (ℓ-max ℓ′ ℓ″)
+  Commutes {k} p c d = (x : F k) → subst G p (c .fst x) ≡ d .fst (subst F p x)
+
+  exact : {k j : X} (p : k ≡ j) (c : Chart k) (d : Chart j) →
+    PathP (λ i → Chart (p i)) c d ≃ Commutes p c d
+  exact {k} p c = J motive base p
+    where
+    motive : (j : X) → k ≡ j → Type (ℓ-max ℓ′ ℓ″)
+    motive j r = (d : Chart j) → PathP (λ i → Chart (r i)) c d ≃ Commutes r c d
+    base : motive k refl
+    base d = invEquiv (Σ≡PropEquiv isPropIsEquiv) ∙ₑ
+      isoToEquiv (iso funExt⁻ funExt (λ _ → refl) (λ _ → refl)) ∙ₑ
+      equivΠCod (λ x → compPathlEquiv (substRefl {B = G} (c .fst x)) ∙ₑ
+        compPathrEquiv (cong (d .fst) (sym (substRefl {B = F} x))))
 
 -- A specific installed labeling is a capability that permits an
 -- observable answer. The action of a clock on that capability is forced
@@ -44,15 +66,8 @@ module Labeling {ℓ ℓ′ ℓ″} {X : Type ℓ} (F : X → Type ℓ′) (Y : 
   -- to ordinary function extensionality, retaining higher repairs.
   chart-lines : {k j : X} (p : k ≡ j) (c : Chart k) (d : Chart j) →
     PathP (λ i → Chart (p i)) c d ≃ ((x : F k) → c .fst x ≡ d .fst (subst F p x))
-  chart-lines {k} p c = J motive base p
-    where
-    motive : (j : X) → k ≡ j → Type (ℓ-max ℓ′ ℓ″)
-    motive j r = (d : Chart j) →
-      PathP (λ i → Chart (r i)) c d ≃ ((x : F k) → c .fst x ≡ d .fst (subst F r x))
-    base : motive k refl
-    base d = invEquiv (Σ≡PropEquiv isPropIsEquiv) ∙ₑ
-      isoToEquiv (iso funExt⁻ funExt (λ _ → refl) (λ _ → refl)) ∙ₑ
-      equivΠCod (λ x → compPathrEquiv (cong (d .fst) (sym (substRefl {B = F} x))))
+  chart-lines p c d = Moving.exact F (λ _ → Y) p c d ∙ₑ equivΠCod (λ x →
+    compPathlEquiv (sym (transportRefl (c .fst x))))
 
   exact : {k : X} (p : k ≡ k) (c : Chart k) →
     PathP (λ i → Chart (p i)) c c ≃ ((x : F k) → subst F p x ≡ x)
