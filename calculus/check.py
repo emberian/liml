@@ -269,7 +269,7 @@ def main():
         if args.frame is not None:
             key = {"resume-conversion": "frame", "issue-conversion": "frame",
                    "return-conversion": "issued", "seal-coordinate": "issued",
-                   "return-coordinate": "frame"}.get(judgment.get("op"))
+                   "return-coordinate": "frame", "observe-coordinate": "frame"}.get(judgment.get("op"))
             if judgment.get("op") == "receive-fields":
                 key = "issued" if "schema" in judgment else "archive"
             if key is None or key in judgment:

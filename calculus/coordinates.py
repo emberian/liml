@@ -7,7 +7,7 @@ from calculus.requests import case_pairs, profile, ticket_receipt
 from runtime.language import decimal_integer
 
 
-COORDINATE_OPS = frozenset(("seal-coordinate", "return-coordinate"))
+COORDINATE_OPS = frozenset(("seal-coordinate", "return-coordinate", "observe-coordinate"))
 
 
 class _Readout(NamedTuple):
@@ -164,12 +164,19 @@ def coordinate_packet(doc):
         facts = sequence(doc.get("facts", []), "facts")
         return [34, 0, len(facts), *profile(facts), *image]
 
-    fields(doc, ["op", "frame", "observations"], ["facts"])
+    required = ["op", "frame", "observations"]
+    if op == "observe-coordinate":
+        required.append("observer")
+    fields(doc, required, ["facts"])
     frame = _words(doc["frame"], "sealed coordinate frame")
     observed = _observations(doc["observations"])
     facts = sequence(doc.get("facts", []), "facts")
-    return [34, 1, len(observed), len(facts), *(n for pair in observed for n in pair),
-            *profile(facts), *frame]
+    opening = [1, len(observed), len(facts), *(n for pair in observed for n in pair),
+               *profile(facts), *frame]
+    if op == "observe-coordinate":
+        code = readout_words(doc["observer"])
+        return [35, len(code), *code, *opening]
+    return [34, *opening]
 
 
 def _issued_from_frame(image):
@@ -189,7 +196,35 @@ def _issued_from_frame(image):
     return image[pos:]
 
 
+def _optional_readout(reply, pos):
+    if pos < len(reply):
+        if reply[pos] == 0:
+            return None, pos + 1
+        if reply[pos] == 1 and pos + 1 < len(reply):
+            return reply[pos + 1], pos + 2
+    raise RuntimeError("invalid optional readout in coordinate observer result")
+
+
+def _observer_verdict(reply):
+    if reply[:1] == [14]:
+        value, end = _optional_readout(reply, 1)
+        if end == len(reply):
+            return dict(accepted=True, status="common", value=value)
+    if reply[:1] == [15] and len(reply) >= 5:
+        first = reply[1]
+        old_first, pos = _optional_readout(reply, 2)
+        if pos < len(reply):
+            second = reply[pos]
+            old_second, end = _optional_readout(reply, pos + 1)
+            if end == len(reply) and first != second and old_first != old_second:
+                return dict(accepted=False, status="conflict", witnesses=[
+                    dict(candidate=first, value=old_first), dict(candidate=second, value=old_second)])
+    raise RuntimeError("unexpected coordinate observer result from the worker")
+
+
 def coordinate_verdict(doc, reply):
+    if doc["op"] == "observe-coordinate" and (reply == [6, 0] or any(type(n) is not int or n < 0 for n in reply)):
+        raise RuntimeError("invalid coordinate observer result")
     if reply == [0]:
         return dict(accepted=False, status="refused")
     if reply == [2]:
@@ -201,9 +236,11 @@ def coordinate_verdict(doc, reply):
         frame = reply[1:]
         return dict(accepted=True, status="sealed", frame=frame, scope=frame[1],
                     coordinate_key=coordinate_key(frame))
+    if doc["op"] in ("return-coordinate", "observe-coordinate") and reply == [12]:
+        return dict(accepted=False, status="empty-fiber", candidates=[])
+    if doc["op"] == "observe-coordinate":
+        return _observer_verdict(reply)
     if doc["op"] == "return-coordinate":
-        if reply == [12]:
-            return dict(accepted=False, status="empty-fiber", candidates=[])
         if reply[:1] == [13] and len(reply) >= 3 and len(reply) == 3 + reply[1] + reply[2]:
             stop = 3 + reply[1]
             return dict(accepted=False, status="ambiguous", candidates=reply[3:stop],
