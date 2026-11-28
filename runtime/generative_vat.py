@@ -1,6 +1,6 @@
 """Durable custody of an issued generative frame and one selected incoming reply."""
 from calculus.notation import fields, nat, sequence
-from . import generative_cursor_store, generative_grants as grants, generative_publication as publication, scoped_store
+from . import generative_cursor_store, generative_grants as grants, generative_publication as publication, generative_trace, scoped_store
 from .capsule_store import digest, packed
 from .environment_queries import LeafAnswer
 from .environment_witness import insert
@@ -11,6 +11,7 @@ from .vat import ExpiredCut, Refused
 KIND = "generative-offer/1"
 ARCHIVE = "generative-seal/1"
 COMPONENTS = {"key": 1, "destination": 2, "incoming": 3, "returned": 4, "callback": 5, "clock": 6}
+SIGNATURES = dict.fromkeys(COMPONENTS, ("Nat", "Nat")) | generative_trace.SIGNATURES
 OPS = generative_cursor_store.OPS | frozenset({"publish-generative-source", "issue-generative", "select-generative", "reissue-generative",
                  "generative-info", "explain-generative", "question-generative", "answer-generative", "recall-generative",
                  "deliver-generative", "seal-generative", "install-generative"})
@@ -347,7 +348,7 @@ def _bound(store, spec):
     fields(spec, ["world", "branch", "component"], ["ticket", "selection"])
     if ("ticket" in spec) == ("selection" in spec):
         raise Refused("a generative query requires one receiving ticket or callback selection")
-    if nat(spec["world"]) != store.world or not isinstance(spec["component"], str) or spec["component"] not in COMPONENTS:
+    if nat(spec["world"]) != store.world or not isinstance(spec["component"], str) or spec["component"] not in SIGNATURES:
         raise Refused("expected a generative receipt component at this vat")
     branch = nat(spec["branch"])
     state = _state(store, branch)
@@ -375,10 +376,14 @@ def _leaf(store, branch, state, observed, argument, component):
 def bind(store, graph, row, cache):
     fields(row, ["query", "generative"])
     name, spec = row["query"], row["generative"]
-    if not isinstance(name, str) or name not in graph.leaves or graph.signatures[name] != ("Nat", "Nat"):
-        raise Refused("a generative receipt component requires a Nat to Nat query")
+    component = spec.get("component") if isinstance(spec, dict) else None
+    if (not isinstance(name, str) or name not in graph.leaves or not isinstance(component, str)
+            or graph.signatures[name] != SIGNATURES.get(component)):
+        raise Refused("the generative query signature differs from its declared projection")
     def read(argument):
         branch, state = _bound(store, spec)
+        if component in generative_trace.SIGNATURES:
+            return generative_trace.read(state, _selection(store, branch, state), component, argument)
         pin = digest(_ticket(store, branch, state))
         if pin not in cache:
             # This is a fresh read from the owner, original program and realized claims.
@@ -401,7 +406,11 @@ def confirm_cut(store, image):
             continue
         spec = bindings[name]
         branch, state = _bound(store, spec)
-        leaf = _leaf(store, branch, state, state["observed"], arg, spec["component"])
+        component = spec["component"]
+        if component in generative_trace.SIGNATURES:
+            leaf = generative_trace.read(state, _selection(store, branch, state), component, arg)
+        else:
+            leaf = _leaf(store, branch, state, state["observed"], arg, component)
         node = nodes[(prefix + name, packed(arg))]
         now = None if leaf is None else [leaf.value, list(leaf.origin)]
         then = None if node["value"] is None else [node["value"], node.get("origin")]
