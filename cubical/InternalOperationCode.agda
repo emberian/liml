@@ -2,7 +2,9 @@
 module InternalOperationCode where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
-open import Cubical.Foundations.Equiv using (_≃_)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_)
+open import Cubical.Foundations.Equiv.Properties using (congEquiv)
+open import Cubical.HITs.SetQuotients.Base using ([_])
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Univalence using (ua; uaβ)
 open import Cubical.Data.Unit.Base using (Unit*; tt*)
@@ -391,3 +393,42 @@ module Diagonal (E : L.Ctx → Type) (Ticket : Type) (B : Basis (OpCode E L.∅)
     where
     rejects : RejectsSelf c
     rejects receipt = fst (claims c) receipt receipt
+
+-- Map an author's raw descriptor into the presentation by quotienting
+-- each pure term where it occurs. The distinguishing structural and
+-- chart paths are inherited from that very same descriptor.
+present : ∀ {E Γ} → OpCode E Γ → Presented E Γ
+present = Mapping.code {T = L.Term} {U = Canon.Presented} [_]
+
+module Canonical where
+  private
+    module F = Mapping {T = L.Term} {U = Canon.Presented} [_]
+    module G = Mapping {T = Canon.Presented} {U = L.Nf} Canon.canonical
+    module N = Mapping {T = L.Term} {U = L.Nf} L.nf
+
+    families : ∀ {Γ a} (A : Family L.Term Γ a) → G.family (F.family A) ≡ N.family A
+    families name = refl
+    families scalar = refl
+    families (reply t) = refl
+    families (pi a b) = cong₂ pi (families a) (families b)
+    families (sigma a b) = cong₂ sigma (families a) (families b)
+
+    laws : ∀ {E Γ} (q : Law L.Term E Γ) → G.law (F.law q) ≡ N.law q
+    laws allow = refl
+    laws deny = refl
+    laws (ground k t) = refl
+    laws (equal l r) = refl
+    laws (follows n) = refl
+    laws (badge c) = refl
+    laws (both l r) = cong₂ both (laws l) (laws r)
+    laws (either l r) = cong₂ either (laws l) (laws r)
+    laws (foreign e) = refl
+
+  computes : ∀ {E Γ} (c : OpCode E Γ) → fst classification (present c) ≡ normalize c
+  computes (fields a b d l) i = fields (families a i) (families b i) (L.nf d) (laws l i)
+
+  -- The base equality carries every intermediate code path. No discreteness
+  -- of chart transitions or of the primitive instruction family is assumed.
+  complete : ∀ {E Γ} (c d : OpCode E Γ) → (present c ≡ present d) ≃ (normalize c ≡ normalize d)
+  complete c d = congEquiv {x = present c} {y = present d} classification ∙ₑ
+    Cubical.Foundations.Univalence.pathToEquiv (λ i → computes c i ≡ computes d i)
