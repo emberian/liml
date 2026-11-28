@@ -6,6 +6,7 @@ import InteractionSocket
 import InteractionArchive
 import InteractionCompilation
 import InteractionHandler
+import InteractionHandlerFusion
 import InteractionOccurrenceLive
 import InteractionLocality
 import InteractionDerivative
@@ -19,6 +20,7 @@ module Socket = InteractionSocket.Socket
 module Portable = InteractionArchive.Portable
 module Compilation = InteractionCompilation
 module Handlers = InteractionHandler
+module Fuse = InteractionHandlerFusion.Compose
 module Occurrences = InteractionOccurrenceLive
 module Separate = InteractionLocality.Split
 module Edits = InteractionDerivative

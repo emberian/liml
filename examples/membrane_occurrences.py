@@ -4,6 +4,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cake.interactionNetBackend import CheckedRouting
 from examples import membrane_vats as vats
 from runtime import json_words
 from runtime.interaction_net import InteractionNet
@@ -63,11 +64,14 @@ def consume(net, expected, count):
     return received
 
 
-def run(directory):
+def run(directory, admission=None):
+    if admission is None:
+        with CheckedRouting() as checked:
+            return run(directory, checked)
     start, trace = record(directory)
     # Historical replay uses only the receiving vat's durable journal.
     with Mesh(vats.members(directory, (vats.SCREEN,))) as mesh:
-        net = InteractionNet(lambda _: False, origin="lens-screen")
+        net = InteractionNet(lambda _: False, origin="lens-screen", admission=admission)
         net.node("count", "count", kind="words")
         install(net, start)
         reader = watch(mesh, net, start)
@@ -83,7 +87,7 @@ def run(directory):
 
         # The denied value has been reoffered. Its retry is already queued
         # in the saved graph when this reader acquires a receiving grant.
-        net = InteractionNet.resume(saved, lambda _: True)
+        net = InteractionNet.resume(saved, lambda _: True, admission=admission)
         reader = watch(mesh, net, start)
         vats.expect(reader.pump(limit=1), "pending")
         if net.pending() != 1:

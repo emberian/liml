@@ -4,6 +4,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cake.interactionNetBackend import CheckedRouting
 from examples import membrane_vats as vats
 from runtime import json_words
 from runtime.interaction_net import InteractionNet
@@ -15,8 +16,8 @@ from runtime.vat import Refused
 FACES = ((0, "frozen", "words"), (2, "citation", "words"), ("value", "proposal", "nat"))
 
 
-def screen():
-    net = InteractionNet(lambda route: True, origin="cockpit")
+def screen(admission=None):
+    net = InteractionNet(lambda route: True, origin="cockpit", admission=admission)
     for _, sink, kind in FACES:
         net.node(sink, "hold", kind=kind)
     net.node("answer", "word", index=7)
@@ -46,13 +47,13 @@ def draw(net, projector, expected_changes):
     return patches
 
 
-def resume_with_pending(mesh, snapshot):
+def resume_with_pending(mesh, snapshot, admission=None):
     """Resume a cockpit after its queued withdrawal was overtaken by a new reading."""
     def watch(net):
         bindings = {net.route(sink): selector for selector, sink, _ in FACES}
         return MembraneProjector(mesh, net, vats.SCREEN, vats.BRANCH, bindings)
 
-    shadow = InteractionNet.resume(snapshot, lambda route: True)
+    shadow = InteractionNet.resume(snapshot, lambda route: True, admission=admission)
     projector = watch(shadow)
     vats.publish(mesh, vats.LENS, 2, vats.LENS_EMPTY, [])
     vats.expect(mesh.poll_membrane(vats.SCREEN, vats.BRANCH, 2), "absent")
@@ -62,15 +63,18 @@ def resume_with_pending(mesh, snapshot):
     saved = shadow.snapshot()
     vats.publish(mesh, vats.LENS, 3, vats.LENS_LAST, [[vats.LENS_METHOD, 41, 100]])
     latest = vats.expect(mesh.poll_membrane(vats.SCREEN, vats.BRANCH, 2), "ready", value=100)
-    restored = InteractionNet.resume(saved, lambda route: True)
+    restored = InteractionNet.resume(saved, lambda route: True, admission=admission)
     draw(restored, watch(restored), 2)
     if restored.value("proposal") != 100 or restored.value("citation") != tuple(latest["observations"][2]):
         raise ValueError("a queued withdrawal outlived a fresh reading on the restored graph")
 
 
-def run(directory):
+def run(directory, admission=None):
+    if admission is None:
+        with CheckedRouting() as checked:
+            return run(directory, checked)
     frozen = vats.prepare(directory)
-    net = screen()
+    net = screen(admission)
     with Mesh(vats.members(directory, (vats.SCREEN, vats.LAB))) as mesh:
         def poll(index):
             return mesh.poll_membrane(vats.SCREEN, vats.BRANCH, index)
@@ -129,7 +133,7 @@ def run(directory):
         net.advance()
         if net.value("citation") != tuple(final["observations"][2]):
             raise ValueError("a stale route cleared the copied screenshot")
-        resume_with_pending(mesh, before_carry)
+        resume_with_pending(mesh, before_carry, admission)
     return {"patches": patches, "cited_row": list(net.value("citation")),
             "carried_branch": vats.COPY, "proposal": net.value("proposal")}
 
