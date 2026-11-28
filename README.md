@@ -6,6 +6,8 @@ A resident can ask another world a question, inspect both the answer and the que
 
 A saved continuation may depend on every answer that brought it to its current cut. The resident calculus gives that continuation a source telescope, lets another resident reconstruct it, and describes which evidence a change of fiber requires. The [metatheory](METATHEORY.md) starts with the formation rules and derives composition, suspension and reconstruction. The [ground-language reference](calculus/README.md) explains how to check and execute an authored program with the packaged CakeML worker.
 
+A request key can change while the program is waiting for its reply. The source transports the warrant to the new key and moves the reply back into the saved continuation. The native worker exposes the chosen clock schedule to that continuation. [Equations and execution](EQUATIONS.md) · [Run a converted request](calculus/README.md)
+
 ## Try changing the instrument
 
 From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make. The packaged CakeML kernel links locally on supported arm64 and x86-64 hosts.

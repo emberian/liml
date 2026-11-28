@@ -3,7 +3,6 @@ module ConversionWitness where
 
 open import Cubical.Foundations.Prelude hiding (Sub; empty)
 import DependentSyntax
-import PureLayer
 
 module Reify {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   open DependentSyntax.Language X F
@@ -19,10 +18,28 @@ module Reify {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   boundary {G = G} {u = u} a p =
     transport (λ i → Tm G (λ g → u g ≡ p g i) (λ g j → p g (i ∧ j))) (pathRefl a)
 
-  -- sound recurses on every Conv rule, including betaCoe's substRefl.
+  private
+    atom-program : {A : Fam G} {u v : Section A} {a : Tm G A u} {b : Tm G A v} →
+                   (r : PrimitiveRule G a b) → Tm G (λ g → u g ≡ v g) (rule-sound r)
+    atom-program {G = G} {v = v} {b = b} r =
+      transport (λ i → Tm G (λ g → rule-sound r g (~ i) ≡ v g)
+                            (λ g j → rule-sound r g ((~ i) ∨ j))) (pathRefl b)
+
+    resident-path : ConvTree.Motive (ℓ-suc ℓ)
+    resident-path {G , A} {x} {y} e = Tm G (λ g → fst x g ≡ fst y g) (sound e)
+
+    witness-algebra : ConvTree.Algebra resident-path
+    ConvTree.Algebra.unit-case witness-algebra x = pathRefl (snd x)
+    ConvTree.Algebra.inv-case witness-algebra e p = pathSym p
+    ConvTree.Algebra.seq-case witness-algebra e f p q = pathThen p q
+    ConvTree.Algebra.primitive-case witness-algebra r = atom-program r
+    ConvTree.Algebra.sub-case witness-algebra (D , s , σ) e p = inst p σ
+
+  -- Structural interpretation treats primitive computations uniformly by
+  -- moving reflexivity of their reduct along the specified computation path.
   reflect : {A : Fam G} {u v : Section A} {a : Tm G A u} {b : Tm G A v} →
             (e : Conv G a b) → Tm G (λ g → u g ≡ v g) (sound e)
-  reflect {a = a} e = boundary a (sound e)
+  reflect = ConvTree.fold witness-algebra
 
   -- These two forms retain the explicit source path constructors. Their
   -- indices are definitionally the action of the composed/reindexed rule.
@@ -141,22 +158,14 @@ module Reify {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
                        (lam (tyInst aT σ) (inst body (liftSub {A = A} σ)))
     instLamD dom body σ = proved (instLam dom body σ) (pathRefl (inst (lam dom body) σ))
 
-  module Observe where
-    open import Cubical.Data.Bool.Base using (Bool; true; false)
-    open import Cubical.Data.Bool.Properties using (true≢false)
-    open import Cubical.Data.Empty.Base using (⊥)
-    open PureLayer.Presentation X F using (Sort; Shape; tmS; node-inst; unroll)
+  -- The compiler's object constructors are visible without examining its premises.
+  reflect-composition : {A : Fam G} {u v w : Section A}
+                        {a : Tm G A u} {b : Tm G A v} {c : Tm G A w}
+                        (e : Conv G a b) (f : Conv G b c) →
+                        reflect (through e f) ≡ pathThen (reflect e) (reflect f)
+  reflect-composition e f = refl
 
-    private
-      reindexed? : {s : Sort} → Shape s → Bool
-      reindexed? node-inst = true
-      reindexed? _ = false
-
-    -- Identity reindexing acts by exactly the same clock path, but a source
-    -- inspector sees the explicit inst in the proof sent by the producer.
-    identity-reindex-visible : {G : Type ℓ} {A : Fam G} {u : Section A}
-                               (a : Tm G A u) →
-      program (Rules.reindexD G ident (Rules.reflD G a)) ≡ program (Rules.reflD G a) → ⊥
-    identity-reindex-visible {G = G} {u = u} a h =
-      true≢false (cong (λ t → reindexed? (fst (unroll {s = sort} t))) h)
-      where sort = tmS G (λ g → u g ≡ u g) (λ _ → refl)
+  reflect-substitution : {A : Fam D} {u v : Section A} {a : Tm D A u} {b : Tm D A v}
+                         {s : G → D} (σ : Sub G D s) (e : Conv D a b) →
+                         reflect (reindexConv σ e) ≡ inst (reflect e) σ
+  reflect-substitution σ e = refl

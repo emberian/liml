@@ -66,6 +66,10 @@ A resident can also request a lower-universe code and use a typed resolver to as
 
 A simultaneous presentation across contexts would need a conversion of a request key to change the types of its warrant, reply, route and continuation coherently under substitution. The request-equality theorem gives those semantic boundary data. A syntax that generates all the intended equations together, its normalization theorem and a decision procedure for its judgmental conversion remain open. A concrete custodian is responsible for providing the finite profile that the native checker consumes. Candle checks its statements and the vat checks authority at use. The higher semantics supplies source judgments about what a custodian would have to implement.
 
+## Equations inside an image
+
+The [equational calculus](EQUATIONS.md) gives the normalization theorems and their scope, the action of conversion on a dependent request, and the native callback interface. It also describes the generated higher inductive-inductive syntax and its reflective tower. [Public metatheory](cubical/Resident.agda)
+
 ## Build
 
 Use the HOL4 and CakeML settings in the [repository build instructions](README.md#recheck-the-proof-and-compiler-boundaries). Set `AGDA` to Agda 2.8.0 and `CUBICAL_DIR` to the cubical v0.9 source directory (or register that library locally). `make metatheory` checks all HOL4 theories, checks the CakeML translation against the shipped compiler input, and checks the safe cubical modules. The public ground checker runs with the packaged native worker through `python3 -m calculus.check`.

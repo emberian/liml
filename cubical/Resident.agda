@@ -38,3 +38,36 @@ module Persistent = PersistentImage.Persistent
 module Presentation = PresentedImage.At
 module RawAlgebra = LanguageInitiality.Fixed
 module Universe = ResidentUniverse.Hierarchy
+
+-- Equations, their executable fragments and the syntax visible to a resident.
+import NormalizedResident
+import ImageNormalization
+import CriticalClock
+import NormalizationOmniscience
+import ScheduleDescent
+import RequestNormalization
+import ConversionWitnessHistory
+import CanonicalRequest
+import GrowingRequest
+import TicketCompilation
+import KeyReadback
+import PureLambda
+import PureCriticalPairs
+import PureSourceTermination
+import PureNormalRepresentatives
+import PureSiteWord
+import PureRuleCertificates
+import NamedPureRoutes
+import PureSubstitutionCompletion
+import PresentedPureConversion
+import ReflectedCalculus
+import ReflectedClock
+import ReflectedProgram
+import ReflectedIdentity
+import InternalClock
+import ResidentInspector
+import QuotedSubstitution
+
+module NormalBodies = NormalizedResident.Source
+module NormalRequests = NormalizedResident.Requests
+module InternalLanguage = ReflectedCalculus.Syntax

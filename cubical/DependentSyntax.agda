@@ -1,6 +1,8 @@
 {-# OPTIONS --cubical --safe --guardedness #-}
 module DependentSyntax where
 
+import FreeConversion
+
 open import Cubical.Foundations.Prelude hiding (Sub; empty)
 open import Cubical.Data.Bool.Base using (Bool; true; false)
 open import Cubical.Data.Unit.Base using (Unit*; tt*)
@@ -228,71 +230,110 @@ module Language {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   -- Generated object equations. A denotational path between arbitrary
   -- meanings is not an introduction rule. In particular a square remains
   -- an explicit proof-valued term; conversion only uses the rules below.
-  data Conv (G : Type ℓ) : {A : Fam G} {u v : Section A} → Tm G A u → Tm G A v →
+  data PrimitiveRule (G : Type ℓ) : {A : Fam G} {u v : Section A} → Tm G A u → Tm G A v →
                            Type (ℓ-suc ℓ) where
-    same : {A : Fam G} {u : Section A} (a : Tm G A u) → Conv G a a
-    inverse : {A : Fam G} {u v : Section A} {a : Tm G A u} {b : Tm G A v} →
-              Conv G a b → Conv G b a
-    through : {A : Fam G} {u v w : Section A} {a : Tm G A u} {b : Tm G A v} {c : Tm G A w} →
-              Conv G a b → Conv G b c → Conv G a c
-    betaTrue : {B : Fam (Σ G (λ _ → Flag))}
+    rule-betaTrue : {B : Fam (Σ G (λ _ → Flag))}
                  {t : (g : G) → B (g , lift true)} {f : (g : G) → B (g , lift false)}
                  (motive : Ty (Σ G (λ _ → Flag)) B)
                  (yes : Tm G (λ g → B (g , lift true)) t)
                  (no : Tm G (λ g → B (g , lift false)) f) →
-                 Conv G (ifT motive trueT yes no) yes
-    betaFalse : {B : Fam (Σ G (λ _ → Flag))}
+                 PrimitiveRule G (ifT motive trueT yes no) yes
+    rule-betaFalse : {B : Fam (Σ G (λ _ → Flag))}
                  {t : (g : G) → B (g , lift true)} {f : (g : G) → B (g , lift false)}
                  (motive : Ty (Σ G (λ _ → Flag)) B)
                  (yes : Tm G (λ g → B (g , lift true)) t)
                  (no : Tm G (λ g → B (g , lift false)) f) →
-                 Conv G (ifT motive falseT yes no) no
-    betaPi : {A : Fam G} {B : Fam (Σ G A)} {u : Section A} {b : Section B}
+                 PrimitiveRule G (ifT motive falseT yes no) no
+    rule-betaPi : {A : Fam G} {B : Fam (Σ G A)} {u : Section A} {b : Section B}
                 (aT : Ty G A) (body : Tm (Σ G A) B b) (arg : Tm G A u) →
-                Conv G (app {B = B} (lam aT body) arg) (inst body (sub1 arg))
-    betaFst : {A : Fam G} {B : Fam (Σ G A)} {u : Section A} {v : (g : G) → B (g , u g)}
+                PrimitiveRule G (app {B = B} (lam aT body) arg) (inst body (sub1 arg))
+    rule-betaFst : {A : Fam G} {B : Fam (Σ G A)} {u : Section A} {v : (g : G) → B (g , u g)}
                 (bT : Ty (Σ G A) B) (a : Tm G A u) (b : Tm G (λ g → B (g , u g)) v) →
-                Conv G (first {B = B} (pair bT a b)) a
-    betaSnd : {A : Fam G} {B : Fam (Σ G A)} {u : Section A} {v : (g : G) → B (g , u g)}
+                PrimitiveRule G (first {B = B} (pair bT a b)) a
+    rule-betaSnd : {A : Fam G} {B : Fam (Σ G A)} {u : Section A} {v : (g : G) → B (g , u g)}
                 (bT : Ty (Σ G A) B) (a : Tm G A u) (b : Tm G (λ g → B (g , u g)) v) →
-                Conv G (second {B = B} (pair bT a b)) b
-    betaBox : {A : Fam D} {t : Section A} {s : G → D}
+                PrimitiveRule G (second {B = B} (pair bT a b)) b
+    rule-betaBox : {A : Fam D} {t : Section A} {s : G → D}
                 (Γ : Con D) (body : Tm D A t) (σ : Sub G D s) →
-                Conv G (splice (box Γ body) σ) (inst body σ)
-    betaCoe : {A : Fam G} {B : Fam (Σ G A)} {a : Section A} {b : (g : G) → B (g , a g)}
+                PrimitiveRule G (splice (box Γ body) σ) (inst body σ)
+    rule-betaCoe : {A : Fam G} {B : Fam (Σ G A)} {a : Section A} {b : (g : G) → B (g , a g)}
                 (bT : Ty (Σ G A) B) (x : Tm G A a) (v : Tm G (λ g → B (g , a g)) b) →
-                Conv G (coe bT (pathRefl x) v) v
-    instId : {A : Fam G} {a : Section A} (t : Tm G A a) → Conv G (inst t ident) t
-    instComp : {A : Fam E} {a : Section A} {r : D → E} {s : G → D}
+                PrimitiveRule G (coe bT (pathRefl x) v) v
+    rule-instId : {A : Fam G} {a : Section A} (t : Tm G A a) → PrimitiveRule G (inst t ident) t
+    rule-instComp : {A : Fam E} {a : Section A} {r : D → E} {s : G → D}
                  (t : Tm E A a) (ρ : Sub D E r) (σ : Sub G D s) →
-                 Conv G (inst (inst t ρ) σ) (inst t (after ρ σ))
-    instTop : {A : Fam D} {s : G → D} {u : (g : G) → A (s g)} (σ : Sub G D s)
-                (a : Tm G (λ g → A (s g)) u) → Conv G (inst (top {A = A}) (cons σ a)) a
-    instLam : {A : Fam D} {B : Fam (Σ D A)} {s : G → D} {v : Section B}
+                 PrimitiveRule G (inst (inst t ρ) σ) (inst t (after ρ σ))
+    rule-instTop : {A : Fam D} {s : G → D} {u : (g : G) → A (s g)} (σ : Sub G D s)
+                (a : Tm G (λ g → A (s g)) u) → PrimitiveRule G (inst (top {A = A}) (cons σ a)) a
+    rule-instLam : {A : Fam D} {B : Fam (Σ D A)} {s : G → D} {v : Section B}
                 (aT : Ty D A) (body : Tm (Σ D A) B v) (σ : Sub G D s) →
-                Conv G (inst (lam aT body) σ)
+                PrimitiveRule G (inst (lam aT body) σ)
                        (lam (tyInst aT σ) (inst body (liftSub {A = A} σ)))
-    reindexConv : {A : Fam D} {u v : Section A} {t : Tm D A u} {t' : Tm D A v}
-                    {s : G → D} (σ : Sub G D s) →
-                    Conv D t t' → Conv G (inst t σ) (inst t' σ)
 
-  sound : {A : Fam G} {u v : Section A} {a : Tm G A u} {b : Tm G A v} →
-          Conv G a b → (g : G) → meaning a g ≡ meaning b g
-  sound (same _) g = refl
-  sound (inverse e) g = sym (sound e g)
-  sound (through e e') g = sound e g ∙ sound e' g
-  sound (betaTrue _ _ _) g = refl
-  sound (betaFalse _ _ _) g = refl
-  sound (betaPi _ _ _) g = refl
-  sound (betaFst _ _ _) g = refl
-  sound (betaSnd _ _ _) g = refl
-  sound (betaBox _ _ _) g = refl
-  sound (betaCoe {B = B} _ _ v) g = substRefl {B = λ x → B (g , x)} (meaning v g)
-  sound (instId _) g = refl
-  sound (instComp _ _ _) g = refl
-  sound (instTop _ _) g = refl
-  sound (instLam _ _ _) g = refl
-  sound (reindexConv {s = s} _ e) g = sound e (s g)
+  rule-sound : {A : Fam G} {u v : Section A} {a : Tm G A u} {b : Tm G A v} →
+          PrimitiveRule G a b → (g : G) → meaning a g ≡ meaning b g
+  rule-sound (rule-betaTrue _ _ _) g = refl
+  rule-sound (rule-betaFalse _ _ _) g = refl
+  rule-sound (rule-betaPi _ _ _) g = refl
+  rule-sound (rule-betaFst _ _ _) g = refl
+  rule-sound (rule-betaSnd _ _ _) g = refl
+  rule-sound (rule-betaBox _ _ _) g = refl
+  rule-sound (rule-betaCoe {B = B} _ _ v) g = substRefl {B = λ x → B (g , x)} (meaning v g)
+  rule-sound (rule-instId _) g = refl
+  rule-sound (rule-instComp _ _ _) g = refl
+  rule-sound (rule-instTop _ _) g = refl
+  rule-sound (rule-instLam _ _ _) g = refl
+
+  private
+    Context = Σ[ G ∈ Type ℓ ] Fam G
+    Node : Context → Type (ℓ-suc ℓ)
+    Node (G , A) = Σ[ a ∈ Section A ] Tm G A a
+    Steps : (i : Context) → Node i → Node i → Type (ℓ-suc ℓ)
+    Steps (G , A) x y = PrimitiveRule G (snd x) (snd y)
+
+    Reindexing : Context → Type (ℓ-suc ℓ)
+    Reindexing (G , A) = Σ[ D ∈ Type ℓ ] Σ[ s ∈ (D → G) ] Sub D G s
+    target : (i : Context) → Reindexing i → Context
+    target (G , A) (D , s , σ) = D , (λ d → A (s d))
+    pull : (i : Context) (σ : Reindexing i) → Node i → Node (target i σ)
+    pull (G , A) (D , s , σ) (u , a) = (λ d → u (s d)) , inst a σ
+
+
+  module ConvTree = FreeConversion.Free Context Node Steps Reindexing target pull
+
+  Conv : (G : Type ℓ) {A : Fam G} {u v : Section A} → Tm G A u → Tm G A v → Type (ℓ-suc ℓ)
+  Conv G {A} {u} {v} a b = ConvTree.Deriv (G , A) (u , a) (v , b)
+  pattern same {u} a = ConvTree.unit (u , a)
+  pattern inverse e = ConvTree.opp e
+  pattern through e f = ConvTree.seq e f
+  pattern computeRule r = ConvTree.atom r
+  pattern reindexConv {s} σ e = ConvTree.reindex (_ , s , σ) e
+
+  pattern betaTrue {B} {t} {f} m y n = computeRule (rule-betaTrue {B = B} {t = t} {f = f} m y n)
+  pattern betaFalse {B} {t} {f} m y n = computeRule (rule-betaFalse {B = B} {t = t} {f = f} m y n)
+  pattern betaPi {A} {B} {u} {b} aT t a = computeRule (rule-betaPi {A = A} {B = B} {u = u} {b = b} aT t a)
+  pattern betaFst {A} {B} {u} {v} bT a b = computeRule (rule-betaFst {A = A} {B = B} {u = u} {v = v} bT a b)
+  pattern betaSnd {A} {B} {u} {v} bT a b = computeRule (rule-betaSnd {A = A} {B = B} {u = u} {v = v} bT a b)
+  pattern betaBox {D} {A} {t} {s} c t′ s′ = computeRule (rule-betaBox {D = D} {A = A} {t = t} {s = s} c t′ s′)
+  pattern betaCoe {A} {B} {a} {b} bT x v = computeRule (rule-betaCoe {A = A} {B = B} {a = a} {b = b} bT x v)
+  pattern instId {A} {a} t = computeRule (rule-instId {A = A} {a = a} t)
+  pattern instComp {E} {D} {A} {a} {r} {s} t ρ σ = computeRule (rule-instComp {E = E} {D = D} {A = A} {a = a} {r = r} {s = s} t ρ σ)
+  pattern instTop {D} {A} {s} {u} σ a = computeRule (rule-instTop {D = D} {A = A} {s = s} {u = u} σ a)
+  pattern instLam {D} {A} {B} {s} {v} aT b σ = computeRule (rule-instLam {D = D} {A = A} {B = B} {s = s} {v = v} aT b σ)
+
+  pathMotive : ConvTree.Motive ℓ
+  pathMotive {G , A} {x} {y} e = (g : G) → fst x g ≡ fst y g
+
+  pathAlg : ConvTree.Algebra pathMotive
+  ConvTree.Algebra.unit-case pathAlg x g = refl
+  ConvTree.Algebra.inv-case pathAlg e p g = sym (p g)
+  ConvTree.Algebra.seq-case pathAlg e f p q g = p g ∙ q g
+  ConvTree.Algebra.primitive-case pathAlg r g = rule-sound r g
+  ConvTree.Algebra.sub-case pathAlg (D , s , σ) e p d = p (s d)
+
+  sound : ∀ {G : Type ℓ} {A : Fam G} {u v : Section A} {a : Tm G A u} {b : Tm G A v}
+    → Conv G a b → (g : G) → meaning a g ≡ meaning b g
+  sound = ConvTree.fold pathAlg
 
   -- Push a substitution through the term tree. At an object binder use its
   -- lifted substitution; at a quotation keep the quoted context intact.
