@@ -352,10 +352,10 @@ class ScopedWriterRace(unittest.TestCase):
     def test_revocation_after_native_advance_prevents_publication(self):
         world, branch = 31, 9
         native_done, may_publish = Event(), Event()
-        native_advance = scoped_checkpoint.advance
+        native_advance = scoped_checkpoint.advance_turn
 
-        def gate_after_advance(*args):
-            result = native_advance(*args)
+        def gate_after_advance(*args, **kwargs):
+            result = native_advance(*args, **kwargs)
             self.assertEqual(result[1]["status"], "asked")
             native_done.set()
             if not may_publish.wait(20):
@@ -375,7 +375,7 @@ class ScopedWriterRace(unittest.TestCase):
             step = {"op": "step-scoped", "branch": branch, "ticket": before["ticket"]}
             revoke = dict(step, op="set-scoped-authority", replay_policy=OPEN,
                           live_policy={"default": False, "exceptions": []})
-            with ThreadPoolExecutor(max_workers=2) as callers, patch.object(scoped_checkpoint, "advance", gate_after_advance):
+            with ThreadPoolExecutor(max_workers=2) as callers, patch.object(scoped_checkpoint, "advance_turn", gate_after_advance):
                 pending = callers.submit(invoke, step)
                 try:
                     self.assertTrue(native_done.wait(10), "old authority did not permit the original native call")

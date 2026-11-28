@@ -44,7 +44,10 @@ def observation(store, branch, state):
     image = state["image"]
     result = image["turns"][-1] if image["turns"] else image["boot"]
     current = ticket(store, branch, state)
-    return {**result, "ticket": current, "revision": current["revision"], "duplicate": False}
+    out = {**result, "ticket": current, "revision": current["revision"], "duplicate": False}
+    if "local_grant_receipt" in state:
+        out["local_grant_receipt"] = state["local_grant_receipt"]
+    return out
 
 
 def prior_registration(store, branch, registration):
@@ -58,10 +61,12 @@ def prior_registration(store, branch, registration):
     return dict(earlier["result"], duplicate=True)
 
 
-def register(store, branch, registration, image, origin, selected, lineage=()):
+def register(store, branch, registration, image, origin, selected, lineage=(), local_receipt=None):
     state = {"kind": "scoped", "image": image, "origin": origin, "epoch": 0, **selected}
     if lineage:
         state["lineage"] = lineage
+    if local_receipt is not None:
+        state["local_grant_receipt"] = local_receipt
     store.new_branch(branch, state)
     result = observation(store, branch, state)
     store.event(branch, op=registration["op"], registration=registration, result=result)
@@ -75,8 +80,9 @@ def start(store, branch, req):
     old = prior_registration(store, branch, registration)
     if old is not None:
         return old
-    image, _ = scoped_checkpoint.start(store.kernel, req["source"], selected["live_policy"])
-    return register(store, branch, registration, image, None, selected)
+    image, _, live_policy, receipt = scoped_checkpoint.start_turn(store.kernel, req["source"], selected["live_policy"])
+    selected["live_policy"] = live_policy
+    return register(store, branch, registration, image, None, selected, local_receipt=receipt)
 
 
 def seal(store, branch, state, root):
@@ -145,9 +151,7 @@ def install(store, branch, req):
     check_parent(store, archive)
     # Each occupant pays its own replay policy, including on an existing pin.
     lineage = archive.get("lineage", [])
-    scoped_lineage.verify(store, image, lineage, selected["replay_policy"])
-    if lineage and archive["parent"] is None and lineage[-1]["child"] != [origin["world"], origin["branch"]]:
-        raise Refused("scoped fork was sealed under a different child address")
+    scoped_lineage.verify(store, image, lineage, selected["replay_policy"], archive=archive)
     if stored is None:
         store.db.execute("INSERT INTO scoped_imports VALUES (?,?,?)", (*key, encoded))
     return register(store, branch, registration, image, origin, selected, lineage)
@@ -224,9 +228,11 @@ def commit(store, branch, state, req, received, command):
 
 
 def step(store, req):
-    fields(req, ["op", "branch", "ticket"])
+    fields(req, ["op", "branch", "ticket"], ["edition"])
     branch = decimal_text(nat(req["branch"]))
-    received, command = packed(req["ticket"]), packed({"op": req["op"]})
+    edition = req.get("edition")
+    command = packed({"op": req["op"]} if edition is None else {"op": req["op"], "edition": edition})
+    received = packed(req["ticket"])
     with store.transaction(read=True):
         original = store.state(branch)
         prior = consumed(store, branch, original, received, command)
@@ -235,14 +241,18 @@ def step(store, req):
 
     # Native replay may take time. Another member may revoke a grant, or
     # win the same turn, while this side-effect-free computation is running.
-    image, _ = scoped_checkpoint.advance(store.kernel, original["image"], original["replay_policy"],
-                                         original["live_policy"])
+    image, _, live_policy, receipt = scoped_checkpoint.advance_turn(
+        store.kernel, original["image"], original["replay_policy"], original["live_policy"], edition=edition)
     with store.transaction():
         current = store.state(branch)
         prior = consumed(store, branch, current, received, command)
         if prior is not None:
             return prior
-        current["image"] = image
+        current.update(image=image, live_policy=live_policy)
+        if receipt is not None:
+            current["local_grant_receipt"] = receipt
+        else:
+            current.pop("local_grant_receipt", None)
         return commit(store, branch, current, req, received, command)
 
 
@@ -253,6 +263,7 @@ def change_authority(store, branch, state, req):
     prior = consumed(store, branch, state, received, command)
     if prior is not None:
         return prior
+    state.pop("local_grant_receipt", None)
     state.update(selected, epoch=state["epoch"] + 1)
     return commit(store, branch, state, req, received, command)
 
