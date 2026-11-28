@@ -3,9 +3,12 @@ module ReflectedClockCellTerms where
 
 open import Cubical.Foundations.Prelude
 import ReflectedCalculus as Core
+open import Cubical.Data.Unit.Base using (tt*)
 import ReflectedTermIdentity
+import ReflectedGlobularTerms
 
 module Signature {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
+  private module Higher = ReflectedGlobularTerms.For Atom Edge
   module I = ReflectedTermIdentity.Identity Atom Edge using (internal)
   module L = Core.Syntax Atom Edge using (Tm; Key; name; key; atom; idT; equate; Con; empty)
 
@@ -21,10 +24,13 @@ module Signature {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) whe
     route : Edge a b → L.Tm Γ RouteType
     route e = I.internal {Γ = Γ} {a = Name} {s = s} {t = t} (border e)
 
+    module HigherRoute = Higher.Present (Edge a b) Γ RouteType route
+      using (form; write; archive; open-at)
+
     module Cell (e f : Edge a b) where
-      SheetType = L.idT RouteType (route e) (route f)
+      SheetType = HigherRoute.form 1 (tt* , e , f)
       emit : e ≡ f → L.Tm Γ SheetType
-      emit h = I.internal {Γ = Γ} {a = RouteType} {s = route e} {t = route f} (cong route h)
+      emit = HigherRoute.write 1 (tt* , e , f)
 
   module Interpretation {m} (K : Type m) (F : K → Type m) (gate : K → K → K)
     (atom : Atom → K) (edge : ∀ a b → Edge a b → atom a ≡ atom b) where
@@ -41,3 +47,9 @@ module Signature {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) whe
           M.val (Cell.emit e f h) γ ≡ cong (λ z → M.val (route z) γ) h
         cell-line {e} {f} h = Read.exact {Γ = Γ} {a = RouteType} {s = route e} {t = route f}
           (cong route h) γ
+
+      -- Each clock presentation can itself have paths of any dimension.
+      -- This installation assigns their whole globular action, including
+      -- the transportation of all intermediate comparison terms.
+      module HigherMeaning = Higher.Read.Sector K F gate atom edge
+        (Edge a b) Γ RouteType γ route (edge a b) route-line using (meaning; exact)

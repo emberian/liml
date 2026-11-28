@@ -43,3 +43,16 @@ retain : ∀ {ℓ ℓ′} {X : Type ℓ} {Y : Type ℓ′} (f : X → Y) (h : is
   fiber (act (suc n) f b) observed ≃ (act (suc n) f b written ≡ observed)
 retain f h n (b , u , v) written observed =
   Σ-contractFst (written , cell-set h n b u v written)
+
+-- Identity acts on each boundary and its displayed cells together.
+-- Retaining the boundary path allows pointwise semantic quotation to
+-- lift to arbitrary dimensions without postulating strict functoriality.
+mutual
+  id-boundary : ∀ {ℓ} {X : Type ℓ} (n : ℕ) (b : Boundary n X) → image n (λ x → x) b ≡ b
+  id-boundary zero _ = refl
+  id-boundary (suc n) (b , u , v) i = id-boundary n b i , id-cell n b u i , id-cell n b v i
+
+  id-cell : ∀ {ℓ} {X : Type ℓ} (n : ℕ) (b : Boundary n X) (x : Cell n X b) →
+    PathP (λ i → Cell n X (id-boundary n b i)) (act n (λ y → y) b x) x
+  id-cell zero _ _ = refl
+  id-cell (suc n) (b , u , v) e i j = id-cell n b (e j) i
