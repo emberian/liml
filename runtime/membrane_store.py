@@ -1,6 +1,6 @@
 """Durable branching and resumption of a resident's editable upstream reads."""
 from calculus.notation import fields, nat, sequence
-from . import membrane_channels as channels, membrane_program as source, membrane_readout as readout
+from . import membrane_channels as channels, membrane_feed, membrane_program as source, membrane_readout as readout
 from .capsule_store import packed
 from .language import decimal_integer, decimal_text
 
@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS membrane_edits (
   branch TEXT NOT NULL, revision TEXT NOT NULL, intent TEXT NOT NULL, receipt TEXT NOT NULL,
   PRIMARY KEY(branch,revision)
 );
-"""
+""" + membrane_feed.SCHEMA
 
 
 def local_root(store, root):
@@ -169,11 +169,13 @@ def edit(store, branch, state, req):
     if packed(new) == packed(state["bindings"][i]):
         return dict(rendered(store, branch, state), duplicate=True)
     state["bindings"][i], state["reads"][i], state["routes"][i] = new, None, None
+    before = state["view"]
     state["revision"] += 1
     result = refresh(store, branch, state, changed_index=i)
     store.save(branch, state)
     store.db.execute("INSERT INTO membrane_edits VALUES (?,?,?,?)",
                      (branch, decimal_text(revision), packed(req), packed(result)))
+    membrane_feed.append(store, branch, state["revision"], i, "edit", before, result)
     store.event(branch, op="edit-membrane", revision=revision, index=i, binding=new)
     return result
 
@@ -217,15 +219,20 @@ def deliver(store, branch, state, i, offer):
         raise ValueError("channel update does not follow its consumed predecessor")
     state["reads"][i] = dict(subject=route["subject"], offer=offer)
     route["ticket"] = None
+    before = state["view"]
     state["revision"] += 1
     result = refresh(store, branch, state, changed_index=i)
     store.save(branch, state)
+    kind = "observe" if offer["status"] == "present" else "withdraw"
+    membrane_feed.append(store, branch, state["revision"], i, kind, before, result)
     store.event(branch, op="membrane-channel", index=i, revision=state["revision"], offer=offer)
     return result
 
 
 def handle(store, branch, state, req):
     op = req["op"]
+    if op == "membrane-events":
+        return membrane_feed.page(store, branch, state, req)
     if op in ("membrane-view", "tick", "output"):
         return rendered(store, branch, state)
     if op == "edit-membrane":
