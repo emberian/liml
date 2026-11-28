@@ -5,6 +5,7 @@ open import InteractionMachine public
 import InteractionSocket
 import InteractionArchive
 import InteractionCompilation
+import InteractionHandler
 import InteractionOccurrenceLive
 import InteractionLocality
 import InteractionDerivative
@@ -17,6 +18,7 @@ import InteractionFeedbackAsync
 module Socket = InteractionSocket.Socket
 module Portable = InteractionArchive.Portable
 module Compilation = InteractionCompilation
+module Handlers = InteractionHandler
 module Occurrences = InteractionOccurrenceLive
 module Separate = InteractionLocality.Split
 module Edits = InteractionDerivative
