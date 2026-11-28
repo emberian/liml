@@ -1,0 +1,172 @@
+swarm-build: swarm-liml-gates-3639352 cap=8G :: python3 scripts/accept_mutation.py -j 6
+authored_publication.py                    NO REFUSAL      calls   114 refused    0  
+berth_observation.py                       NO REFUSAL      calls    12 refused    0  
+calculus_release.py                        NO REFUSAL      calls    37 refused    0  
+capsule_handoff.py                         SENSITIVE       calls    26 refused    2  changes under: vat-worker:27 all
+cargo_handoff.py                           SENSITIVE       calls   114 refused    2  changes under: interactionResidentWorker all
+circle_readback.py                         SENSITIVE       calls     6 refused    2  changes under: vat-worker:20 all
+circle_transport.py                        NO NATIVE CALL  calls     0 refused    0  
+circle_warrants.py                         SENSITIVE       calls    28 refused    9  changes under: vat-worker:17 all
+clock_observation_memory.py                NO REFUSAL      calls    42 refused    0  
+clock_port_join.py                         SENSITIVE       calls    46 refused    1  changes under: interactionResidentWorker all
+clock_port_refoliation.py                  BASELINE FAILS  calls     0 refused    0  exit 1: ValueError: no Candle witness verifier configured
+clock_section.py                           BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+committed_survey.py                        BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+common_route_repair.py                     BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+conditional_section_history.py             BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+coordinate_return.py                       NO REFUSAL      calls     9 refused    0  
+coordinate_vats.py                         NO REFUSAL      calls    16 refused    0  
+durable_environment_fiber.py               NO REFUSAL      calls   768 refused    0  
+environment_proof_fiber.py                 NO REFUSAL      calls   187 refused    0  
+environment_queries.py                     NO REFUSAL      calls    69 refused    0  
+field_forecast_charts.py                   SENSITIVE       calls   112 refused    2  changes under: vat-worker:20 all
+field_forecast_forks.py                    NO REFUSAL      calls    75 refused    0  
+field_forecast_vats.py                     NO REFUSAL      calls    76 refused    0  
+field_handoff.py                           NO REFUSAL      calls    18 refused    0  
+field_regraft.py                           NO REFUSAL      calls     8 refused    0  
+field_regraft_vats.py                      NO REFUSAL      calls    39 refused    0  
+framed_future.py                           SENSITIVE       calls   133 refused    2  changes under: vat-worker:38 all
+frustum_interest.py                        SENSITIVE       calls    24 refused    1  changes under: interactionNetWorker all
+future_certificates.py                     SENSITIVE       calls     4 refused    1  changes under: vat-worker:37 all
+generative_cursor_vats.py                  BASELINE FAILS  calls     0 refused    0  exit 1: ValueError: publishing generative source requires an Agda compiler and cubical-0.9
+generative_trace_choice.py                 BASELINE FAILS  calls     0 refused    0  exit 1: ValueError: publishing generative source requires an Agda compiler and cubical-0.9
+generative_vats.py                         BASELINE FAILS  calls     0 refused    0  exit 1: ValueError: publishing generative source requires an Agda compiler and cubical-0.9
+growing_request.py                         SENSITIVE       calls     9 refused    1  changes under: vat-worker:23 all
+halfway_conversion.py                      NO REFUSAL      calls    30 refused    0  
+historical_conversion.py                   NO REFUSAL      calls     5 refused    0  
+historical_query.py                        NO REFUSAL      calls   170 refused    0  
+installed_dispatch.py                      SENSITIVE       calls    94 refused    1  changes under: interactionResidentWorker all
+joint_occurrence_controller.py             BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+joint_predicate_query.py                   BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+living_image.py                            NO REFUSAL      calls    24 refused    0  
+maintenance_escrow.py                      BASELINE FAILS  calls    31 refused    0  exit 1: ValueError: no Candle witness verifier configured
+membrane_interaction.py                    SENSITIVE       calls   101 refused    1  changes under: interactionNetWorker all
+membrane_occurrences.py                    SENSITIVE       calls    69 refused    2  changes under: interactionNetWorker all
+membrane_vats.py                           NO REFUSAL      calls   318 refused    0  
+membrane_writer.py                         NO REFUSAL      calls   118 refused    0  
+mounted_dispatch.py                        SENSITIVE       calls    49 refused    3  changes under: interactionNetWorker interactionResidentWorker all
+noncommuting_clock_readback.py             SENSITIVE       calls    50 refused    3  changes under: clockPartitionWorker vat-worker:20 all
+observation_plan.py                        SENSITIVE       calls   329 refused    2  changes under: observationPlanWorker all
+observed_query.py                          BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+open_clock_readback.py                     SENSITIVE       calls    56 refused    2  changes under: vat-worker:20 all
+open_clock_relator.py                      NO REFUSAL      calls     8 refused    0  
+partial_knowledge.py                       NO REFUSAL      calls    52 refused    0  
+portable_clock_section.py                  BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+portable_conversion_function.py            NO REFUSAL      calls    14 refused    0  
+presented_clock_port.py                    BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+query_candle_leaf.py                       BASELINE FAILS  calls     0 refused    0  exit 1: ValueError: no Candle witness verifier configured
+query_citations.py                         NO REFUSAL      calls    29 refused    0  
+query_proof_inspection.py                  NO REFUSAL      calls   135 refused    0  
+query_regraft.py                           BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+query_vat_handoff.py                       NO REFUSAL      calls    87 refused    0  
+query_witness_route.py                     BASELINE FAILS  calls    13 refused    0  exit 1: ValueError: no Candle witness verifier configured
+reactive_view.py                           SENSITIVE       calls    54 refused    4  changes under: interactionNetWorker all
+recursive_environment.py                   NO REFUSAL      calls   123 refused    0  
+recursive_query_vat.py                     NO REFUSAL      calls   112 refused    0  
+refoliate.py                               NO REFUSAL      calls    76 refused    0  
+refoliate_observations.py                  BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+reopen_selected_proof.py                   BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+repair_conversion.py                       BASELINE FAILS  calls     8 refused    0  exit 1: ValueError: no Candle witness verifier configured
+repairing_dispatch.py                      SENSITIVE       calls    99 refused    4  changes under: interactionResidentWorker all
+reply_clock_origins.py                     NO REFUSAL      calls    14 refused    0  
+resident_query.py                          NO REFUSAL      calls    21 refused    0  
+revise_instrument.py                       NO REFUSAL      calls    54 refused    0  
+scoped_family.py                           SENSITIVE       calls   490 refused   29  changes under: vat-worker:17 all
+scoped_ground_row_map.py                   BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+scoped_handoff.py                          NO REFUSAL      calls    53 refused    0  
+scoped_interaction.py                      BASELINE FAILS  calls   355 refused   35  exit 1: AssertionError: {'status': 'refused', 'error': 'no Candle witness verifier configured', 'r
+scoped_itinerary.py                        BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+scoped_observation.py                      BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+scoped_observation_factor.py               BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+scoped_observation_join.py                 BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+scoped_operation.py                        NO REFUSAL      calls    55 refused    0  
+scoped_proof_handoff.py                    BASELINE FAILS  calls    29 refused    2  exit 1: ValueError: no Candle witness verifier configured
+scoped_strategy_rebase.py                  BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+scoped_support_menu.py                     BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+scoped_support_strategy.py                 BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+section_view.py                            BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+section_view_handoff.py                    BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+section_view_regraft.py                    BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+shared_observation_strategy.py             BASELINE FAILS  calls    18 refused    1  exit 1: ValueError: no Candle witness verifier configured
+spatial_view.py                            BASELINE FAILS  calls     0 refused    0  exit 2: spatial_view.py: error: the following arguments are required: database, --output
+transport_checkpoint.py                    BASELINE FAILS  calls     0 refused    0  exit 2: transport_checkpoint.py: error: the following arguments are required: action, directory
+transport_witness.py                       BASELINE FAILS  calls    27 refused    0  exit 1: ValueError: no Candle witness verifier configured
+witness_hole.py                            BASELINE FAILS  calls    30 refused    0  exit 1: Release image: no Candle witness verifier configured
+
+  38 BASELINE FAILS
+   1 NO NATIVE CALL
+  34 NO REFUSAL
+  20 SENSITIVE
+NEW: authored_publication.py is NO REFUSAL and is not in mutation-known.txt
+NEW: berth_observation.py is NO REFUSAL and is not in mutation-known.txt
+NEW: calculus_release.py is NO REFUSAL and is not in mutation-known.txt
+NEW: circle_transport.py is NO NATIVE CALL and is not in mutation-known.txt
+NEW: clock_observation_memory.py is NO REFUSAL and is not in mutation-known.txt
+NEW: clock_port_refoliation.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: clock_section.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: committed_survey.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: common_route_repair.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: conditional_section_history.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: coordinate_return.py is NO REFUSAL and is not in mutation-known.txt
+NEW: coordinate_vats.py is NO REFUSAL and is not in mutation-known.txt
+NEW: durable_environment_fiber.py is NO REFUSAL and is not in mutation-known.txt
+NEW: environment_proof_fiber.py is NO REFUSAL and is not in mutation-known.txt
+NEW: environment_queries.py is NO REFUSAL and is not in mutation-known.txt
+NEW: field_forecast_forks.py is NO REFUSAL and is not in mutation-known.txt
+NEW: field_forecast_vats.py is NO REFUSAL and is not in mutation-known.txt
+NEW: field_handoff.py is NO REFUSAL and is not in mutation-known.txt
+NEW: field_regraft.py is NO REFUSAL and is not in mutation-known.txt
+NEW: field_regraft_vats.py is NO REFUSAL and is not in mutation-known.txt
+NEW: generative_cursor_vats.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: generative_trace_choice.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: generative_vats.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: halfway_conversion.py is NO REFUSAL and is not in mutation-known.txt
+NEW: historical_conversion.py is NO REFUSAL and is not in mutation-known.txt
+NEW: historical_query.py is NO REFUSAL and is not in mutation-known.txt
+NEW: joint_occurrence_controller.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: joint_predicate_query.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: living_image.py is NO REFUSAL and is not in mutation-known.txt
+NEW: maintenance_escrow.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: membrane_vats.py is NO REFUSAL and is not in mutation-known.txt
+NEW: membrane_writer.py is NO REFUSAL and is not in mutation-known.txt
+NEW: observed_query.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: open_clock_relator.py is NO REFUSAL and is not in mutation-known.txt
+NEW: partial_knowledge.py is NO REFUSAL and is not in mutation-known.txt
+NEW: portable_clock_section.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: portable_conversion_function.py is NO REFUSAL and is not in mutation-known.txt
+NEW: presented_clock_port.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: query_candle_leaf.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: query_citations.py is NO REFUSAL and is not in mutation-known.txt
+NEW: query_proof_inspection.py is NO REFUSAL and is not in mutation-known.txt
+NEW: query_regraft.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: query_vat_handoff.py is NO REFUSAL and is not in mutation-known.txt
+NEW: query_witness_route.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: recursive_environment.py is NO REFUSAL and is not in mutation-known.txt
+NEW: recursive_query_vat.py is NO REFUSAL and is not in mutation-known.txt
+NEW: refoliate.py is NO REFUSAL and is not in mutation-known.txt
+NEW: refoliate_observations.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: reopen_selected_proof.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: repair_conversion.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: reply_clock_origins.py is NO REFUSAL and is not in mutation-known.txt
+NEW: resident_query.py is NO REFUSAL and is not in mutation-known.txt
+NEW: revise_instrument.py is NO REFUSAL and is not in mutation-known.txt
+NEW: scoped_ground_row_map.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: scoped_handoff.py is NO REFUSAL and is not in mutation-known.txt
+NEW: scoped_interaction.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: scoped_itinerary.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: scoped_observation.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: scoped_observation_factor.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: scoped_observation_join.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: scoped_operation.py is NO REFUSAL and is not in mutation-known.txt
+NEW: scoped_proof_handoff.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: scoped_strategy_rebase.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: scoped_support_menu.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: scoped_support_strategy.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: section_view.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: section_view_handoff.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: section_view_regraft.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: shared_observation_strategy.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: spatial_view.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: transport_checkpoint.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: transport_witness.py is BASELINE FAILS and is not in mutation-known.txt
+NEW: witness_hole.py is BASELINE FAILS and is not in mutation-known.txt

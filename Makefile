@@ -6,7 +6,9 @@ HOL_HEAP_MB ?= 5120
 # Every checked theory in a layer participates in its public build.
 theory_targets = $(patsubst %Script.sml,%Theory.uo,$(notdir $(wildcard $(1)/*Script.sml)))
 
-.PHONY: function-worker function-translation halfway historical demo resident grow handoff observe refoliate witness transport spatial escrow test test-hol-programs kernel proof translation differential check-assembly cubical metatheory
+GATES_J ?= 4
+
+.PHONY: gates static-gates mutation attic-proof attic-cubical function-worker function-translation halfway historical demo resident grow handoff observe refoliate witness transport spatial escrow test test-hol-programs kernel proof translation differential check-assembly cubical metatheory
 
 demo: kernel
 	$(PYTHON) -B examples/living_image.py
@@ -81,7 +83,33 @@ differential: translation kernel
 cubical:
 	cubical/check.sh
 
-metatheory: translation cubical
+# Statement-level checks. They read sources and documents and take seconds.
+#   reachability       every Agda module is imported from Resident.agda and
+#                      every HOL theory is an ancestor of a root in ROOTS
+#   object_languages   no term datatype outside LANGUAGES
+#   doc_checks         links resolve; open problems are in OPEN.md
+static-gates:
+	$(PYTHON) -B scripts/reachability.py
+	$(PYTHON) -B scripts/object_languages.py
+	$(PYTHON) -B scripts/doc_checks.py
+
+# Replace each native check's refusals by acceptance and see which examples
+# notice. Links the workers and runs every example several times.
+mutation:
+	$(PYTHON) -B scripts/accept_mutation.py -j $(GATES_J)
+
+gates: static-gates mutation
+
+metatheory: static-gates translation cubical
+
+# The attic is not part of any gate. These build it against the live tree.
+attic-proof: proof
+	cd attic/hol && "$(HOLMAKE)" --nolmbc -k -j1 $(call theory_targets,attic/hol)
+	@test -n "$(CAKEMLDIR)" || { echo "Set CAKEMLDIR to build attic/cake." >&2; exit 1; }
+	cd attic/cake && "$(HOLMAKE)" --nolmbc -k --heap-size=$(HOL_HEAP_MB) -j1 $(call theory_targets,attic/cake)
+
+attic-cubical:
+	attic/check-cubical.sh
 
 check-assembly:
 	$(PYTHON) cake/replay.py --check
