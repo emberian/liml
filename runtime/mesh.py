@@ -8,7 +8,7 @@ from threading import Lock
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cluster.host import Worker
-from runtime import json_words
+from runtime import json_words, scoped_checkpoint
 from runtime.membrane_router import MembraneRoutes
 from runtime.language import decimal_integer, decimal_text
 
@@ -60,7 +60,7 @@ class Mesh(MembraneRoutes):
                 "deliver-capsule", "answer-capsule", "recall-capsule",
                 "seal-capsule", "install-capsule", "seal-conversion", "install-conversion",
                 "seal-script", "install-script", "seal-fields", "install-fields",
-                "seal-function", "install-function",
+                "seal-function", "install-function", "seal-scoped", "install-scoped",
                 "deliver-flight", "answer-flight", "recall-flight",
                 "deliver-measurement", "answer-measurement", "recall-measurement",
                 "deliver-field-forecast", "answer-field-forecast", "recall-field-forecast",
@@ -188,6 +188,13 @@ class Mesh(MembraneRoutes):
         options = {} if chart is None else {"chart": chart}
         return self._carry("fields", world, branch, root, target, child, ("archive", "base", "revision"), options)
 
+    def carry_scoped(self, world, branch, root, target, child, *, replay_policy, live_policy):
+        """Replay a sealed lexical call at the receiving vat, then use its live grants."""
+        for policy in (replay_policy, live_policy):
+            scoped_checkpoint.validate_policy(policy)
+        return self._carry("scoped", world, branch, root, target, child, ("image", "revision"),
+                           {"replay_policy": replay_policy, "live_policy": live_policy})
+
     def carry_script(self, world, branch, root, target, child):
         """Replay a sealed conversion script at its historical cuts and install its residual."""
         return self._carry("script", world, branch, root, target, child,
@@ -298,6 +305,11 @@ def main():
                 elif op == "carry-fields":
                     value = mesh.carry_fields(request["world"], request["branch"], request["root"],
                                               request["target"], request["child"], chart=request.get("chart"))
+                elif op == "carry-scoped":
+                    value = mesh.carry_scoped(request["world"], request["branch"], request["root"],
+                                              request["target"], request["child"],
+                                              replay_policy=request["replay_policy"],
+                                              live_policy=request["live_policy"])
                 elif op == "carry-script":
                     value = mesh.carry_script(request["world"], request["branch"], request["root"],
                                               request["target"], request["child"])
