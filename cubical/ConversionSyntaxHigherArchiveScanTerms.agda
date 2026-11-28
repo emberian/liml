@@ -6,6 +6,7 @@ open import Cubical.Data.Nat.Base using (ℕ)
 open import Cubical.Data.Unit.Base using (tt*)
 import ConversionSyntaxHigher
 import ConversionSyntaxHigherArchiveScan
+import ConversionSyntaxHigherArchiveScanQuantifiers
 import ConversionSyntaxHigherRelation
 import ConversionSyntaxHigherRelatedSubstitution
 import ConversionSyntaxRelation
@@ -21,6 +22,7 @@ module Over {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
       module R = ConversionSyntaxHigherRelation.Over.For Atom Edge G Ext.R Ext.rel using (module X; module Y; fundamental)
       module Apply = ConversionSyntaxHigherRelatedSubstitution.Over.For Atom Edge G Ext.R Ext.rel
         using (module Substitutions; substituted)
+      module Observers = ConversionSyntaxHigherArchiveScanQuantifiers.Over.Growth Atom Edge G Fresh using (module Compared)
       module Archive = ConversionSyntaxHigherArchiveScan.Over.Growth Atom Edge G Fresh
         using (module Old; module New; module Compared)
 
@@ -29,7 +31,10 @@ module Over {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
       old = Archive.Old.launch t γ
       new = Archive.New.launch t δ
       module Pair = Archive.Compared old new (D.Old.resultR a {γ} {δ} e)
-      module Scan (n : ℕ) = Pair.At (R.fundamental t tt* tt* tt* γ δ e) n
+      private d = R.fundamental t tt* tt* tt* γ δ e
+      module Scan (n : ℕ) = Pair.At d n
+      module Images (n start : ℕ) = Observers.Compared.At old new (D.Old.resultR a {γ} {δ} e) d n start
+        using (promote; Detected; module For)
 
     -- Each recipient compiles its own authored substitutions. In
     -- particular, a free variable may denote a method taking methods.
@@ -39,4 +44,7 @@ module Over {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
       old = Archive.Old.launch (H.T.substT s t) γ
       new = Archive.New.launch (H.T.substT u t) δ
       module Pair = Archive.Compared old new (D.Old.resultR a {γ} {δ} e)
-      module Scan (n : ℕ) = Pair.At (Apply.substituted s u t tt* tt* h γ δ e) n
+      private d = Apply.substituted s u t tt* tt* h γ δ e
+      module Scan (n : ℕ) = Pair.At d n
+      module Images (n start : ℕ) = Observers.Compared.At old new (D.Old.resultR a {γ} {δ} e) d n start
+        using (promote; Detected; module For)
