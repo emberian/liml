@@ -103,7 +103,7 @@ def publish(store, req):
             return old
         state = current()
         item = _audit(store, branch, state, req)
-    scoped_ground.check_return_authority(store, state)
+    scoped_ground.check_return_authority(store, state, branch=branch)
     if item["status"] == "no-total-map":
         destination = dict(item["claim"]["cases"])[req["label"]]
         item["certificate"] = obstruction.prove(_scope(item), item["source_options"], destination,
