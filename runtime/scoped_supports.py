@@ -92,17 +92,22 @@ def selected(target, available, maps, bank):
     return [origins[key] for key in bank["origins"]]
 
 
+def read_cut(store, branch, state, ticket, fact):
+    """Read the addressed support relation in the caller's SQLite transaction."""
+    if state.get("kind") != "scoped" or packed(scoped_store.ticket(store, branch, state)) != packed(ticket):
+        raise Refused("stale or foreign support query")
+    target = scoped_ground._subject(store, branch, state, fact)
+    rule = scoped_ground.rule_for(state["live_policy"], fact[:2])
+    available = scoped_ground_origins.eligible(store, branch, state, fact, rule["provider"])
+    return describe(target, available, rule.get("row_maps")), rule
+
+
 def query(store, req):
     fields(req, ["op", "branch", "ticket", "fact"], ["bank"])
     branch = decimal_text(nat(req["branch"]))
     with store.transaction(read=True):
         state = store.state(branch)
-        if state.get("kind") != "scoped" or packed(scoped_store.ticket(store, branch, state)) != packed(req["ticket"]):
-            raise Refused("stale or foreign support query")
-        target = scoped_ground._subject(store, branch, state, req["fact"])
-        rule = scoped_ground.rule_for(state["live_policy"], req["fact"][:2])
-        available = scoped_ground_origins.eligible(store, branch, state, req["fact"], rule["provider"])
+        menu, _ = read_cut(store, branch, state, req["ticket"], req["fact"])
     scoped_ground.check_return_authority(store, state, branch=branch)
-    menu = describe(target, available, rule.get("row_maps"))
     bank = req.get("bank", {"origins": [], "fresh": []})
     return {**menu, "ticket": req["ticket"], **assess(menu, bank)}

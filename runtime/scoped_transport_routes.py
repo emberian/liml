@@ -8,7 +8,30 @@ class ScopedTransportRoutes:
         command = {"op": "prepare-scoped-transport", "branch": branch, "ticket": ticket, "fact": fact}
         if bank is not None:
             command["bank"] = bank
-        question = self._send(owner, command)
+        return self._route_scoped_transport(owner, branch, self._send(owner, command))
+
+    @staticmethod
+    def _strategy_command(op, branch, ticket, fact, source, resume):
+        command = dict(op=op, branch=branch, ticket=ticket, fact=fact)
+        if source is not None:
+            command["source"] = source
+        if resume is not None:
+            command["resume"] = resume
+        return command
+
+    def scoped_strategy(self, owner, branch, ticket, fact, source=None, *, resume=None, fuel=None):
+        """Advance the resident through at most fuel new queries and save its checked prefix."""
+        command = self._strategy_command("scoped-strategy", branch, ticket, fact, source, resume)
+        if fuel is not None:
+            command["fuel"] = fuel
+        return self._send(owner, command)
+
+    def send_scoped_strategy(self, owner, branch, ticket, fact, source=None, *, resume=None):
+        """Finish the decision and issue its actual scoped proof transport."""
+        command = self._strategy_command("prepare-scoped-strategy", branch, ticket, fact, source, resume)
+        return self._route_scoped_transport(owner, branch, self._send(owner, command))
+
+    def _route_scoped_transport(self, owner, branch, question):
         remote = bool(question["claim"]["cases"])
         if remote:
             self._obtain(owner, branch, "witness", question)

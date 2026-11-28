@@ -8,7 +8,7 @@ import sys
 
 from calculus.check import check as check_judgment
 from calculus.notation import fields as request_fields
-from . import circle_warrants, scoped_ground, scoped_ground_origins, scoped_ground_transport
+from . import circle_warrants, scoped_ground, scoped_ground_origins, scoped_ground_transport, scoped_strategy_store
 from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
 from . import membrane_channels, membrane_program, membrane_return, membrane_store, scoped_store
 from . import coordinate_instruments, coordinate_store, field_audit, field_forecast_donor, field_regraft, field_store, function_store, script_store
@@ -58,7 +58,7 @@ class Store:
                                   + coordinate_store.SCHEMA + function_store.SCHEMA
                                   + membrane_channels.SCHEMA + membrane_store.SCHEMA + membrane_return.SCHEMA
                                   + scoped_store.SCHEMA + scoped_ground.SCHEMA + scoped_ground_origins.SCHEMA
-                                  + scoped_ground_transport.SCHEMA)
+                                  + scoped_ground_transport.SCHEMA + scoped_strategy_store.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (language.decimal_text(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != language.decimal_text(world):
@@ -295,8 +295,6 @@ class Store:
         op = req["op"]
         if op == "scoped-ground-question":
             return scoped_ground.question(self, req)
-        if op == "prepare-scoped-transport":
-            return scoped_ground_transport.prepare(self, req)
         if op == "publish-circle-warrant":
             return circle_warrants.publish(self, req)
         if op == "install-circle-warrant":
@@ -537,6 +535,8 @@ class Store:
             return environment_store.handle(self, req)
         if req["op"] == "fork-scoped-client":
             return scoped_store.fork_client(self, req)
+        if req["op"] in ("scoped-strategy", "prepare-scoped-strategy", "prepare-scoped-transport"):
+            return scoped_strategy_store.handle(self, req)
         if req["op"] == "scoped-support-menu":
             from . import scoped_supports
             return scoped_supports.query(self, req)

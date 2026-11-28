@@ -21,7 +21,7 @@ def validate_rules(rules):
         raise Refused("ground proof rules must be a list")
     addresses = set()
     for rule in rules:
-        fields(rule, ["ground", "provider", "cases"], ["row_maps"])
+        fields(rule, ["ground", "provider", "cases"], ["row_maps", "strategy"])
         ground = rule["ground"]
         if not isinstance(ground, list) or len(ground) != 2:
             raise Refused("proof rule needs a ground root and key")
@@ -31,6 +31,9 @@ def validate_rules(rules):
         addresses.add(addr)
         provider = fields(rule["provider"], ["world", "root"])
         common.validate_claim([*addr, nat(provider["world"]), nat(provider["root"])], rule["cases"])
+        if "strategy" in rule:
+            from .scoped_strategy_program import validate
+            validate(rule["strategy"])
         if "row_maps" in rule:
             scoped_ground_candle.validate_maps(rule["row_maps"], rule["cases"])
 
