@@ -10,6 +10,14 @@ Issuing the request pushes its warrant along the selected clock and records the 
 
 In the dependent source model, specify a midpoint, the key path into it, a lift of the resident's evidence over that path, and the remaining path. Pasting the consumed lift induces an equivalence on spaces of suffix lifts with fixed endpoints. Its inverse recovers the missing side of the cut. This compares the evidence paths themselves. The HOL4 machine separately implements an observable finite clock and ticket action. [Dependent midpoint](cubical/ConversionFrame.agda)
 
+## Repairing a parked return
+
+Run `python3 examples/repair_conversion.py` with a native worker and Candle installed. Use `--directory PATH` to keep the four vat journals. The source archives a partly checked key. At the receiver, a new case follows a swap and needs ground fact `[9,77,501]` to run its callback. The receiver authorizes a third vat to prove that candidate 501 satisfies two local cases. When the outbound warrant `[1,13,101]` is missing, only the receiver can restore it under this rule, even though the donor also holds candidate 101. [Runnable example](examples/repair_conversion.py) · [Candle setup](candle/README.md)
+
+The actual reply 203 arrives after the receiver withdraws the ground fact. The donor produces a proof. The vats restart, and the receiver advances its cut before delivery. It marks the first proof stale, requests a fresh one, and replays that proof with Candle. The callback observes clock 3 and returns the pulled-back reply 202. Its receipt cites the accepted theorem. The receiver’s global fact table still omits the donated triple.
+
+A fourth vat has parked its own return. The first receiver publishes its admitted proof at an immutable root. With the original source and donor offline, the fourth vat asks for cases 12 and 13. Both allow 501, but the published theorem covers only case 12, so the fourth vat stays parked. When it narrows its own rule to case 12, Candle checks the published proof, projects its second case, and verifies the new conclusion for the fourth vat’s branch and cut. The example reports both theorem hashes and the fourth vat’s returned value.
+
 ## Development ledger
 
 | Question | Evidence to obtain |
