@@ -204,6 +204,36 @@ class InteractionTests(unittest.TestCase):
         fork.advance()
         self.assertEqual(decisions[-1][0:3], (a, old, False))
 
+    def test_port_valued_fold_variants_rewire_without_touching_unrelated_ports(self):
+        net = InteractionNet(allow)
+        net.source("button", "text", mode="event")
+        for k in ("harbor", "rail"):
+            net.source(k, "text")
+            net.publish(k, k.upper())
+        rows = [["harbor", "next", "rail"], ["rail", "next", "harbor"]]
+        net.node("selection", "fold", kind="text", state_kind="port", initial="harbor", rows=rows)
+        rows.clear()
+        net.node("selected", "switch", kind="text")
+        net.connect("button", "selection")
+        net.connect("selection", "selected", "select")
+        reactive_view.settle(net)
+        self.assertEqual(net.value("selected"), "HARBOR")
+        net.publish("button", "next")
+        net.advance()
+        self.assertEqual(net.value("selection"), "rail")
+        restore = InteractionNet.resume(net.snapshot(), allow)
+        reactive_view.settle(restore)
+        self.assertEqual(restore.value("selected"), "RAIL")
+        restore.publish("button", "next")
+        reactive_view.settle(restore)
+        self.assertEqual(restore.value("selected"), "HARBOR")
+        with self.assertRaises(Refused):
+            net.node("bad", "fold", kind="nat", state_kind="text", initial="A",
+                     rows=[["A", True, "B"]])
+        with self.assertRaises(Refused):
+            net.node("bad", "fold", kind="text", state_kind="text", initial="A",
+                     rows=[["A", "x", "B"], ["A", "x", "C"]])
+
 
 if __name__ == "__main__":
     unittest.main()

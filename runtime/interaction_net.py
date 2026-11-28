@@ -9,6 +9,7 @@ captures, not authority tokens or independently certified computation proofs.
 from __future__ import annotations
 
 from collections import defaultdict
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 
 from . import json_words
@@ -87,6 +88,8 @@ def signature(op, options):
         if op == "hold":
             return {"value": feed}, protocol(feed[0])
         return {"value": feed}, feed
+    if op == "fold" and set(options) == {"kind", "state_kind", "initial", "rows"}:
+        return {"value": protocol(options["kind"], "event")}, protocol(options["state_kind"])
     if op == "word" and set(options) == {"index"} and natural(options["index"]):
         return {"value": protocol("words")}, protocol("nat")
     if not options:
@@ -97,6 +100,32 @@ def signature(op, options):
         if op == "match":
             return {"text": protocol("text"), "query": protocol("text")}, protocol("text")
     raise Refused(f"unknown process or unexpected options: {op}")
+
+
+def fold_table(options):
+    """Compile a first-order, deterministic transition table at installation."""
+    def literal(kind, value):
+        if value is None:
+            raise Refused("a fold state or event needs a payload")
+        if kind == "route" and isinstance(value, dict):
+            value = Route(**value)
+        return payload(kind, value)
+
+    state_kind, event_kind = options["state_kind"], options["kind"]
+    initial = literal(state_kind, options["initial"])
+    rows = options["rows"]
+    if not isinstance(rows, (list, tuple)):
+        raise Refused("fold rows must be a sequence")
+    transitions = {}
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or len(row) != 3:
+            raise Refused("fold rows have prior state, event, and next state")
+        prior, event, following = row
+        key = literal(state_kind, prior), literal(event_kind, event)
+        if key in transitions:
+            raise Refused("ambiguous fold transition")
+        transitions[key] = literal(state_kind, following)
+    return initial, transitions
 
 
 def host_admission(bound, incoming, permitted, prior, cursor, react):
@@ -146,6 +175,7 @@ class InteractionNet:
         self._admission = admission
         self._permit = permit
         self._ports = {}
+        self._folds = {}
         self._subscribers = defaultdict(dict)
         self._queue = []
         self._patches = []
@@ -155,9 +185,12 @@ class InteractionNet:
         if not identifier(name) or name in self._ports:
             raise Refused("choose a fresh port name")
         inputs, output = signature(op, options)
-        port = Port(op, dict(options), *output, {s: Slot(*t) for s, t in inputs.items()})
+        port = Port(op, deepcopy(options), *output, {s: Slot(*t) for s, t in inputs.items()})
         if op == "count":
             port.value, port.revision = 0, 1
+        elif op == "fold":
+            port.value, self._folds[name] = fold_table(port.options)
+            port.revision = 1
         self._ports[name] = port
         return name
 
@@ -289,6 +322,8 @@ class InteractionNet:
                 return
         if port.op == "count":
             value = port.value + 1
+        elif port.op == "fold":
+            value = self._folds[name].get((port.value, data["value"].value), port.value)
         elif port.op == "match":
             text, query = data["text"].value, data["query"].value
             value = text if None not in (text, query) and query.casefold() in text.casefold() else None
@@ -369,6 +404,8 @@ class InteractionNet:
                 if (saved["kind"], mode) != (port.kind, port.mode) or not natural(saved["revision"]):
                     raise Refused("invalid saved port")
                 port.revision, port.value = saved["revision"], read(port.kind, saved["value"])
+                if port.op in ("count", "fold") and (port.value is None or not port.revision):
+                    raise Refused("saved fold is missing its state")
                 if set(saved["slots"]) != set(port.slots):
                     raise Refused("saved slot signature changed")
                 for slot, record in saved["slots"].items():

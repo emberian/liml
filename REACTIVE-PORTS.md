@@ -1,0 +1,47 @@
+# Reactive views and portable interaction turns
+
+Run `python3 examples/reactive_view.py --interactive`. Try `click rail` twice, `search Juniper`, then `rail Juniper shuttle at Platform 5`. The counter shows both clicks. The search clears the unmatched headline and the next matching bulletin fills it. Updating the unselected harbor channel leaves the headline alone. Running without `--interactive` exercises the same widget, including restoration from a capture and a fork that withholds rail access.
+
+## Signals, events, and effects
+
+Every endpoint declares a payload kind and a delivery mode. Text, naturals, booleans, natural-word vectors, provider names and route handles are distinct kinds. Connections require the complete signature to match.
+
+| Process | Input | Output and timing |
+| --- | --- | --- |
+| Signal source | Host publishes a value or withdraws it with `None` | Sends changed values. A new subscriber gets the current reading when one exists. |
+| Event source | Host publishes a payload for each occurrence | Sends every occurrence in order. Attaching begins with the next occurrence. |
+| `react` or event-mode `render` | Event | Forwards or formats each occurrence, including repeated payloads. |
+| `hold` with `mode="event"` | Event | A signal holding the latest accepted payload. |
+| `count` | Event | Starts at zero and increments for every accepted occurrence. |
+| `fold` | Event | Carries a typed state. Each row selects the next state from the prior state and event payload. Unmatched transitions keep the state. |
+| `switch` | A provider-name signal or event and a typed data input | Reconnects its data input on selection. A repeated selection event issues a fresh subscription, even to the same provider. |
+| `match` and `view` | Text signals | Case-insensitive query filtering, then a text patch when the displayed value changes. |
+
+Effects include asking the destination grant, changing a binding, and emitting a view patch. Receiving an event can trigger a binding change. For example, a button can cycle between two live data sources using a portable table.
+
+```python
+net.source("cycle", "text", mode="event")
+net.node("selection", "fold", kind="text", state_kind="port", initial="harbor",
+         rows=[["harbor", "next", "rail"], ["rail", "next", "harbor"]])
+net.node("selected", "switch", kind="text")
+net.connect("cycle", "selection")
+net.connect("selection", "selected", "select")
+```
+
+Each `advance()` consumes the FIFO batch present at entry. Emissions and replay to newly attached subscribers wait for the next call. A feedback circuit therefore takes at most one hop per occurrence per turn. Multiple accepted events can produce multiple patches to one view. Clients can apply those patches in order. This scheduling rule does not promise simultaneous multi-input updates.
+
+## Receiving an asynchronous reply
+
+`connect(provider,sink,slot)` returns a route carrying all three addresses plus a binding origin and epoch. `reply(route,cursor,value)` queues an addressed response. Acceptance requires that the route still names the active binding, its current grant permits delivery, and its natural cursor exceeds the slot's last accepted cursor. A signal whose value is unchanged can still advance its cursor. A fresh event cursor always represents an occurrence. Duplicate or older cursors are consumed without reaction.
+
+Use a single ordered producer per binding. Graph-generated messages already use FIFO and the producer's monotone revision. An external source should use its own dedicated provider address and monotone cursors. A higher accepted cursor supersedes all lower cursors on that binding. Adapters comparing a fresh read with an outstanding update can use `pending_readings` to inspect queued cursors, including withdrawals. A pending read has not yet passed the grant check.
+
+## Resuming and forking
+
+`snapshot()` captures port programs, state, active bindings, watermarks, pending deliveries in order, and pending view patches. `InteractionNet.resume(image,permit)` supplies destination grants. A fork created with `fork(fresh_origin,permit)` inherits in-flight bindings. Future connections use its new origin. Give independent forks distinct origins when their routes can meet again.
+
+This is a trusted host-state serialization format. A snapshot can already contain data that was delivered before it was captured. Revocation can block a still-pending reply. Erasing a previously displayed value requires an explicit disconnection or an authorized withdrawal. Other graph state does not automatically forget an already accepted value.
+
+The default routing decision runs in Python. `cake.interactionNetBackend.CheckedRouting` can be injected as `admission=` to use the translated CakeML worker. HOL4's `interactionNet` theory models addressed admission, watermarks, stale routes and FIFO turn boundaries. The Python UI processes, external policy function, image parser, and supplied fold programs are host implementations. The routing proof does not certify arbitrary source data or the behavior of the complete UI.
+
+Run the graph regressions with `python3 -B tests/test_interaction_net.py`.
