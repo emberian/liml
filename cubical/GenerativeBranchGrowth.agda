@@ -3,8 +3,9 @@ module GenerativeBranchGrowth where
 
 open import Cubical.Foundations.Prelude
 open import Cubical.Foundations.Equiv using (_≃_; fiber)
+open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Univalence using (pathToEquiv)
-open import Cubical.Data.Empty.Base using (⊥)
+open import Cubical.Data.Empty.Base as Empty using (⊥)
 open import Cubical.HITs.Pushout.Base using (Pushout; inl; inr; push)
 import GenerativeTelescope as G
 import GenerativeBranchArchive as Wire
@@ -53,7 +54,7 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
         module Granted (ok : Permit traveled) (keep : Retained ok) where
           Case : Pushout left right → Type _
           Case z = Σ[ b ∈ Run.Branch ] ((p : Run.Play b) → Claim ok z b p)
-          private module Grown = FiberGrowth.Growth left right Case using (Residual; restrict; growth-obligations; extend)
+          private module Grown = FiberGrowth.Growth left right Case using (Residual; restrict; growth-obligations; extend; module Await)
 
           saved : (v : Arrival) → Case (inl v)
           saved v = original v , keep v
@@ -68,6 +69,13 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
           resume = Grown.extend saved
           old-still-runs : (d : Repairs) (v : Arrival) → resume d (inl v) ≡ saved v
           old-still-runs d v = refl
+
+          -- The missing paid cases are a guarded hole in this specific
+          -- arrived image. Its request can finish only upon receiving
+          -- the new branches and proof paths on all attached seams.
+          module Hole = Grown.Await saved using (resident; answer; arrived; reuse-old; use-new; use-seam; module VM)
+          requests : Hole.VM.Play Hole.resident ≃ Repairs
+          requests = isoToEquiv (iso fst Hole.answer (λ _ → refl) (λ _ → refl))
 
           merge-path : Image → (a b : Rim) → right a ≡ right b → original (left a) ≡ original (left b)
           merge-path (whole , old) a b same = sym (λ i → old i (left a) .fst) ∙
@@ -85,6 +93,15 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
             open NewPart public using (Fresh; install; old-paid; new-paid)
             enough : Image ≃ Fresh
             enough = NewPart.only-new
+
+            -- A remote vat supplies only the new paid cases. Running
+            -- the guarded hole with that independent arrival installs
+            -- the same extension as the direct separated constructor.
+            reply : (fresh : Fresh) → Hole.VM.Play Hole.resident
+            reply fresh = Hole.answer (fresh , λ s → Empty.rec (no-rim s))
+
+            installed : (fresh : Fresh) → Hole.VM.value Hole.resident (reply fresh) ≡ install fresh
+            installed fresh = refl
 
         Live = Σ[ ok ∈ Permit traveled ] Σ (Retained ok) (Granted.Image ok)
         revoked : (Permit traveled → ⊥) → Live → ⊥
@@ -118,8 +135,8 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
                 (p : Run.Play b) → Claim ok (inl v) b p) old i v
 
             module Separate (no-rim : Rim → ⊥) where
-              private module NewPart = Granted.Separate ok credited no-rim using (Fresh; install; old-paid; new-paid; enough)
-              open NewPart public using (Fresh; install; new-paid; enough)
+              private module NewPart = Granted.Separate ok credited no-rim using (Fresh; install; old-paid; new-paid; enough; reply; installed)
+              open NewPart public using (Fresh; install; new-paid; enough; reply; installed)
 
               preserves : (fresh : Fresh) (v : Arrival) →
                 Path (Σ[ b ∈ Run.Branch ] ((p : Run.Play b) → Claim ok (inl v) b p))
