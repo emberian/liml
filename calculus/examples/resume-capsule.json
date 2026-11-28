@@ -1,0 +1,19 @@
+{
+  "op": "resume-capsule",
+  "entry": 0,
+  "budget": 1,
+  "program": [
+    {"ask": {"key": 10, "cases": [[7, 1]], "default": 2}},
+    {"ask": {"key": 20, "cases": [], "default": 2}},
+    {"return": {"bias": 0, "reply": 1, "clock": 1}}
+  ],
+  "revised": [
+    {"ask": {"key": 10, "cases": [[7, 1]], "default": 2}},
+    {"ask": {"key": 20, "cases": [[41, 3]], "default": 2}},
+    {"return": {"bias": 0, "reply": 1, "clock": 1}},
+    {"write": {"grant": 5, "bias": 100, "reply": 1, "clock": 1}}
+  ],
+  "prefix": [[10, 7, 1]],
+  "facts": [[10, 7, 1], [20, 41, 0]],
+  "grants": [5]
+}

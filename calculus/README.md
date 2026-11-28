@@ -122,3 +122,27 @@ A winning response contains a partial table `[[observation,action],…]`. Every 
 Use `admit-policy` to check whether **every** way to complete a particular table wins. Give it the same scenario and a required `commitments` list. A `certified` response means the table suffices as written. A `counterexample` supplies a concrete losing policy. Use all submitted assignments and map each remaining observation to the returned `default_action`. The judgment exits with status 1 in this case.
 
 For the example, `[[0,0]]` leaves both signal responses open. `solve-policy` finds a winning extension. `admit-policy` returns `default_action: 12`. Waiting at 0 and choosing 12 at either subsequent signal loses. Supply `[[0,0],[1,10],[2,11]]` and admission succeeds. The kernel can test universal admission finitely because the scenario uses only positive guards on finitely many named actions. A fresh default action makes all guards on undecided observations fail. Any winning branch there remains winning when those observations acquire other actions. [Admission judgment](../cake/strategyExecutionScript.sml)
+
+## Edit and resume a carried program
+
+```sh
+python3 -m calculus.check calculus/examples/resume-capsule.json
+```
+
+The archive in this example has consumed one observation. Key 10 returned 7 at a swap. Its program next asks for key 20. The original would return the next reply plus the clock code. The revision adds a branch for reply 41 that proposes a write under grant 5. At the supplied cut, key 20 returns 41 at an idle, producing the word `[swap,idle]` and code 5. The revision therefore proposes writing 146 (`100 + 41 + 5`). The standalone judgment evaluates authorization. A journaled vat commits the effect on an explicit execution turn.
+
+The `program` and optional `revised` fields are finite instruction tables. The shared `entry` defaults to 0. Program counters are zero-based. Each `ask` has a key, a list of `[reply, pc]` cases and a fallback `default` counter. Distinct reply cases may jump backward or form cycles. A `return` computes `bias + reply × lastReply + clock × clockCode`. A `write` has those coefficients and a required grant. The initial reply is 0 and an empty clock has code 1. The first bit of a chronological tape is its least significant event bit beneath the leading 1.
+
+A prefix records `[key, reply, clockBit]` triples in consumption order. The current `facts` table supplies one row per available key. Both programs must ask each archived key on the path reached by the actual replies. The programs may use different counter numbers and may change any future reply branch. Each recorded payload and clock bit must still agree with the receiving cut. On success, only newly consumed observations count against `budget`. A terminal instruction and its grant check are visible even when the budget is zero. [Machine and replay judgment](../hol/openImageScript.sml)
+
+| Kernel status | Meaning |
+| --- | --- |
+| `value`, `wrote` | The new program returns a value, or computes a write allowed by this cut. |
+| `denied` | The new program reached the reported write with its grant absent from the current cut. |
+| `parked`, `yield` | The next read lacks a current observation, or an available observation waits for more budget. |
+| `edit`, `stale` | Old or revised control fails to ask the recorded key, or the current cut fails to reproduce its payload and clock. The zero-based offset and returned prefix locate the first discrepancy. |
+| `bad` | The program tables, entry, or unique-key requirement on the cut failed validation. |
+
+Changing the future idle to a swap makes the revised write 148. Making the same change *after both replies have been archived* gives `stale` at offset 1 and retains the first observation. Removing grant 5 keeps the full two-row prefix and gives `denied`. These distinctions let a recipient choose whether to supply evidence, give the current program more time, or fork an earlier prefix with a new continuation. [Source example](examples/resume-capsule.json)
+
+An optional `charts` list relates the program’s observations to physical facts at the recipient. Names run forward through the list and reply/clock pairs run backward. For example, with `"charts":[{"names":[[10,110]],"read":[[10,[[70,0,7,1]]]]}]`, physical key 110 returning 70 at an idle realizes the archived observation that key 10 returned 7 at a swap. A missing table uses the identity observation. An explicit empty reply table hides that entire fiber. A charted result contains the native program’s `prefix` and a `raw_prefix` giving the physical row that realized each retained observation. The Python frontend materializes the finite visible cut. The worker receives that cut and the serialized capsule, and performs the replay, edit and grant checks. [Chart composition and finite observations](../hol/openClockViewScript.sml)

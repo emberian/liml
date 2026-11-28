@@ -13,6 +13,8 @@ if __package__ in (None, ""):
 
 from runtime.language import NativeKernel, decimal_integer, decimal_text
 from runtime import json_words
+from calculus.capsule import capsule_packet, capsule_verdict
+from calculus.notation import fields, nat, sequence
 
 
 def load(path):
@@ -30,25 +32,6 @@ def load(path):
 def result_json(value):
     """Render a judgment as JSON, preserving unbounded naturals as number tokens."""
     return json_words.dumps(value, indent=2)
-
-
-def fields(value, required, optional=()):
-    if not isinstance(value, dict) or not set(required) <= value.keys() <= set(required) | set(optional):
-        raise ValueError(f"expected fields {', '.join(required)} with optional fields {', '.join(optional) or 'none'}")
-    return value
-
-
-def sequence(value, label, length=None):
-    if not isinstance(value, list) or length is not None and len(value) != length:
-        size = "" if length is None else f" of length {length}"
-        raise ValueError(f"{label} requires a list{size}")
-    return value
-
-
-def nat(value):
-    if type(value) is not int or value < 0:
-        raise ValueError(f"expected a natural number, got {value!r}")
-    return value
 
 
 def term(node):
@@ -219,6 +202,8 @@ def packet(doc):
     if not isinstance(doc, dict):
         raise ValueError("expected a judgment")
     op = doc.get("op")
+    if op == "resume-capsule":
+        return capsule_packet(doc)
     if op in ("solve-policy", "admit-policy"):
         return policy_packet(doc)
     facts = doc.get("facts", [])
@@ -317,6 +302,8 @@ def check(doc, *, backend="native", receipt=None, quotation=None, kernel=None):
         doc["quote"] = quotation
     slots = {}
     if receipt is not None:
+        if doc.get("op") == "resume-capsule":
+            raise ValueError("a capsule uses observation triples from its receiving cut")
         if doc.get("op") in ("solve-policy", "admit-policy"):
             raise ValueError("policy judgments take a finite scenario without a receipt")
         if "facts" in doc:
@@ -333,6 +320,8 @@ def check(doc, *, backend="native", receipt=None, quotation=None, kernel=None):
     else:
         raise ValueError("unknown backend")
     result = {"op": op, "backend": backend}
+    if op == "resume-capsule":
+        return dict(result, **capsule_verdict(doc, reply))
     if op in ("convert-request", "transport-request", "grow-request"):
         result["schedule"] = doc.get("schedule", "exact")
     if receipt is not None:
