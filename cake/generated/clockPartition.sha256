@@ -1,0 +1,13 @@
+# clockPartitionWorker compiler inputs and generated assembly.
+# HOL source: presentedClockPartitionExecutionTheory.pcp_ast_def, exported by cake/clockPartitionExport.sml.
+# CakeML v3400 driver entry: val inet_wire = pcp_wire;
+# Check against the pinned compiler with CAKE_DIR=/path/to/v3400 cake/clockPartitionWorker --check.
+# Check the stored files with shasum -a 256 -c cake/generated/clockPartition.sha256.
+# clockPartition-arm8.S (uncompressed) SHA-256: a120a39cbd886e7e3648b52b432221745e81be6205a20841844e0603205afc2b
+# clockPartition-x64.S (uncompressed) SHA-256: 7fabeca353ff395fe713a343902f0241b58492f48e33162d6b377cb0dbbf471e
+98dd3ed16ff2834eacd6b21ed14d0e45e0f93a9183c06f73c81fd15d73d5c8a6  cake/clockPartition.sexp
+f189e84924866f256982b232f3c4275b276679ecf5ee03a8efbb1ee7fdf4a649  cake/interactionNetHarness.cml
+e8b8c4f78e63e8d9087054c7af2ef3b94eb15ce8a3f4be8c41977b88ab83b93b  cake/compile-native.sh
+04da4d58c97ad7ea649bf94c9d6f1af8313913078330442a901b501d5289c735  cake/generated/basis_ffi.c
+fb007b5119e6e4c254fe2a0522d6e1db8ef4fe0b68d8f7e4a8fd171010c50cb2  cake/generated/clockPartition-arm8.S.gz
+bafd3924aa496193003be5d163d47a265589e8a11f772dae2d8e82dc655f4a56  cake/generated/clockPartition-x64.S.gz
