@@ -1,10 +1,12 @@
 """An old conditional derivation never supplies an unadmitted live observation."""
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
 
 from cake.replay import native_worker
 from examples.environment_queries import source
-from runtime.environment_queries import QueryNetwork
+from runtime import environment_queries, json_words
+from runtime.environment_queries import LeafAnswer, QueryNetwork
 from runtime.language import NativeKernel
 from runtime.vat import Refused
 
@@ -42,3 +44,21 @@ class QueryAdmission(unittest.TestCase):
         bad["nodes"][-1]["value"] = [42, True]
         with self.assertRaisesRegex(Refused, "pending evidence"):
             self.network.open(bad)
+
+    def test_colliding_cross_cut_proof_is_refused_before_it_reaches_a_client(self):
+        network = QueryNetwork.from_source(self.network.kernel, {
+            "leaves": {"sensor": ["Nat", "Nat"]},
+            "programs": [["why", {"cite": "sensor", "observe": "proof"}]]})
+        actual = environment_queries._reference
+
+        def collide(body):
+            term = json_words.loads(body)
+            if term["kind"] == "query-derivation/1" and term["origin"]:
+                return 1
+            return actual(body)
+
+        with patch.object(environment_queries, "_reference", collide):
+            old = network.start("why", 1, lambda *_: LeafAnswer(0, [1]))
+            self.assertEqual(old.value, (0, 1))
+            with self.assertRaisesRegex(Refused, "different judgments"):
+                old.repair(lambda *_: LeafAnswer(0, [2]))

@@ -5,10 +5,12 @@ sees its suppliers' declared values. The archive retains the actual (possibly
 shared) derivations. Current primitive answers come exclusively from the receiver.
 """
 from dataclasses import dataclass
+from hashlib import sha256
 from types import MappingProxyType
 
 from calculus.notation import fields, nat, sequence
 from . import json_words
+from .capsule_store import digest
 from .operation_program import OperationCursor, OperationProgram, freeze_value, value_type
 from .vat import Refused
 
@@ -29,21 +31,51 @@ def _reads_ambient(body):
 
 
 @dataclass(frozen=True)
+class LeafAnswer:
+    """A current primitive answer and its issuer-selected public origin words."""
+    value: object
+    origin: tuple
+
+
+@dataclass(frozen=True)
 class Derivation:
     address: tuple
     value: object
     calls: tuple
     cursors: tuple
+    origin: tuple
+    statement: int | None
+    proof: int | None
+
+
+def _reference(encoded):
+    return int.from_bytes(sha256(encoded.encode("utf-8")).digest(), "big")
+
+
+class _Judgments:
+    """Reject observed hash collisions within one admitted and one receiving graph."""
+
+    def __init__(self, previous):
+        self.previous = previous
+        self.current = {}
+
+    def register(self, body):
+        encoded = json_words.dumps(body, sort_keys=True)
+        ref = _reference(encoded)
+        if self.current.setdefault(ref, encoded) != encoded or self.previous.get(ref, encoded) != encoded:
+            raise Refused("one query citation addresses two different judgments")
+        return ref
 
 
 class QueryImage:
     """A locally elaborated derivation. A missing value parks its exact caller stack."""
 
-    def __init__(self, network, root, nodes, reused):
+    def __init__(self, network, root, nodes, reused, judgments):
         self.network = network
         self.root = root
         self.nodes = MappingProxyType(nodes)
         self.reused = MappingProxyType(reused)
+        self._judgments = MappingProxyType(judgments)
 
     @property
     def value(self):
@@ -59,16 +91,24 @@ class QueryImage:
             address = self.nodes[address].calls[-1]
         return tuple(stack)
 
+    def resolve(self, reference):
+        """Read the statement or proof spine named by a locally available citation."""
+        nat(reference)
+        if reference not in self._judgments:
+            raise Refused("no such closed query statement or derivation in this image")
+        return json_words.loads(self._judgments[reference])
+
     def archive(self):
         positions = {address: i for i, address in enumerate(self.nodes)}
         return {"format": "environment-query/1", "source": self.network.source(),
                 "nodes": [{"name": name, "input": argument, "value": node.value,
-                           "calls": [positions[key] for key in node.calls]}
+                           "calls": [positions[key] for key in node.calls],
+                           **({"origin": list(node.origin)} if node.origin else {})}
                           for (name, argument), node in self.nodes.items()]}
 
     def repair(self, read):
         """Reacquire at a single receiving snapshot, which may withhold reads."""
-        return self.network._evaluate(self.root, read, self.nodes)
+        return self.network._evaluate(self.root, read, self.nodes, self._judgments)
 
 
 class QueryNetwork:
@@ -76,7 +116,7 @@ class QueryNetwork:
 
     def __init__(self, kernel, leaves, programs):
         self.kernel = kernel
-        signatures, residents = {}, {}
+        signatures, residents, citations = {}, {}, {}
         if not isinstance(leaves, dict):
             raise Refused("expected named primitive query signatures")
         primitive = {}
@@ -89,6 +129,16 @@ class QueryNetwork:
                            for row in sequence(programs, "ordered query declarations")):
             if _name(name) in signatures:
                 raise Refused("environment query name already installed")
+            if isinstance(body, dict) and "cite" in body:
+                fields(body, ["cite", "observe"])
+                target, projection = _name(body["cite"]), body["observe"]
+                if target not in signatures or projection not in ("statement", "proof"):
+                    raise Refused("a citation must select a statement or proof of an earlier query")
+                arg, result = signatures[target]
+                signatures[name] = arg, ("Pair", result, "Nat")
+                citations[name] = target, projection
+                declarations.append([name, {"cite": target, "observe": projection}])
+                continue
             program = OperationProgram.from_source(body)
             if len(program.input_types) != 1 or _reads_ambient(body["body"]):
                 raise Refused("an environment query takes one argument and observes declared reply values")
@@ -101,7 +151,10 @@ class QueryNetwork:
             declarations.append([name, program.source()])
         self.signatures = MappingProxyType(signatures)
         self.programs = MappingProxyType(residents)
+        self.citations = MappingProxyType(citations)
+        self.leaves = frozenset(primitive)
         self._source = json_words.dumps({"leaves": primitive, "programs": declarations}, sort_keys=True)
+        self.source_id = digest(self.source())
 
     @classmethod
     def from_source(cls, kernel, source):
@@ -117,25 +170,60 @@ class QueryNetwork:
         arg, _ = self.signatures[name]
         return name, freeze_value(arg, argument)
 
+    def _statement(self, address, value):
+        name, argument = address
+        return {"kind": "query-statement/1", "source": self.source_id, "query": name,
+                "argument": argument, "type": self.signatures[name][1], "value": value}
+
+    @staticmethod
+    def _proof(statement, calls, origin, nodes):
+        return {"kind": "query-derivation/1", "conclusion": statement, "origin": origin,
+                "premises": [nodes[child].proof for child in calls]}
+
+    def _node(self, address, value, calls, cursors, origin, nodes, judgments):
+        statement = proof = None
+        if value is not None:
+            statement = judgments.register(self._statement(address, value))
+            proof = judgments.register(self._proof(statement, calls, origin, nodes))
+        return Derivation(address, value, tuple(calls), tuple(cursors), origin, statement, proof)
+
+    def _cited(self, name, supplied):
+        if supplied.value is None:
+            return None
+        _, projection = self.citations[name]
+        ref = supplied.statement if projection == "statement" else supplied.proof
+        return supplied.value, ref
+
     def _enter(self, address):
         name, argument = address
         parameter, program = self.programs[name]
         return program.cursor(self.kernel, {parameter: argument})
 
     def start(self, name, argument, read):
-        return self._evaluate(self.address(name, argument), read, {})
+        return self._evaluate(self.address(name, argument), read, {}, {})
 
-    def _evaluate(self, root, read, previous):
+    def _evaluate(self, root, read, previous, prior_judgments):
         nodes, reused = {}, {}
+        judgments = _Judgments(prior_judgments)
 
         def visit(address):
             if address in nodes:
                 return nodes[address]
             name, argument = address
-            if name not in self.programs:
+            if name in self.leaves:
                 answer = read(name, argument)
+                origin = ()
+                if isinstance(answer, LeafAnswer):
+                    if answer.value is None:
+                        raise Refused("withheld primitive evidence cannot carry a citation")
+                    origin = tuple(nat(n) for n in answer.origin)
+                    answer = answer.value
                 value = None if answer is None else freeze_value(self.signatures[name][1], answer)
-                node = Derivation(address, value, (), ())
+                node = self._node(address, value, (), (), origin, nodes, judgments)
+            elif name in self.citations:
+                child = self.citations[name][0], argument
+                value = self._cited(name, visit(child))
+                node = self._node(address, value, [child], (), (), nodes, judgments)
             else:
                 old = previous.get(address)
                 cursor = old.cursors[0] if old is not None else self._enter(address)
@@ -156,13 +244,13 @@ class QueryNetwork:
                         cursor = cursor.resume(self.kernel, supplied.value)
                     cursors.append(cursor)
                 value = None if isinstance(cursor, OperationCursor) else cursor.value
-                node = Derivation(address, value, tuple(calls), tuple(cursors))
+                node = self._node(address, value, calls, cursors, (), nodes, judgments)
                 reused[address] = prefix
             nodes[address] = node
             return node
 
         visit(root)
-        return QueryImage(self, root, nodes, reused)
+        return QueryImage(self, root, nodes, reused, judgments.current)
 
     def open(self, archive):
         """Recheck typed source and every control edge without consulting any live leaf.
@@ -175,8 +263,9 @@ class QueryNetwork:
                 or json_words.dumps(archive["source"], sort_keys=True) != self._source):
             raise Refused("query archive differs from the receiving source")
         nodes, order, referenced = {}, [], set()
+        judgments = _Judgments({})
         for record in sequence(archive["nodes"], "query derivation nodes"):
-            fields(record, ["name", "input", "value", "calls"])
+            fields(record, ["name", "input", "value", "calls"], ["origin"])
             address = self.address(record["name"], record["input"])
             name = address[0]
             if address in nodes:
@@ -188,6 +277,9 @@ class QueryNetwork:
                 if nat(i) >= len(order):
                     raise Refused("query dependency must precede its consumer")
                 calls.append(order[i])
+            origin = tuple(nat(n) for n in sequence(record.get("origin", []), "primitive publication"))
+            if origin and (name not in self.leaves or value is None):
+                raise Refused("only a concluded primitive can have an origin")
             cursors = []
             if name in self.programs:
                 cursor = self._enter(address)
@@ -208,11 +300,15 @@ class QueryNetwork:
                         raise Refused("pending evidence cannot support a completed result")
                 elif isinstance(cursor, OperationCursor) or cursor.value != value:
                     raise Refused("query result differs from native evaluation")
+            elif name in self.citations:
+                target, _ = self.citations[name]
+                if calls != [(target, address[1])] or self._cited(name, nodes[calls[0]]) != value:
+                    raise Refused("citation differs from its checked supplier")
             elif calls:
                 raise Refused("a primitive query cannot depend on other archive entries")
-            nodes[address] = Derivation(address, value, tuple(calls), tuple(cursors))
+            nodes[address] = self._node(address, value, calls, cursors, origin, nodes, judgments)
             referenced.update(calls)
             order.append(address)
         if not order or len(referenced) != len(order) - 1:
             raise Refused("query image must contain exactly one rooted computation")
-        return QueryImage(self, order[-1], nodes, {})
+        return QueryImage(self, order[-1], nodes, {}, judgments.current)
