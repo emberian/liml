@@ -54,6 +54,49 @@ Theorem rrc_growth_counterexample:
 Proof EVAL_TAC
 QED
 
+
+(* A partial or splitting transport may certify zero or several receiving
+   tokens for each old token. Each output is a simultaneous credit. A
+   provider offering a choice between them must first identify the choice. *)
+Definition rrc_credit_def:
+  rrc_credit (credit:num -> num list) s = {u | ?t. t IN s /\ MEM u (credit t)}
+End
+Definition rrc_credit_test_def:
+  rrc_credit_test (credit:num -> num list) p q <=>
+    EVERY (λdst. EXISTS (λsrc. EVERY (λt. EXISTS (λu. MEM u dst) (credit t)) src) p) q
+End
+Theorem rrc_credit_exact:
+  rrc_credit_test credit p q <=>
+    !s. rrp_funds p s ==> rrp_funds q (rrc_credit credit s)
+Proof
+  simp[rrc_credit_test_def,EVERY_MEM,EXISTS_MEM,rrp_funds_def,rrc_credit_def] >>
+  eq_tac >- metis_tac[] >>
+  rpt strip_tac >>
+  qpat_x_assum `!s. _` (qspec_then `{t | !u. MEM u (credit t) ==> ~MEM u dst}` mp_tac) >>
+  rw[] >> metis_tac[]
+QED
+Theorem rrc_credit_compose:
+  rrc_credit second (rrc_credit first s) =
+    rrc_credit (λt. FLAT (MAP second (first t))) s
+Proof simp[rrc_credit_def,EXTENSION,MEM_FLAT,MEM_MAP] >> metis_tac[]
+QED
+Theorem rrc_credit_with_held:
+  rrc_credit_test credit p (rrr_after held q) <=>
+    !s. rrp_funds p s ==> rrp_funds q (set held UNION rrc_credit credit s)
+Proof simp[rrc_credit_exact,rrr_after_exact]
+QED
+Theorem rrc_credit_renaming:
+  rrc_credit_test (λt. [f t]) p q <=> rrc_preserves f p q
+Proof simp[rrc_credit_test_def,rrc_preserves_def]
+QED
+Theorem rrc_loss_and_split:
+  let credit = λx:num. if x = 1 then [7n;8] else [] in
+    rrc_credit_test credit [[1];[2;3]] [[7];[8]] /\
+    ~rrc_credit_test credit [[1;2]] [[7];[8]] /\
+    rrc_credit_test credit [[1;2]] (rrr_after [7;8] [[7];[8]])
+Proof EVAL_TAC
+QED
+
 (* Minimal deletion blockers synthesize a positive clause code for every
    monotone finite-cut checker. It may be expensive to synthesize this
    code. After synthesis each proposed bank uses an ordinary clause scan. *)
