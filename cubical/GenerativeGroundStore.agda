@@ -2,13 +2,18 @@
 module GenerativeGroundStore where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Data.Nat.Base using (ℕ; zero; suc)
+open import Cubical.Data.Nat.Base using (ℕ; zero; suc; _+_)
+open import Cubical.Data.Nat.Properties using (injSuc; inj-+m)
 open import Cubical.Data.List.Base using (List; []; _∷_; _++_; length; [_])
 open import Cubical.Data.Bool.Base using (Bool; true; false)
+open import Cubical.Data.Bool.Properties using (false≢true; ¬true→false)
+open import Cubical.Data.Empty.Base as Empty using (⊥)
 open import Cubical.Data.Maybe.Base using (Maybe; nothing; just)
+open import Cubical.Data.Maybe.Properties using (¬nothing≡just)
 open import Cubical.Data.Sigma.Base using (_×_)
 import PureLambdaSyntax as L
-open import PureLambdaDiscrete using (varIndex)
+open import PureLambdaDiscrete using (varIndex; varIndex-inj; varDiscrete)
+open import Cubical.Relation.Nullary.Base using (yes; no)
 import PureLambdaDenotation
 import GenerativeGroundOwnership as O
 
@@ -202,3 +207,46 @@ select-owned s ρ k t p =
   where
   i = identity s k
   a = ρ k
+
+-- Numeric IDs are positions from the oldest end. Their injectivity is
+-- independent of all compared addresses, including the all-constant world.
+id-position : ∀ {Γ} (s : O.Layout Γ) (k : L.Var Γ L.key) →
+  suc (varIndex k + identity s k) ≡ width s
+id-position O.root ()
+id-position (O.key s) L.vz = refl
+id-position (O.key s) (L.vs k) = cong suc (id-position s k)
+id-position (O.ticket s w) (L.vs k) = cong suc (id-position s k)
+
+identity-injective : ∀ {Γ} (s : O.Layout Γ) (k w : L.Var Γ L.key) →
+  identity s k ≡ identity s w → k ≡ w
+identity-injective s k w p = varIndex-inj (inj-+m {l = varIndex k} {m = identity s w} {n = varIndex w}
+  (cong (varIndex k +_) (sym p) ∙ injSuc (id-position s k ∙ sym (id-position s w))))
+
+private
+  from-equal : (x y : ℕ) → equal x y ≡ true → x ≡ y
+  from-equal zero zero _ = refl
+  from-equal zero (suc _) p = Empty.rec (false≢true p)
+  from-equal (suc _) zero p = Empty.rec (false≢true p)
+  from-equal (suc x) (suc y) p = cong suc (from-equal x y p)
+
+-- Every unrelated ticket is rejected, including one that happens to carry
+-- exactly the same witness and address as an authorized ticket.
+select-unowned : ∀ {Γ} (s : O.Layout Γ) (ρ : D.Env Γ) (k : L.Var Γ L.key)
+  (t : L.Var Γ L.ticket) → (O.owner s t ≡ k → ⊥) →
+  select (store s ρ) (varIndex k) (varIndex t) ≡ nothing
+select-unowned s ρ k t different =
+  cong₂ pair-slots (at-name s ρ k) (at-ticket s ρ t)
+  ∙ cong (λ b → keep (both b (equal (ρ k) (ρ o))) (row i (ρ k) (ρ t)))
+    (¬true→false (equal i j) (λ eq → different (sym (identity-injective s k o (from-equal i j eq)))))
+  where
+  o = O.owner s t
+  i = identity s k
+  j = identity s o
+
+-- Successful selection in the decoded store recovers source-level ancestry.
+selected-owner : ∀ {Γ} (s : O.Layout Γ) (ρ : D.Env Γ) (k : L.Var Γ L.key)
+  (t : L.Var Γ L.ticket) {r : Row} → select (store s ρ) (varIndex k) (varIndex t) ≡ just r →
+  O.owner s t ≡ k
+selected-owner s ρ k t success with varDiscrete (O.owner s t) k
+... | yes p = p
+... | no f = Empty.rec (¬nothing≡just (sym (select-unowned s ρ k t f) ∙ success))
