@@ -5,7 +5,7 @@ origins name only the local surface. Its authority, private coordinates,
 origin selectors and complete route data are outside the subscriber API.
 """
 from calculus.notation import fields, nat, sequence
-from . import clock_section, environment_witness, observation_arena
+from . import clock_section, environment_witness, observation_arena, section_view_native
 from .capsule_store import packed
 from .environment_queries import LeafAnswer
 from .language import decimal_text
@@ -28,9 +28,9 @@ def _token(value):
     return value
 
 
-def project(section, roster):
-    """Disclose only local names and explicitly admitted facts on the named class."""
-    groups = {row["representative"]: row for row in section["classes"]}
+def _project(worker, section, roster):
+    groups = {r["representative"]: r for r in section["classes"]}
+    by_class = {}
     rows, names = [], set()
     for declaration in sequence(roster, "published view roster"):
         fields(declaration, ["name", "point", "reading"], ["origin", "path"])
@@ -38,34 +38,50 @@ def project(section, roster):
         if name in names or point >= len(section["labels"]) or type(declaration["reading"]) is not bool:
             raise Refused("invalid section view roster")
         names.add(name)
-        group = groups[section["labels"][point]]
-        supports = {row[2] for row in group["rows"]} if group["selected"] else set()
-        code = group["status"] if group["selected"] and declaration["reading"] else 0
-        handle = None
+        key = section["labels"][point]
+        group = groups[key]
+        # A receipt's token identifies its complete, locally admitted record.
+        # Only its length is needed to establish that a granted hop exists.
+        if key not in by_class:
+            by_class[key] = [(bit, int(token, 16), len(section["proofs"][token]["route"]))
+                             for _, bit, token in group["rows"]]
+        origin = None
         if "origin" in declaration:
             grant = fields(declaration["origin"], ["token", "as"])
-            token, local = _token(grant["token"]), nat(grant["as"])
-            if token in supports:
-                handle = local
+            origin = int(_token(grant["token"]), 16), nat(grant["as"])
         steps, indices = [], set()
         for grant in sequence(declaration.get("path", []), "path disclosures"):
             fields(grant, ["index", "token", "offset", "as"])
-            index, offset, local = nat(grant["index"]), nat(grant["offset"]), nat(grant["as"])
-            token = _token(grant["token"])
+            index = nat(grant["index"])
             if index in indices:
                 raise Refused("duplicate public step index")
             indices.add(index)
-            if token in supports and offset < len(section["proofs"][token]["route"]):
-                steps.append([index, local])
-        rows.append([name, code, handle, sorted(steps)])
+            steps.append((int(_token(grant["token"]), 16), nat(grant["offset"]), index, nat(grant["as"])))
+        # Public route lookup is keyed by local index. Canonical order also
+        # makes an older installed projection byte-identical on exact retry.
+        steps.sort(key=lambda g: g[2])
+        rows.append(section_view_native.grant(worker, name, declaration["reading"], group["selected"],
+                                              by_class[key], origin, steps))
     return rows
+
+
+def project(section, roster):
+    """Compute the admitted public rows of a trusted paid section with the native worker."""
+    with section_view_native.open_worker() as worker:
+        return _project(worker, section, roster)
+
+
+def _worker(store):
+    if getattr(store, "_section_view_worker", None) is None:
+        store._section_view_worker = section_view_native.open_worker()
+    return store._section_view_worker
 
 
 def publish(store, req):
     fields(req, ["op", "root", "section", "roster"])
     root, section_root = nat(req["root"]), nat(req["section"])
     section = observation_arena.at_root(store, store.world, section_root, clock_section.KIND)
-    rows = project(section, req["roster"])
+    rows = _project(_worker(store), section, req["roster"])
     # Keep the private recipe as well as its projection. A root cannot be
     # rebound even when two recipes happen to release the same observations.
     private = {"section": section_root, "owner": section["owner"], "roster": req["roster"], "rows": rows}
@@ -94,10 +110,6 @@ def _current(store, world, root):
     return binding
 
 
-def _option(value):
-    return (False, 0) if value is None else (True, value)
-
-
 def bind(store, graph, row, cache):
     fields(row, ["query", "section_view"])
     spec = fields(row["section_view"], ["world", "root", "method"])
@@ -106,27 +118,12 @@ def bind(store, graph, row, cache):
             or graph.signatures[query] != METHODS.get(method)):
         raise Refused("the local view method has an incompatible signature")
     pin = nat(spec["world"]), nat(spec["root"])
-    citation = (*pin, TAG, tuple(METHODS).index(method))
+    citation = (*pin, TAG, section_view_native.METHOD_CODES[method])
 
     def read(arg):
         if pin not in cache:
-            rows = _current(store, *pin)["rows"]
-            cache[pin] = ([r[0] for r in rows], {name: (code, handle, dict(steps))
-                                                  for name, code, handle, steps in rows})
-        names, by_name = cache[pin]
-        if method == "slot":
-            value = _option(names[arg] if arg < len(names) else None)
-        elif method == "member":
-            value = arg in by_name
-        else:
-            name = arg[0] if method == "step" else arg
-            code, origin, steps = by_name.get(name, (0, None, {}))
-            if method == "reading":
-                value = code
-            elif method == "origin":
-                value = _option(origin)
-            else:
-                value = _option(steps.get(arg[1]))
+            cache[pin] = section_view_native.table(_current(store, *pin)["rows"])
+        value = section_view_native.read(_worker(store), cache[pin], method, arg)
         return LeafAnswer(value, citation)
 
     return query, read
