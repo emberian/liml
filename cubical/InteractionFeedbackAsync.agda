@@ -9,6 +9,7 @@ open import Cubical.Data.Sum.Base using (_⊎_; inl; inr)
 import ResidentProtocol as RP
 open RP using (Signature)
 open Signature
+import InteractionFeedback as Feedback
 import InteractionMachine as I
 open I using (Live; offer; react)
 
@@ -78,10 +79,32 @@ module Network {S T : Signature ℓ ℓ ℓ} (P : Port S) (Q : Port T)
   stepR : (l : Cell P) (r : Cell Q) → right-event r → Cell Q
   stepR l r v = delivery r (readR l r v)
 
+  -- At a pair of known channel states exactly two private continuations
+  -- remain. The outer interface already carries both committed signals.
+  Residual : Channels → Type ℓ
+  Residual ((x , _) , (y , _)) = Live S x × Live T y
+
+  announce : ∀ {z} → Residual z → Command Interface z
+  announce {((x , h) , (y , k))} (m , n) = offer m , offer n
+
+  deliver : ∀ {z} (q : Residual z) (a : Answer Interface z (announce {z} q)) →
+    Residual (next Interface z (announce {z} q) a)
+  deliver {((x , h) , (y , k))} (m , n) (inl u) =
+    react m (to-left (offer m) u y k) , n
+  deliver {((x , h) , (y , k))} (m , n) (inr v) =
+    m , react n (to-right (offer n) v x h)
+
+  module Semantics = Feedback.Unfold Interface Residual
+    (λ {z} → announce {z}) (λ {z} → deliver {z})
+
   run : (l : Cell P) (r : Cell Q) → Live Interface (channels (l , r))
-  offer (run l r) = offer (live l) , offer (live r)
-  react (run l r) (inl u) = run (stepL l r u) r
-  react (run l r) (inr v) = run l (stepR l r v)
+  run l r = Semantics.run {s = channels (l , r)} (live l , live r)
+
+  -- Any interpreter satisfying the same asynchronous feedback equations,
+  -- even by paths of offers and answer types, has the same entire behavior.
+  unique : (f : Semantics.Interpreter) → Semantics.Equations f → (l : Cell P) (r : Cell Q) →
+    f {s = channels (l , r)} (live l , live r) ≡ run l r
+  unique f eq l r = Semantics.unique f eq {s = channels (l , r)} (live l , live r)
 
   -- One receipt retains both entire residents, including the untouched
   -- mailbox and continuation. Both delivery orders can reuse the second
