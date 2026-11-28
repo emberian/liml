@@ -1,6 +1,6 @@
 """Deliver a running night-service desk to a station and try it from two clients.
 
-Run with python3 examples/installed_dispatch.py. Both route admission and
+Run with python3 examples/installed_dispatch.py. Route admission and
 resident compilation, replay and execution use the native CakeML workers.
 """
 from contextlib import ExitStack

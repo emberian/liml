@@ -68,7 +68,7 @@ Use a single ordered producer per binding. Graph-generated messages already use 
 
 This is a trusted host-state serialization format. A snapshot can already contain data that was delivered before it was captured. Revocation can block a still-pending reply. Erasing a previously displayed value requires an explicit disconnection or an authorized withdrawal. Other graph state does not automatically forget an already accepted value.
 
-The dispatch CLI runs one persistent translated CakeML admission worker for the entire session, including forks and restores. Its first run links the bundled native assembly using the system C compiler. Add `--host` to run the same widget with the Python reference decision. The embeddable `InteractionNet` accepts `admission=` and defaults to the Python decision. See the [routing worker specification and checked scope](cake/interactionNet.md). HOL4's `interactionNet` theory models addressed admission, watermarks, stale routes and FIFO turn boundaries. The Python UI processes, external policy function, image parser, and supplied fold programs are host implementations. The routing proof does not certify arbitrary source data or the behavior of the complete UI.
+Every graph, including each fork and each restored image, runs its own `liveStateWorker` process. That worker holds the bindings, cursors, stored payloads and grant law, and decides every delivery. Its first run links the bundled native assembly using the system C compiler. `graph.revoke(provider)` and `graph.grant(provider)` edit the worker's grant law. The host's `permit` function is asked as well, and both must agree. See the [worker's requests and checked scope](cake/liveState.md). HOL4's `interactionNet` theory models addressed admission, watermarks, stale routes and FIFO turn boundaries. The Python UI processes, external policy function, image parser, and supplied fold programs are host implementations. The routing proof does not certify arbitrary source data or the behavior of the complete UI.
 
 Run the graph regressions with `python3 -B tests/test_interaction_net.py`.
 
@@ -106,8 +106,8 @@ Run `python3 examples/reactive_view.py --mounted --interactive`. The harbor and 
 A resident row has the form `[label, mode, [[reply_tag, payload_arity, next_pc], ...]]`. Each private wire state holds rows `[inner_label, outer_label, [[outer_tag, inner_tag, next_wire_pc], ...]]`. Reply tags choose the control transition. Each chosen tag fixes the body arity, and the accepted body words remain available for recipient audit. Supply several wires in order from the resident out toward its clients. The initial resident PC is selectable and new wire PCs start at zero.
 
 ```python
-with CheckedRouting() as routing, CheckedResidentMachine() as resident:
-    graph = InteractionNet(permit, admission=routing, machine=resident.exchange)
+with CheckedResidentMachine() as resident:
+    graph = InteractionNet(permit, machine=resident.exchange)
     graph.mount("desk", DESKS, wires=[DISPATCH])
     graph.source("ui", "words", mode="event")
     graph.connect("ui", "desk", slot="event")
