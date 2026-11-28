@@ -20,8 +20,9 @@ fun fail msg = raise mk_HOL_ERR "holeWitnessLib" "CLASSIFY" msg
    procedure. An inconclusive reduction propagates as an error. *)
 fun decide tm =
   let
-    val th = (EVAL THENC SIMP_CONV (srw_ss() ++ boolSimps.LIFT_COND_ss ++
-                     boolSimps.COND_elim_ss) []) tm
+    val reduce = EVAL THENC SIMP_CONV (srw_ss() ++ boolSimps.LIFT_COND_ss ++
+                    boolSimps.COND_elim_ss) []
+    val th = REPEATC (CHANGED_CONV reduce) tm
     val residual = rhs (concl th)
   in
     if aconv residual T orelse aconv residual F then th
