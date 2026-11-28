@@ -3,6 +3,7 @@
 # Not detected by the script and also object languages: the five-instruction
 # address programs (hol/vatProgramScript.sml, lists of numbers), and in Python the JSON calculus
 # under calculus/ and runtime/language.py. The target is one language.
+cubical/DependentInterfaceSyntax.agda	Expr	a second syntax indexed by the typed value each expression denotes; in the closure Python loads at run time
 cubical/DependentSyntax.agda	Tm	indexed by its own denotation (a host function); not syntax: no decidable equality
 cubical/GroundEmbedding.agda	Expr	Agda copy of HOL rc_term, written by hand; nothing checks the two agree
 cubical/InternalOperationFiniteFamily.agda	Expr	arithmetic and Boolean expressions over a receipt row

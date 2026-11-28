@@ -89,7 +89,7 @@ HOL4 has theorems about epochs, revocation and custody (`replaced_route_never_re
 - **The worker and the machine code.** The certificates are about a closure in CakeML's source semantics. The input harness is unverified CakeML. CakeML's compiler-correctness theorem is not instantiated for any shipped assembly file, and there is no theorem about a whole program, its I/O, or the C runtime.
 - **HOL models and the Python that plays their part.** See above.
 - **Candle.** `candle/` holds two HOL Light scripts with eleven small lemmas and Python that generates goals for a Candle process. According to `candle/README.md` they were checked once on another machine. No HOL4 theorem from this repository is checked by Candle, and no theorem is a value inside a running program. This audit did not run Candle.
-- **A language.** There are 22 datatypes of terms, expressions or programs in the live tree ([LANGUAGES](LANGUAGES)). The metatheory above is spread over five of them. No typed language with functions is compiled to a worker.
+- **A language.** There are 23 datatypes of terms, expressions or programs in the live tree ([LANGUAGES](LANGUAGES)). The metatheory above is spread over five of them. No typed language with functions is compiled to a worker.
 
 ## Layout
 

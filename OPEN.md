@@ -17,7 +17,7 @@ The only languages a worker runs are the first-order ground calculus, the simply
 ## O3. One object language
 Status: open
 
-`LANGUAGES` lists 22 term datatypes in the live tree, and Python has two more. The substitution lemma, preservation, progress, termination and normalization are each proved for a different one. Closing this means the count in `scripts/object_languages.py` is 1, or each remaining language has a proved translation into the one that is kept.
+`LANGUAGES` lists 23 term datatypes in the live tree, and Python has two more. The substitution lemma, preservation, progress, termination and normalization are each proved for a different one. Closing this means the count in `scripts/object_languages.py` is 1, or each remaining language has a proved translation into the one that is kept.
 
 ## O4. Replace the meaning-indexed syntax
 Status: open
