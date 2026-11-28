@@ -432,3 +432,87 @@ module Canonical where
   complete : ∀ {E Γ} (c d : OpCode E Γ) → (present c ≡ present d) ≃ (normalize c ≡ normalize d)
   complete c d = congEquiv {x = present c} {y = present d} classification ∙ₑ
     Cubical.Foundations.Univalence.pathToEquiv (λ i → computes c i ≡ computes d i)
+
+-- A scoped image can contain both separately linked programs, a proper
+-- prefix of their interaction and evidence about the reached residual.
+-- Readback of a conversion suffices to move the whole image.
+module SavedScope {ℓ j} where
+  import ResidentProtocol as RP
+  import ScopedOperationSource as Lex
+  import HandlerFrontier as HF
+  open import Cubical.Foundations.Equiv using (invEq)
+  open import Cubical.Foundations.Transport using (substComposite; subst⁻Subst)
+
+  module At (S : RP.Signature ℓ ℓ ℓ) (Ticket : Type ℓ) {E}
+    (B : Basis (RP.Signature.World S) Ticket E) {Γ} (γ : Dn.Model.Env (RP.Signature.World S) Ticket Γ)
+    (A : RP.Signature.World S → Type ℓ) (w : RP.Signature.World S) (n : ℕ) where
+    module P = RP.Protocol S
+    module H = HF.Checkpoints S
+    module R = Readback P.World Ticket B
+
+    Link : O.Operation P.World → Type (ℓ-suc ℓ)
+    Link op = Lex.Declaration.Method S op × Lex.Source (O.Extend S op) A w
+
+    run : ∀ op → Link op → P.Program A w
+    run op (m , client) = Lex.compile (Lex.declare op m client)
+
+    Residual = Σ P.World (P.Program A)
+
+    module Retain (Q : Residual → Type j) where
+      Archive : O.Operation P.World → Type _
+      Archive op = Σ[ link ∈ Link op ] Σ[ prefix ∈ H.Trace n (run op link) ]
+        Q (H.after n (run op link) prefix)
+
+      inspect : ∀ op → Archive op → Σ Residual Q
+      inspect op (link , prefix , paid) = H.after n (run op link) prefix , paid
+
+      Behavior : Type _
+      Behavior = Σ[ t ∈ P.Program A w ] Σ[ u ∈ H.Trace n t ] Q (H.after n t u)
+
+      forget-link : ∀ op → Archive op → Behavior
+      forget-link op (link , u , proof) = run op link , u , proof
+
+      observed-at-cut : Behavior → Σ Residual Q
+      observed-at-cut (t , u , proof) = H.after n t u , proof
+
+      observe-move : ∀ {a b} (p : a ≡ b) (s : Archive a) →
+        forget-link a s ≡ forget-link b (subst Archive p s)
+      observe-move p s i = forget-link (p i) (subst-filler Archive p s i)
+
+      raw = λ (c : OpCode E Γ) → R.Raw.operation c γ
+      on = λ (c : Presented E Γ) → R.Normal.operation (fst classification c) γ
+
+      compare : (c : OpCode E Γ) → on (present c) ≡ raw c
+      compare c = cong (λ v → R.Normal.operation v γ) (Canonical.computes c) ∙ R.sound c γ
+
+      enter : ∀ c → Archive (raw c) → Archive (on (present c))
+      enter c = subst Archive (sym (compare c))
+      leave : ∀ c → Archive (on (present c)) → Archive (raw c)
+      leave c = subst Archive (compare c)
+
+      carry : ∀ {c d} → present c ≡ present d → Archive (raw c) → Archive (raw d)
+      carry {c} {d} p s = leave d (subst (λ v → Archive (on v)) p (enter c s))
+
+      whole-archive : ∀ {c d} (p : present c ≡ present d) (s : Archive (raw c)) →
+        forget-link (raw c) s ≡ forget-link (raw d) (carry {c} {d} p s)
+      whole-archive {c} {d} p s =
+        observe-move (sym (compare c)) s ∙
+        (λ i → forget-link (on (p i)) (subst-filler (λ v → Archive (on v)) p (enter c s) i)) ∙
+        observe-move (compare d) (subst (λ v → Archive (on v)) p (enter c s))
+
+      residual-evidence : ∀ {c d} (p : present c ≡ present d) (s : Archive (raw c)) →
+        inspect (raw c) s ≡ inspect (raw d) (carry {c} {d} p s)
+      residual-evidence {c} {d} p s = cong observed-at-cut (whole-archive {c} {d} p s)
+
+      carry-id : ∀ c (s : Archive (raw c)) → carry {c} {c} refl s ≡ s
+      carry-id c s = cong (leave c) (substRefl {B = λ v → Archive (on v)} {x = present c} (enter c s)) ∙
+        Cubical.Foundations.Transport.substSubst⁻ Archive (compare c) s
+
+      carry-compose : ∀ {c d e} (p : present c ≡ present d) (q : present d ≡ present e)
+        (s : Archive (raw c)) → carry {c} {e} (p ∙ q) s ≡ carry {d} {e} q (carry {c} {d} p s)
+      carry-compose {c} {d} {e} p q s = cong (leave e)
+        (substComposite (λ v → Archive (on v)) p q (enter c s) ∙
+         cong (subst (λ v → Archive (on v)) q) (sym (subst⁻Subst Archive (compare d) _)))
+
+      by-readback : ∀ {c d} → normalize c ≡ normalize d → Archive (raw c) → Archive (raw d)
+      by-readback {c} {d} e = carry {c} {d} (invEq (Canonical.complete c d) e)
