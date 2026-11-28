@@ -26,19 +26,37 @@ module Along {a b} {X : Type a} {Y : Type b} (f : X → Y) where
     commute : (u : Square) → f (to-source u) ≡ g (to-context u)
     commute u = snd (snd u)
 
+    -- A map out of any probe is exactly two maps and a pointwise
+    -- comparison between their composites. The comparison is retained.
+    cone : ∀ {d} (W : Type d) → (W → Square) ≃
+      (Σ[ z ∈ (W → Z) ] Σ[ x ∈ (W → X) ] ((w : W) → f (x w) ≡ g (z w)))
+    cone W = isoToEquiv (iso
+      (λ k → (λ w → to-context (k w)) , (λ w → to-source (k w)) , λ w → commute (k w))
+      (λ { (z , x , p) w → z w , x w , p w }) (λ _ → refl) (λ _ → refl))
+
     -- Moving from an old witness to the pullback uses the *same* origin
     -- and seam. A witness recorded over another z' with a path z' = z
     -- is recovered using the transport in fiberProjEquiv.
     compare : (z : Z) → fiber f (g z) ≃ fiber to-context z
     compare z = fiberProjEquiv Z (λ w → fiber f (g w)) z
 
+    -- The postcondition may inspect the comparison path as well as the
+    -- old receipt, or even the path from the stored context to z.
+    some-witnesses : ∀ {q} (z : Z) (Q : fiber to-context z → Type q) →
+      (Σ[ α ∈ fiber f (g z) ] Q (fst (compare z) α)) ≃ Σ (fiber to-context z) Q
+    some-witnesses z Q = Σ-cong-equiv-fst {B = Q} (compare z)
+
+    every-witness : ∀ {q} (z : Z) (Q : fiber to-context z → Type q) →
+      ((α : fiber f (g z)) → Q (fst (compare z) α)) ≃ ((e : fiber to-context z) → Q e)
+    every-witness z Q = equivΠ {B' = Q} (compare z) (λ _ → idEquiv _)
+
     some-base-change : ∀ {q} (P : X → Type q) (z : Z) →
       Some f P (g z) ≃ Some to-context (λ u → P (to-source u)) z
-    some-base-change P z = Σ-cong-equiv-fst {B = λ u → P (to-source (fst u))} (compare z)
+    some-base-change P z = some-witnesses z (λ u → P (to-source (fst u)))
 
     every-base-change : ∀ {q} (P : X → Type q) (z : Z) →
       Every f P (g z) ≃ Every to-context (λ u → P (to-source u)) z
-    every-base-change P z = equivΠ {B' = λ u → P (to-source (fst u))} (compare z) (λ _ → idEquiv _)
+    every-base-change P z = every-witness z (λ u → P (to-source (fst u)))
 
   -- One receiving cut may have several witnesses of V, with distinct
   -- continuations or higher identifications. Quantify at a chosen v.
