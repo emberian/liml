@@ -2,11 +2,12 @@
 module GenerativeBranchWords where
 
 open import Cubical.Foundations.Prelude
+open import Cubical.Foundations.Equiv using (_≃_; invEquiv; _∙ₑ_)
 open import Cubical.Data.List using (List; []; _∷_; discreteList)
 open import Cubical.Data.Nat using (ℕ; suc; discreteℕ)
 open import Cubical.Data.Maybe using (Maybe; just; nothing; map-Maybe; just-inj; ¬nothing≡just)
-open import Cubical.Data.Sigma.Base using (_×_)
-open import Cubical.Relation.Nullary using (Dec; yes; no)
+open import Cubical.Data.Sigma using (_×_; Σ≡Prop; Σ-assoc-≃; Σ-contractFst)
+open import Cubical.Relation.Nullary using (Dec; yes; no; Discrete→isSet)
 import PureLambdaSyntax as L
 import GenerativeTelescope as G
 import GenerativeNormalWords as NF
@@ -195,6 +196,18 @@ module Protocol {Addr : Type} (methods : E.Names Addr) where
   accept : ∀ {Γ} {s : G.Tel Γ} → G.Valid s → (ws : Words) → Dec (Accepted s ws)
   accept {Γ} {s} V ws = Scope.checkUnique {emit = send {Γ}} ws (decode Γ ws)
     (λ b c → unique {b = b} {c = c}) (B.Receipt s) (B.receive V)
+
+  -- The bytes determine the program. All remaining choices at admission
+  -- are exactly the choices of a typing receipt for that program, down
+  -- to its independently underwritten and dormant successor blocks.
+  receipts : ∀ {Γ} (s : G.Tel Γ) (b : B.Block Addr Γ) →
+    Accepted s (send b) ≃ B.Receipt s b
+  receipts {Γ} s b = invEquiv (Σ-assoc-≃ {C = λ w _ → B.Receipt s w}) ∙ₑ
+    Σ-contractFst {B = λ d → B.Receipt s (fst d)} ((b , refl) , single)
+    where
+    single : (d : Decoded Γ (send b)) → (b , refl) ≡ d
+    single (w , p) =
+      Σ≡Prop (λ x → Discrete→isSet (discreteList discreteℕ) (send x) (send b)) (unique (sym p))
 
   from-source : ∀ {Γ} {s : G.Tel Γ} (V : G.Valid s) (b : Src.Block Addr s) →
     Accepted s (send (B.archive b))
