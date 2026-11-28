@@ -6,7 +6,8 @@ Only the store publishes a step. Policy arguments always belong to that store.
 """
 from dataclasses import asdict
 
-from . import json_words
+from . import json_words, scoped_policy
+from .scoped_family_session import FamilyWait
 from .operation_program import OperationProgram
 from .scoped_operations import Binding, CallReceipt, Completion, Invocation, Operation, OperationFabric
 from .vat import Refused
@@ -26,49 +27,55 @@ def _fields(value, names):
         raise Refused(f"expected scoped checkpoint fields {names}")
 
 
-def _address(address):
-    return [address.vat, address.branch]
-
-
-def _policy(policy):
-    _fields(policy, "default exceptions")
-    if type(policy["default"]) is not bool or not isinstance(policy["exceptions"], list):
-        raise Refused("invalid receiving policy")
-    keys = set()
-    for entry in policy["exceptions"]:
-        if not isinstance(entry, list) or len(entry) != 5 or not isinstance(entry[0], str):
-            raise Refused("invalid scoped grant")
-        _, sender, receiver, operation, binding = entry
-        parts = [(sender, 2), (receiver, 2), (operation, None)]
-        if binding is not None:
-            parts.append((binding, None))
-        for value, length in parts:
-            if (not isinstance(value, list) or (length is not None and len(value) != length)
-                    or not value or any(type(n) is not int or n < 0 for n in value)):
-                raise Refused("invalid scope or word in receiving policy")
-        keys.add(json_words.dumps(entry))
-    return policy["default"], keys
-
-
 def validate_policy(policy):
-    """Validate a local authority before installing a branch or opening a transaction."""
-    _policy(policy)
+    """Check the local decision language when installing a branch or editing its cut."""
+    scoped_policy.Policy(policy)
 
 
 class _ReplayFabric(OperationFabric):
     def __init__(self, kernel, policy):
         self.grants = []
         self.transits = []
+        self.reads = []
+        self.replaying = None
         self.set_policy(policy)
-        super().__init__(kernel, authorize=self._allowed)
+        super().__init__(kernel, authorize=self._allowed, family_facts=self._facts, family_checked=self._checked)
 
     def set_policy(self, policy):
-        self.default, self.exceptions = _policy(policy)
+        self.policy = scoped_policy.Policy(policy)
+
+    def read_from(self, recorded):
+        if not isinstance(recorded, list):
+            raise Refused("invalid family read journal")
+        self.replaying = recorded
+
+    def _facts(self, via):
+        if self.replaying is None:
+            return sorted(self.policy.grounds)
+        if len(self.reads) >= len(self.replaying):
+            raise Refused("unrecorded family query during replay")
+        read = self.replaying[len(self.reads)]
+        _fields(read, "requested present")
+        if not isinstance(read["present"], list) or any(not isinstance(f, list) or len(f) != 3
+                or any(type(n) is not int or n < 0 for n in f) for f in read["present"]):
+            raise Refused("invalid receiving fact footprint")
+        # Reconstruct this particular past attempt. Facts absent then may
+        # be paid now. Every positive read still needs local replay authority.
+        facts = [tuple(f) for f in read["present"]]
+        for fact in facts:
+            if fact not in self.policy.grounds:
+                raise Refused("scoped replay lacks ground " + json_words.dumps(fact))
+        return facts
+
+    def _checked(self, requested, present):
+        read = _copy({"requested": requested, "present": present})
+        if self.replaying is not None and not _same(self.replaying[len(self.reads)], read):
+            raise Refused("the reached family asks for different evidence")
+        self.reads.append(read)
 
     def _allowed(self, action, sender, receiver, operation, binding):
-        entry = [action, _address(sender), _address(receiver), list(operation.words()),
-                 list(binding.words()) if binding is not None else None]
-        if self.default == (json_words.dumps(entry) in self.exceptions):
+        entry = scoped_policy.grant(action, sender, receiver, operation, binding)
+        if not self.policy.allow(self.kernel, entry, action, sender, receiver, operation, binding):
             raise Refused("scoped grant refused: " + json_words.dumps(entry))
         self.grants.append(entry)
         return True
@@ -80,7 +87,11 @@ class _ReplayFabric(OperationFabric):
 
     def observations(self):
         observations = {"grants": self.grants, "transits": self.transits}
-        self.grants, self.transits = [], []
+        if self.replaying is not None and len(self.replaying) != len(self.reads):
+            raise Refused("extra family observations in the archived turn")
+        if self.reads:
+            observations["family_reads"] = self.reads
+        self.grants, self.transits, self.reads, self.replaying = [], [], [], None
         return observations
 
 
@@ -90,11 +101,13 @@ def _vat(fabric, address):
     return fabric.vat(*address)
 
 
-def _boot(kernel, source, policy):
+def _boot(kernel, source, policy, *, read_from=None):
     _fields(source, "setup client")
     if not isinstance(source["setup"], list):
         raise Refused("expected a sequence of lexical setup turns")
     fabric = _ReplayFabric(kernel, policy)
+    if read_from is not None:
+        fabric.read_from(read_from)
     handles = {}
 
     def links(names):
@@ -132,37 +145,54 @@ def _pending(session):
     return [asdict(frame.via) for frame in session.frames if frame.via is not None]
 
 
-def _step(fabric, session):
+def _step(fabric, session, edition=None):
     if session.done is not None:
         raise Refused("the captured client has already returned")
-    event = session.step()
+    event = session.step() if edition is None else session.step(edition=edition)
     if isinstance(event, Invocation):
         status = "asked"
+    elif isinstance(event, FamilyWait):
+        status = "family-wait"
     elif isinstance(event, CallReceipt):
         status = "answered"
     elif isinstance(event, Completion):
         status = "done"
     else:
         raise Refused("unknown result of scoped program step")
-    return _copy({"status": status, "event": asdict(event), "pending": _pending(session), **fabric.observations()})
+    turn = {"status": status, "event": asdict(event), "pending": _pending(session), **fabric.observations()}
+    if edition is not None:
+        turn["edition"] = edition
+    return _copy(turn)
+
+
+def start_turn(kernel, source, live_policy):
+    source = _copy(source)
+    fabric, _, boot = _boot(kernel, source, live_policy)
+    image = {"format": "scoped-call/1", "source": source, "boot": boot, "turns": []}
+    policy, receipt = fabric.policy.settlement()
+    return image, _copy(boot), policy, receipt
 
 
 def start(kernel, source, live_policy):
-    source = _copy(source)
-    _, _, boot = _boot(kernel, source, live_policy)
-    image = {"format": "scoped-call/1", "source": source, "boot": boot, "turns": []}
-    return image, _copy(boot)
+    image, observed, _, _ = start_turn(kernel, source, live_policy)
+    return image, observed
 
 
 def _restore(kernel, image, policy):
     _fields(image, "format source boot turns")
     if image["format"] != "scoped-call/1" or not isinstance(image["turns"], list):
         raise Refused("unknown scoped call image")
-    fabric, session, boot = _boot(kernel, image["source"], policy)
+    if not isinstance(image["boot"], dict):
+        raise Refused("malformed scoped setup receipt")
+    fabric, session, boot = _boot(kernel, image["source"], policy,
+                                  read_from=image["boot"].get("family_reads", []))
     if not _same(boot, image["boot"]):
         raise Refused("scoped setup receipts disagree with the archived source")
     for index, saved in enumerate(image["turns"]):
-        if not _same(_step(fabric, session), saved):
+        if not isinstance(saved, dict):
+            raise Refused("malformed scoped turn")
+        fabric.read_from(saved.get("family_reads", []))
+        if not _same(_step(fabric, session, saved.get("edition")), saved):
             raise Refused(f"scoped call receipts disagree at turn {index}")
     return fabric, session
 
@@ -172,12 +202,18 @@ def verify(kernel, image, replay_policy):
     _restore(kernel, image, replay_policy)
 
 
-def advance(kernel, image, replay_policy, live_policy):
+def advance_turn(kernel, image, replay_policy, live_policy, *, edition=None):
     fabric, session = _restore(kernel, image, replay_policy)
     fabric.set_policy(live_policy)
-    turn = _step(fabric, session)
+    turn = _step(fabric, session, edition)
     successor = dict(image, turns=[*image["turns"], turn])
-    return successor, _copy(turn)
+    policy, receipt = fabric.policy.settlement()
+    return successor, _copy(turn), policy, receipt
+
+
+def advance(kernel, image, replay_policy, live_policy):
+    successor, observed, _, _ = advance_turn(kernel, image, replay_policy, live_policy)
+    return successor, observed
 
 
 def edit_client(kernel, image, program, replay_policy):
