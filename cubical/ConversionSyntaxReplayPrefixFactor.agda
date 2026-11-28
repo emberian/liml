@@ -5,7 +5,7 @@ open import Cubical.Foundations.Prelude
 open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-snd; Σ-assoc-≃)
 open import Cubical.Foundations.Equiv using (_≃_; invEquiv; _∙ₑ_)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
-open import Cubical.Data.Nat.Base using (ℕ; zero; suc)
+open import Cubical.Data.Nat.Base using (ℕ; zero; suc; _+_)
 open import Cubical.Data.Unit.Base using (Unit*; tt*)
 import ResidentProtocol as RP
 import RelationalPlay
@@ -86,3 +86,25 @@ module Between {w₀ c₀ r₀ w₁ c₁ r₁} (S : RP.Signature w₀ c₀ r₀)
     factor (suc n) (retR v) ρ τ = isoToEquiv (iso (tt* ,_) snd (λ _ → refl) (λ _ → refl))
     factor (suc n) (callR o k) (v , ρ) (u , τ) =
       Σ-cong-equiv-snd (λ t → factor n (k v u t) ρ τ) ∙ₑ invEquiv Σ-assoc-≃
+
+    -- Relating two captures taken in succession uses the first prefix's
+    -- actual evidence when selecting the two residuals at the second cut.
+    -- The observations themselves are split by HandlerFrontier.refine.
+    Chunks : ∀ {x y s p q} (n m : ℕ) (d : ProgramR {x} {y} s p q) →
+             LC.Trace (n + m) p → RC.Trace (n + m) q → Type e
+    Chunks {p = p} {q} n m d α β =
+      let a = LC.refine n m p .fst α
+          b = RC.refine n m q .fst β
+      in Σ[ h ∈ PrefixR n d (fst a) (fst b) ]
+           PrefixR m (residualR n d (fst a) (fst b) h) (snd a) (snd b)
+
+    refine : ∀ {x y s p q} (n m : ℕ) (d : ProgramR {x} {y} s p q)
+             (α : LC.Trace (n + m) p) (β : RC.Trace (n + m) q) →
+             PrefixR (n + m) d α β ≃ Chunks n m d α β
+    refine zero m d α β = isoToEquiv (iso (tt* ,_) snd (λ _ → refl) (λ _ → refl))
+    refine (suc n) zero (retR v) α β = isoToEquiv (iso (tt* ,_) snd (λ _ → refl) (λ _ → refl))
+    refine (suc n) (suc m) (retR v) α β = isoToEquiv (iso (tt* ,_) snd (λ _ → refl) (λ _ → refl))
+    refine (suc n) zero (callR o k) (v , α) (u , β) =
+      Σ-cong-equiv-snd (λ t → refine n zero (k v u t) α β) ∙ₑ invEquiv Σ-assoc-≃
+    refine (suc n) (suc m) (callR o k) (v , α) (u , β) =
+      Σ-cong-equiv-snd (λ t → refine n (suc m) (k v u t) α β) ∙ₑ invEquiv Σ-assoc-≃
