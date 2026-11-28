@@ -1,7 +1,7 @@
 """Address a Candle membership proof to one missing ground of a parked scoped call."""
-from candle import common
+from candle import common, transport
 from calculus.notation import fields, nat
-from . import json_words, scoped_ground_origins, scoped_store
+from . import json_words, scoped_ground_candle, scoped_ground_origins, scoped_store
 from .capsule_store import digest, packed
 from .language import decimal_integer, decimal_text
 from .vat import Refused
@@ -21,7 +21,7 @@ def validate_rules(rules):
         raise Refused("ground proof rules must be a list")
     addresses = set()
     for rule in rules:
-        fields(rule, ["ground", "provider", "cases"])
+        fields(rule, ["ground", "provider", "cases"], ["row_maps"])
         ground = rule["ground"]
         if not isinstance(ground, list) or len(ground) != 2:
             raise Refused("proof rule needs a ground root and key")
@@ -31,6 +31,8 @@ def validate_rules(rules):
         addresses.add(addr)
         provider = fields(rule["provider"], ["world", "root"])
         common.validate_claim([*addr, nat(provider["world"]), nat(provider["root"])], rule["cases"])
+        if "row_maps" in rule:
+            scoped_ground_candle.validate_maps(rule["row_maps"], rule["cases"])
 
 
 def _digest_words(value):
@@ -41,6 +43,15 @@ def _digest_words(value):
 def deposit(state, fact):
     """Finance this parked attempt. A new cut must adjudicate its own case rows."""
     state["ground_payments"] = sorted([*state.get("ground_payments", []), fact])
+
+
+def direct_certificate(proof):
+    if not isinstance(proof, dict) or proof.get("profile") not in (common.PROFILE, transport.PROFILE):
+        raise Refused("a structurally mapped proof requires its receiving transport rule")
+
+
+def rule_for(policy, address):
+    return next((r for r in policy.get("proof_rules", []) if r["ground"] == address), None)
 
 
 def _subject(store, branch, state, fact, *, remember=False):
@@ -56,7 +67,7 @@ def _subject(store, branch, state, fact, *, remember=False):
     labels = [label for label, *row in turns[-1]["event"]["claims"] if row == fact]
     if not labels:
         raise Refused("the parked return did not demand this ground")
-    rule = next((r for r in live.get("proof_rules", []) if r["ground"] == [root, key]), None)
+    rule = rule_for(live, [root, key])
     if rule is None or rule["provider"]["world"] == store.world:
         raise Refused("no remote proof donor admitted for this ground")
     table = dict(rule["cases"])
@@ -146,6 +157,7 @@ def receive(store, req):
     else:
         if nat(witness) != q["candidate"]:
             raise Refused("the witness differs from the dependent reply value")
+        direct_certificate(proof)
         event = common.verify(**q["claim"], witness=witness, certificate=proof)
     with store.transaction():
         state, previous = _current(store, branch, reply)

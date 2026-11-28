@@ -23,13 +23,16 @@ def prepare(store, req):
     target = scoped_ground.issued_subject(store, branch, state, req["ticket"], fact)
     donor = {k: target[k] for k in ("world", "root")}
     available = scoped_ground_origins.eligible(store, branch, state, fact, donor)
-    selected, _, missing = scoped_ground_candle.plan(target, available)
-    claim = {"scope": scoped_ground_candle.delta_scope(target, selected), "cases": missing}
+    maps = scoped_ground.rule_for(state["live_policy"], fact[:2]).get("row_maps", [])
+    selected, _, missing = scoped_ground_candle.plan(target, available, row_maps=maps)
+    claim = {"scope": scoped_ground_candle.delta_scope(target, selected, row_maps=maps), "cases": missing}
     question, fresh = scoped_ground.reserve(store, branch, dict(target, claim=claim))
     if not fresh:
         return question
     slot = question["slot"]
     job = {"revision": len(state["image"]["turns"]), "target": target, "sources": selected, "question": question}
+    if maps:
+        job["row_maps"] = maps
     store.db.execute("INSERT INTO scoped_ground_transports(branch,slot,job) VALUES (?,?,?)", (branch, slot, packed(job)))
     store.event(branch, op=req["op"], slot=slot, claim=target["claim"], question=question)
     return question
@@ -84,7 +87,7 @@ def receive(store, req):
             raise Refused("a negative donor reply cannot carry a proof")
         proof = None
     else:
-        proof = scoped_ground_candle.compose(job["target"], job["sources"], reply)
+        proof = scoped_ground_candle.compose(job["target"], job["sources"], reply, row_maps=job.get("row_maps"))
     claim = job["target"]["claim"]
     fact = claim["scope"][7:10]
     requested = [label for label, _ in job["question"]["claim"]["cases"]]
