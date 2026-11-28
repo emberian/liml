@@ -1,6 +1,6 @@
 Theory vatTranslation
 Ancestors
-  liveVat vatTurns vatProgram residentExpr residentExecution vatWire requestKeyNormal std_prelude exportEncoding
+  liveVat vatTurns vatProgram residentExpr residentExecution vatWire openImageCursor requestKeyNormal std_prelude exportEncoding
 Libs
   preamble ml_translatorLib
 
@@ -130,7 +130,20 @@ val _ = map translate [
   strategyWireTheory.us_extend_wire_with_def,
   strategyAdmissionTheory.sa_covers_def, strategyAdmissionTheory.sa_max_def,
   strategyAdmissionTheory.sa_default_def, strategyAdmissionTheory.sa_admit_def,
-  vatWireTheory.do_policy_admission_def
+  vatWireTheory.do_policy_admission_def,
+  listTheory.FOLDL, openImageTheory.oi_fetch_def, openImageTheory.oi_next_def,
+  openImageTheory.oi_advance_def, openImageTheory.oi_clock_def, openImageTheory.oi_last_def,
+  openImageTheory.oi_eval_def, openImageTheory.oi_node_ok_def, openImageTheory.oi_image_ok_def,
+  openImageTheory.oi_load_def,
+  (REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] openImageTheory.oi_step_def),
+  listTheory.REV_DEF, openImageCursorTheory.oi_history_def, openImageCursorTheory.oi_finish_def,
+  openImageCursorTheory.oi_drive_rev_def, openImageCursorTheory.oi_drive_fast_def,
+  (REWRITE_RULE [openImageCursorTheory.oi_drive_fast_eq] openImageTheory.oi_run_def),
+  capsuleWordsTheory.oi_read_ins_def, capsuleWordsTheory.oi_read_event_def,
+  capsuleWordsTheory.oi_read_rows_def, capsuleWordsTheory.oi_read_block_def,
+  capsuleWordsTheory.oi_read_grants_def, capsuleWordsTheory.oi_parse_def,
+  capsuleWordsTheory.oi_write_event_def, capsuleWordsTheory.oi_pack_events_def,
+  capsuleResultTheory.oi_result_def, capsuleResultTheory.oi_wire_def
 ];
 
 val _ = next_ml_names := ["vat_wire"];
