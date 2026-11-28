@@ -2,6 +2,7 @@
 module GenerativeHandoffProjection where
 
 open import Cubical.Foundations.Prelude
+import AuthoredNormalizationPath
 import PureLambdaFullCoherence
 import PureLambdaDenotation
 import PureLambdaNormal as L
@@ -16,3 +17,9 @@ module Model {ℓ} (K Ticket : Type ℓ) where
     D.normalization (L.firstT (L.pairT (L.var f) (L.var g))) ρ ≡ refl
   projection f g ρ = C.all-derivations (N.normalizes (L.firstT (L.pairT (L.var f) (L.var g))))
     (L.eq-beta-first (L.var f) (L.var g)) ρ
+
+  private module Law = AuthoredNormalizationPath.Model K Ticket
+  abstract
+    atomic : ∀ {Γ b} (f : L.Var Γ L.key) (g : L.Var Γ b) (ρ : D.Env Γ) →
+      Law.route (L.firstT (L.pairT (L.var f) (L.var g))) ρ ≡ refl
+    atomic f g ρ = sym (Law.agrees (L.firstT (L.pairT (L.var f) (L.var g))) ρ) ∙ projection f g ρ
