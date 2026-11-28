@@ -1,6 +1,7 @@
 """Pinned instrument readings addressed by the complete coordinate image and channel."""
 
 from calculus.notation import fields, nat, sequence
+from . import observed_run
 from .json_words import dumps
 from .language import decimal_text
 
@@ -10,10 +11,18 @@ def _image(words):
 
 
 def publish(store, req):
-    fields(req, ["op", "root", "frame", "channel", "value"])
+    source = "from_capsule" if "from_capsule" in req else "value"
+    fields(req, ["op", "root", "frame", "channel", source])
     root = decimal_text(nat(req["root"]))
-    content = dict(kind="measurement", frame=_image(req["frame"]),
-                   channel=nat(req["channel"]), value=nat(req["value"]))
+    content = dict(kind="measurement", frame=_image(req["frame"]), channel=nat(req["channel"]))
+    if source == "from_capsule":
+        ref = fields(req[source], ["branch", "field"])
+        if ref["field"] != "value":
+            raise ValueError("measurement source must name the capsule's terminal value")
+        run = observed_run.capture(store, nat(ref["branch"]))
+        content.update(run=run, value=observed_run.verify(store, run)["value"])
+    else:
+        content["value"] = nat(req["value"])
     previous = store.one("SELECT content FROM roots WHERE id=?", root)
     if previous is None:
         store.db.execute("INSERT INTO roots VALUES (?,?)", (root, dumps(content)))
@@ -48,5 +57,7 @@ def answer(store, question):
     if content["channel"] != channel or content["frame"] != frame:
         raise ValueError("publication is for a different coordinate frame or channel")
     reply = dict(question=question, value=content["value"])
+    if "run" in content:
+        reply["run"] = content["run"]
     store.db.execute("INSERT INTO answers VALUES (?,?)", (intent, dumps(reply)))
     return reply
