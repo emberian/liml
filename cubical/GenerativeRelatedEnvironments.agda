@@ -2,6 +2,7 @@
 module GenerativeRelatedEnvironments where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
+open import Cubical.Foundations.Transport using (transportTransport⁻)
 import PureLambdaSyntax as L
 import PureLambdaDenotation
 import GenerativeTelescope as G
@@ -16,7 +17,7 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
   open PureLambdaDenotation.Model Key Ticket using (Val; Env; extend)
   open GenerativeEmbedding.Model Key Ticket Answers using (El; convert-family)
   open GenerativeWarrants.Model Key Ticket Answers using (WEnv; wkLine; extendW)
-  open GenerativeConversionCoherence.Model Key Ticket Answers using (unit)
+  open GenerativeConversionCoherence.Model Key Ticket Answers using (unit; agrees)
   open GenerativeStructuralTracks.Model.Ren Key Ticket Answers using (conv-square)
 
   -- A common erased environment supplies only the values. Each variable
@@ -47,6 +48,25 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
   bind-slots {ρ = ρ} slots e x path L.vz = C.ren-eq L.wk e , weaken-line e ρ x x path
   bind-slots {ρ = ρ} slots e x path (L.vs v) =
     C.ren-eq L.wk (fst (slots v)) , weaken-line (fst (slots v)) ρ x (ρ v) (snd (slots v))
+
+  -- Reading back an extension recovers the new witness at its original
+  -- declaration. A receiver may have checked the weakened slot with
+  -- another generated conversion. Both conversion paths agree there.
+  bound-obligation : ∀ {Γ a} {s u : G.Tel Γ} {ρ : Env Γ}
+    (η : WEnv s ρ) (ξ : WEnv u ρ) {A B : G.Ty Γ a} (e : A G.≅ B) (x : Val a)
+    (h : El A ρ x) (k : El B ρ x) →
+    Slots (G.snoc s A) (G.snoc u B) (extend ρ x) (extendW η h) (extendW ξ k) →
+    PathP (λ i → convert-family e ρ x i) h k
+  bound-obligation {ρ = ρ} η ξ {A} {B} e x h k slots =
+    sym (transportTransport⁻ (wkLine A ρ x x) h)
+    ◁ (λ i → transport (λ j → conv-square L.wk (extend ρ x) ρ (λ _ → refl) e x j i) (fresh i))
+    ▷ transportTransport⁻ (wkLine B ρ x x) k
+    where
+    fresh : PathP (λ i → convert-family (C.ren-eq L.wk e) (extend ρ x) x i)
+      (transport (sym (wkLine A ρ x x)) h) (transport (sym (wkLine B ρ x x)) k)
+    fresh = subst (λ p → PathP (λ i → p i)
+        (transport (sym (wkLine A ρ x x)) h) (transport (sym (wkLine B ρ x x)) k))
+      (agrees (fst (slots L.vz)) (C.ren-eq L.wk e) (extend ρ x) x) (snd (slots L.vz))
 
   private
     synth-cong : ∀ {Γ a} {s u : G.Tel Γ} →
