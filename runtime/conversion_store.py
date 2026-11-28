@@ -217,6 +217,8 @@ def deliver(store, branch, state, kind, reply):
         growth_branch(callback, state["schedule"])
         if callback["case"] != q["case"]:
             raise ValueError("callback supplies a different fresh case")
+        if "run" in reply:
+            growth.check_callback_run(store, reply)
         state["callbacks"].append(callback)
     else:
         nat(reply["reply"])
