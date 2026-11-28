@@ -159,6 +159,21 @@ The agreement theorem allows replacing the guard `x = 75` with `x + x = 150` eve
 
 For every pair of finite schemas, HOL bounds the length of a distinguishing word by their maximum nested read depth. At any given word, the empty table exposes missing evidence and the concatenated demands of both programs expose the event after admission. Agreement at these two cuts implies agreement at every cut. Reading values range over all naturals. For closed instances whose descriptor comparison normalizes to Presburger arithmetic, the tool decides each arity by a checked arithmetic proof and extracts satisfying coordinates by narrowing existential bounds. An unsupported HOL expression raises a solver error. The depth and two-cut completeness theorems hold independently of that ML normalization step. [Decision theorems](../hol/replyProtocolDecisionScript.sml) · [Proof-producing interface](../hol/replyProtocolCompareLib.sig)
 
+### Observe a partial reply across future fact donations
+
+```sh
+python3 examples/future_certificates.py --backend native
+```
+
+The example has one natural-number hole. A field held at ground address `(3,7)` carries the value `11`. A later field carries the hole's value. One continuation returns that value. Filling the hole with 0 or 9 gives the same request for evidence at the empty cut. Donating `(3,7,11)` releases two different returns. Every donation that separates these two fillings must include that fact. A second continuation returns 7 for every filling. Its receipt describes both the return and the evidence still needed to see it. [Runnable source](../examples/future_certificates.py)
+
+The checker accepts `op: "verify-hole-future"` with a `schema`, the captured `context` and numerical `locals` (newest first), an `arity`, a chronological list of `slots`, and a `certificate`. Slot expressions share the same `arity` natural variables. Repeating `{"var":0}` in two slots makes them depend on the same filling. The schema sees its captured locals and the names bound by its own `read` instructions.
+
+- A `separator` supplies `left` and `right` fillings, a `donation` of fact triples, and the two claimed `screens`. Acceptance checks both screens and establishes the least separating donation for those fillings.
+- A `uniform` certificate supplies one `seed` filling and a `branches` list. Each listed child selects a branch whose guard the worker must establish from prior comparisons. The root is 1 and the children of `i` are `2*i` (equal) and `2*i+1` (unequal). Leaving both children unlisted asks the checker to establish the same observation in both arms. An accepted descriptor predicts the screen for *every filling and every further donation*. A `refused` result leaves uniformity open. [Certificate semantics](../cake/holeFutureWireScript.sml)
+
+Each verdict includes an `archive` of natural words. Send `{"op":"verify-hole-future","archive":[…]}` to a vat. The recipient checks it against its current cut and reports the `cut_version`. If the receiver has already admitted `(3,7,11)`, the original separator is refused because the two returns now differ with an empty donation. The uniform archive still yields 7 and its unpaid list is empty. The standalone checker accepts an explicit `facts` list for exploring a particular cut. [Vat operation](../runtime/resident.py) · [HOL4 archive exporter](../cake/holeFutureExportLib.sig)
+
 ## Program a conversion over its history
 
 ```sh
