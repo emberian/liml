@@ -4,6 +4,7 @@ module ExternalCutRealization where
 open import Cubical.Foundations.Prelude hiding (Sub)
 open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; equivΠCod; fiber)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
+open import Cubical.Data.Sigma.Base using (_×_)
 open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-fst; Σ-cong-equiv-snd; fiberProjEquiv)
 import PureLambdaSyntax as L
 import DependentInterface
@@ -48,6 +49,26 @@ module Model {ℓ} (K T : Type ℓ) where
 
   tail : ∀ {Γ a} → D.Env (Γ L.▻ a) → D.Env Γ
   tail δ v = δ (L.vs v)
+
+  -- Holding the chosen world map fixed changes the answer. Two maps
+  -- with the same bindings may still differ by their environment paths.
+  module Pin {Γ Δ} (U : I.Context Γ) (Ω : I.Context Δ) where
+    Binding = L.Sub Γ Δ × (I.World Ω → I.World U)
+
+    binding : I.Map U Ω → Binding
+    binding q = (λ v → I.syntax-map q v) , I.on q
+
+    Tracks : Binding → Type ℓ
+    Tracks (σ , m) = (ω : I.World Ω) → Path (D.Env Γ) (D.subEnv σ (I.env Ω ω)) (I.env U (m ω))
+
+    private
+      split : I.Map U Ω ≃ Σ Binding Tracks
+      split = isoToEquiv (iso (λ q → binding q , I.tracks q)
+        (λ d → I.map (λ v → fst (fst d) v) (snd (fst d)) (snd d)) (λ _ → refl) (λ _ → refl))
+
+    exact : (b : Binding) → fiber binding b ≃ Tracks b
+    exact b = Σ-cong-equiv-fst {B = λ d → fst d ≡ b} split
+      ∙ₑ invEquiv (fiberProjEquiv Binding Tracks b)
 
   -- The last supplied value may travel on a nonconstant path. Paying
   -- the new binder transports its warrant along precisely that path.
