@@ -17,10 +17,7 @@ import GenerativeSupportMask as Mask
 import GenerativeSupportClosure as Closure
 import GenerativeSliceEvidence as Slice
 
-private
-  graph : ∀ {ℓ} {X Y : Type ℓ} (f : X → Y) → X ≃ Σ Y (fiber f)
-  graph f = isoToEquiv (iso (λ x → f x , x , refl) (λ z → fst (snd z))
-    (λ { (y , x , p) i → p i , x , (λ j → p (i ∧ j)) }) (λ _ → refl))
+open import GenerativeProjectionLogic using (graph)
 
 -- A raw value on the omitted side need not exist. Keep its proposed
 -- reconstruction and the path identifying its visible coordinates.
@@ -89,3 +86,8 @@ module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ) w
 
     recovers : {ξ : Visible} (repair : Repairs ξ) → project (rehydrate repair) ≡ ξ
     recovers {ξ} repair = snd (invEq (world-extensions ξ) repair)
+
+    -- The projection-specific left/right adjoints quantify over the
+    -- actual missing slot values, tracks and warrants computed above.
+    module Logic = GenerativeProjectionLogic.Along project Repairs world-extensions
+      using (pull; some; every; left-adjoint; right-adjoint; some-map; every-map)
