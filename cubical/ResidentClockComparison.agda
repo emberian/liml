@@ -1,0 +1,206 @@
+{-# OPTIONS --cubical --safe --guardedness #-}
+module ResidentClockComparison where
+
+open import Cubical.Foundations.Prelude
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; fiber; idEquiv; isEquiv; isPropIsEquiv)
+open import Cubical.Foundations.Transport using (funTypeTransp; substComposite)
+open import Cubical.Foundations.Path using (PathP≃Path; compPathlEquiv)
+open import Cubical.Foundations.HLevels
+open import Cubical.Foundations.Univalence using (ua; uaIdEquiv)
+open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
+open import Cubical.Data.Sigma using (_×_; Σ-contractSnd)
+import ResidentClockPresentation as Presentation
+import RequestConversion
+import ResidentLanguage
+
+-- Old and receiving clocks can take different paths through entirely
+-- different families. The comparison is an arbitrary saved map, including
+-- a noninvertible one. Only the receiving *transport* is inverted.
+module Comparison {a b c d} {A : Type a} {B : Type b}
+  (Old : A → Type c) (New : B → Type d) where
+  Map : A × B → Type _
+  Map s = New (snd s) → Old (fst s)
+
+  rectify : ∀ {s t} → s ≡ t → Map s → Map t
+  rectify p f u = subst Old (cong fst p) (f (subst New (sym (cong snd p)) u))
+
+  moves : ∀ {s t} (p : s ≡ t) (f : Map s) → PathP (λ i → Map (p i)) f (rectify p f)
+  moves = funTypeTransp (λ s → New (snd s)) (λ s → Old (fst s))
+
+  -- The entire space of ways to retain the desired endpoint g. No
+  -- decidability or truncation assumption about any of these types.
+  comparison : ∀ {s t} (p : s ≡ t) (f : Map s) (g : Map t) →
+    PathP (λ i → Map (p i)) f g ≃ (rectify p f ≡ g)
+  comparison p f g = PathP≃Path (λ i → Map (p i)) f g
+    ∙ₑ compPathlEquiv (sym (fromPathP (moves p f)))
+
+  compose : ∀ {s t u} (p : s ≡ t) (q : t ≡ u) (f : Map s) →
+    rectify (p ∙ q) f ≡ rectify q (rectify p f)
+  compose p q f = sym (fromPathP (moves (p ∙ q) f))
+    ∙ substComposite Map p q f
+    ∙ cong (subst Map q) (fromPathP (moves p f))
+    ∙ fromPathP (moves q (rectify p f))
+
+module Clock {ℓ r m} {Cut : Type ℓ} {Name : Cut → Cut → Type ℓ}
+  (R : Type r) (law : R → Presentation.Graph.Equation Cut Name)
+  (X : Type m) (F : X → Type m) (gate : X → X → X) (home : X) where
+  module G = Presentation.Graph Cut Name
+  module L = G.Laws R law
+  module Resident = ResidentLanguage.Machine X F gate
+  module Request = RequestConversion.At X F gate
+  module Reply = Comparison F F
+  module Warrant = Comparison (λ q → F (gate home q)) (λ q → F (gate home q))
+
+  module At (old new : L.Skeleton → X) (Result : X → Type m) where
+    reply-keys warrant-keys : L.Skeleton → X × X
+    reply-keys = λ z → old z , new z
+    warrant-keys = λ z → new z , old z
+
+    -- Reopening consumes a reply from the receiving world and uses it
+    -- at the old clause. A permit held at the old gate is owed at the new.
+    Adapter : L.Skeleton → Type m
+    Adapter z = Reply.Map (reply-keys z) × Warrant.Map (warrant-keys z)
+
+    module Ad = L.Raw Adapter
+    module Src = L.Raw (λ z → Request.Payload home Result (old z))
+    module Dst = L.Raw (λ z → Request.Payload home Result (new z))
+
+    run : ∀ z → Adapter z → Request.Payload home Result (old z) → Request.Payload home Result (new z)
+    run z (previous , permit) (w , where-to , k) = permit w , (λ v → where-to (previous v)) , λ v → k (previous v)
+
+    module Resume (z : L.Skeleton) (u : Adapter z) (d : Request.Payload home Result (old z)) where
+      module P = Resident.P
+      archived = Request.enact {q = old z} d
+      received = Request.enact {q = new z} (run z u d)
+      previous = fst u
+      Tail : F (old z) → Type m
+      Tail = λ v → P.Play (d .snd .snd v)
+
+      replay : P.Play received → P.Play archived
+      replay (v , tail) = previous v , tail
+
+      finish : (ρ : P.Play received) → P.end received ρ ≡ P.end archived (replay ρ)
+      finish _ = refl
+
+      returned : (ρ : P.Play received) → PathP (λ i → Result (finish ρ i))
+        (P.value received ρ) (P.value archived (replay ρ))
+      returned _ = refl
+
+      -- Recovering a particular old play includes agreement with its
+      -- whole dependent reply history. After lifting its first answer
+      -- along previous, the space of compatible tails is contractible.
+      -- Thus an omitted answer gives a real new guard and duplicating an
+      -- answer preserves the space of choices, even for higher reply types.
+      recover-play : (ρ : P.Play archived) → fiber replay ρ ≃ fiber previous (ρ .fst)
+      recover-play (answer , tail) = isoToEquiv (iso split glue (λ _ → refl) (λ _ → refl))
+        ∙ₑ Σ-contractSnd (λ a → isContrSinglP (λ i → Tail (a .snd (~ i))) tail)
+        where
+        Parts = Σ[ a ∈ fiber previous answer ] singlP (λ i → Tail (a .snd (~ i))) tail
+        split : fiber replay (answer , tail) → Parts
+        split ((v , rest) , e) = (v , cong fst e) , rest , λ i → snd (e (~ i))
+        glue : Parts → fiber replay (answer , tail)
+        glue ((v , p) , rest , q) = (v , rest) , λ i → p i , q (~ i)
+
+    -- These are paths read from the reflected key graph, oriented exactly
+    -- as the words (inverse letters included) in the saved archive.
+    word : ∀ {a b} → G.Word a b → L.keep (G.Free.node a) ≡ L.keep (G.Free.node b)
+    word w = cong L.keep (G.route w)
+
+    reply-word : ∀ {a b} (w : G.Word a b) (u : Ad.Before) →
+      Reply.rectify (cong reply-keys (word w)) (fst (u (G.Free.node a))) ≡ fst (u (G.Free.node b))
+    reply-word w u = fst (Reply.comparison (cong reply-keys (word w)) _ _) (λ i → fst (u (G.route w i)))
+
+    warrant-word : ∀ {a b} (w : G.Word a b) (u : Ad.Before) →
+      Warrant.rectify (cong warrant-keys (word w)) (snd (u (G.Free.node a))) ≡ snd (u (G.Free.node b))
+    warrant-word w u = fst (Warrant.comparison (cong warrant-keys (word w)) _ _) (λ i → snd (u (G.route w i)))
+
+    before : Ad.Before → Src.Before → Dst.Before
+    before u d k = run (L.keep k) (u k) (d k)
+
+    -- Each face is a real request payload. Evaluating the named filler
+    -- adapts its warrant, reply-directed destination, and dependent tail
+    -- simultaneously. Keeping merely its four boundaries forgets this action.
+    adapt-cell : ∀ {u d} → Ad.Guards u → Src.Guards d → Dst.Guards (before u d)
+    adapt-cell u₂ d₂ j i k = run (L.cell j i k) (u₂ j i k) (d₂ j i k)
+
+    enacted-cell : ∀ {u d} (u₂ : Ad.Guards u) (d₂ : Src.Guards d) (j : R) →
+      SquareP (λ i k → Resident.P.Program Result home)
+        (λ k → Request.enact ((before u d) (G.route (G.Equation.lhs (law j)) k)))
+        (λ k → Request.enact ((before u d) (G.route (G.Equation.rhs (law j)) k)))
+        (λ _ → Request.enact ((before u d) (G.Free.node (G.Equation.start (law j)))))
+        (λ _ → Request.enact ((before u d) (G.Free.node (G.Equation.finish (law j)))))
+    enacted-cell {u} {d} u₂ d₂ j i k = Request.enact {q = new (L.cell j i k)} (adapt-cell {u} {d} u₂ d₂ j i k)
+
+    -- A receipt can pin the old reply, a selected route, or its payment.
+    -- Only a coherent family of named filler squares completes THIS map.
+    module Archived {h} (Receipt : Ad.Before → Type h) where
+      module Pin = Ad.Receipt Receipt
+      extensions : (saved : Σ Ad.Before Receipt) →
+        fiber Pin.keep-receipt saved ≃ Ad.Guards (fst saved)
+      extensions = Pin.classify
+
+-- Inspect a single named idle=idle square in the same reflected-word
+-- presentation. The archive is identity on an arbitrary T across the
+-- entire free graph. Both word boundaries are literally identical.
+module IdentityCell {t} (T : Type t) where
+  open import Cubical.Data.Unit.Base using (Unit; tt)
+  open import Cubical.Data.Empty.Base using (⊥)
+  module G = Presentation.Graph Unit (λ _ _ → ⊥)
+  module L = G.Laws Unit (λ _ → G.equate tt tt G.idle G.idle)
+
+  Sheet = Path (T ≡ T) refl refl
+
+  interpret : Sheet → L.Skeleton → Type t
+  interpret α (L.keep x) = T
+  interpret α (L.cell r i j) = α i j
+
+  module Compare (old new : Sheet) where
+    module D = L.Raw (λ x → interpret new x → interpret old x)
+    saved : D.Before
+    saved _ x = x
+
+    Guard = D.Guards saved
+
+    -- Although arbitrary maps were allowed in the interior, all are
+    -- equivalences: isEquiv is propositional and the boundary is the
+    -- saved identity. Univalence turns the full filling into equality
+    -- of the two chosen sheets, including their boundary condition.
+    detects : Guard → new ≡ old
+    detects g = sym stationary ∙ fromPathP {A = λ k → Shape (ua (idEquiv T) k)} cube
+      where
+      Shape = λ (U : Type t) → Path (U ≡ U) refl refl
+      u = g tt
+      e : SquareP (λ i j → isEquiv (u i j))
+            (λ _ → snd (idEquiv T)) (λ _ → snd (idEquiv T))
+            (λ _ → snd (idEquiv T)) (λ _ → snd (idEquiv T))
+      e = isSet→SquareP (λ i j → isProp→isSet (isPropIsEquiv (u i j))) _ _ _ _
+      cube : PathP (λ k → Shape (ua (idEquiv T) k)) new old
+      cube k i j = ua (u i j , e i j) k
+      stationary : subst Shape (ua (idEquiv T)) new ≡ new
+      stationary = cong (λ p → subst Shape p new) uaIdEquiv ∙ substRefl {B = Shape} new
+
+    installs : new ≡ old → Guard
+    installs p = subst (λ α → (r : Unit) → SquareP (λ i j → new i j → α i j)
+                       (λ _ x → x) (λ _ x → x) (λ _ x → x) (λ _ x → x))
+                       p (λ _ _ _ x → x)
+
+module DeliveredSheets where
+  open import Cubical.Data.Unit.Base using (Unit; tt)
+  open import Cubical.Data.Empty.Base using (⊥)
+  open import Cubical.Data.Int using (ℤ; pos; 0≢1-ℤ)
+  open import Cubical.HITs.S1.Base using (S¹)
+  import RequestClockSheets as Live
+  module Cell = IdentityCell S¹
+  module At (m n : ℤ) where
+    module C = Cell.Compare (Live.sheet m) (Live.sheet n)
+
+    -- Live.reads-sheet is measured by a resident clock. The original
+    -- construction also replays a separately delivered reply (Live.delivers).
+    necessary : C.Guard → n ≡ m
+    necessary g = sym (Live.reads-sheet n) ∙ cong Live.read-sheet (C.detects g) ∙ Live.reads-sheet m
+
+    sufficient : n ≡ m → C.Guard
+    sufficient h = C.installs (cong Live.sheet h)
+
+  unequal-sheets : At.C.Guard (pos 1) (pos 0) → ⊥
+  unequal-sheets g = 0≢1-ℤ (At.necessary (pos 1) (pos 0) g)
