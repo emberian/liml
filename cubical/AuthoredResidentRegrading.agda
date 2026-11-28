@@ -186,3 +186,80 @@ module Regrade where
 
     necessary : written F.scalar ≡ normal F.packet → k ≡ a
     necessary p = Same.detect (sym (along F.scalar) ∙ p)
+
+-- Deliver a new resident packet by filling the free slots of a received
+-- packet with expressions from a different lexical context. Slot zero
+-- corresponds to the first encoded expression in the supplied table.
+module Packets where
+  open import Cubical.Data.List.Base using (List; []; _∷_; length)
+  open import Cubical.Data.List.Properties using (cons-inj₁; cons-inj₂)
+  open import Cubical.Data.Maybe.Base using (Maybe; just; nothing)
+  open import Cubical.Data.Maybe.Properties using (¬nothing≡just)
+  open import Cubical.Relation.Nullary using (Dec; yes; no)
+  import AuthoredResidentWords as W
+
+  Code = W.Words
+
+  quote-sub : ∀ n {m} → F.Subst n m → List Code
+  quote-sub 0 σ = []
+  quote-sub (suc n) {m} σ = W.Expr.encode m (σ F.here) ∷ quote-sub n (λ v → σ (F.there v))
+
+  Table : List Code → ℕ → Type
+  Table bs m = Σ[ σ ∈ F.Subst (length bs) m ] quote-sub (length bs) σ ≡ bs
+
+  private
+    cons : ∀ {n m} → F.Expr m → F.Subst n m → F.Subst (suc n) m
+    cons e σ F.here = e
+    cons e σ (F.there i) = σ i
+
+    form : {A : Type} (encode : A → Code) (decode : Code → Maybe A)
+      (sound : ∀ w t → decode w ≡ just t → encode t ≡ w)
+      (complete : ∀ w t → encode t ≡ w → decode w ≡ just t)
+      (w : Code) → Dec (Σ[ t ∈ A ] encode t ≡ w)
+    form {A} encode decode sound complete w = inspect (decode w) refl
+      where
+      inspect : (r : Maybe A) → decode w ≡ r → Dec (Σ[ t ∈ A ] encode t ≡ w)
+      inspect (just t) e = yes (t , sound w t e)
+      inspect nothing e = no λ { (t , p) → ¬nothing≡just (sym e ∙ complete w t p) }
+
+  parse-table : ∀ m bs → Dec (Table bs m)
+  parse-table m [] = yes ((λ ()) , refl)
+  parse-table m (b ∷ bs) with form (W.Expr.encode m) (W.Expr.decode m)
+    (W.Expr.accepts m) (W.Expr.from-encoding m) b
+  ... | no bad = no λ { (σ , p) → bad (σ F.here , cons-inj₁ p) }
+  ... | yes (e , h) with parse-table m bs
+  ...   | no bad = no λ { (σ , p) → bad ((λ v → σ (F.there v)) , cons-inj₂ p) }
+  ...   | yes (σ , p) = yes (cons e σ , cong₂ _∷_ h p)
+
+  record Prepared (m : ℕ) (bs : List Code) (input : Code) : Type where
+    width = length bs
+    field
+      table : Table bs m
+      written : F.Producer width
+      encoded : W.Producer.encode width written ≡ input
+
+    σ = fst table
+    relocated = F.producer-sub σ written
+    output = W.Producer.encode m relocated
+
+    -- This packet is accepted at the receiving arity and can be sent on.
+    receives : W.Producer.decode m output ≡ just relocated
+    receives = W.Producer.round m relocated
+
+    run : ∀ γ w → Lex.compile (E.Submission.source relocated γ w) ≡
+      Lex.compile (E.Submission.source written (F.pull σ γ) w)
+    run = submission-splice σ written
+
+    -- An intermediary may rebase this already-rebased packet. Collapsing
+    -- the two splicings preserves the exact output words, not only play.
+    again : ∀ {k} (τ : F.Subst m k) →
+      W.Producer.encode k (F.producer-sub τ relocated) ≡ W.Producer.encode k (F.producer-sub (F.after σ τ) written)
+    again τ = cong (W.Producer.encode _) (F.producer-comp σ τ written)
+
+  prepare : (m : ℕ) (bs : List Code) (input : Code) → Dec (Prepared m bs input)
+  prepare m bs input with parse-table m bs
+  ... | no bad = no (λ p → bad (Prepared.table p))
+  ... | yes table with form (W.Producer.encode (length bs)) (W.Producer.decode (length bs))
+    (W.Producer.accepts (length bs)) (W.Producer.from-encoding (length bs)) input
+  ...   | no bad = no (λ p → bad (Prepared.written p , Prepared.encoded p))
+  ...   | yes (t , path) = yes (record { table = table ; written = t ; encoded = path })
