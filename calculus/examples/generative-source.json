@@ -1,0 +1,13 @@
+{
+  "spine": ["key", "key", "ticket", "ticket"],
+  "declarations": [["reply", ["slot", 1]], ["reply", ["slot", 1]], "name", "name"],
+  "frame": {
+    "key": ["first", "ticket", ["pair", ["reply", ["slot", 0]], ["slot", 3], ["slot", 1]]],
+    "permit": ["app", "ticket", ["lam", ["reply", ["slot", 3]], ["slot", 2]], ["slot", 1]],
+    "destination": ["slot", 4],
+    "callback": ["slot", 0]
+  },
+  "values": [10, 20, 4, 6],
+  "home": false,
+  "clock": [true]
+}
