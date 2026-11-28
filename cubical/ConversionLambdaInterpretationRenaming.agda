@@ -20,7 +20,7 @@ module For {ℓ} (Base : Type ℓ) (Constant : ConversionLambda.Over.Sort Base �
     subst P (transportRefl v) (splitVar motive (along top t) (λ w → along (pop w) (f w)) v refl)
     where
     cast : ∀ {C} → (p : C ≡ B) → Var (Γ ▻ A) C → (i : I) → Var (Γ ▻ A) (p i)
-    cast p w i = transp (λ j → Var (Γ ▻ A) (p (i ∧ j))) (~ i) w
+    cast p w i = subst-filler (Var (Γ ▻ A)) p w i
 
     motive : ∀ {C} → Var (Γ ▻ A) C → Type (ℓ-max ℓ (l B))
     motive {C} w = (p : C ≡ B) → P {B} (cast p w i1)
