@@ -14,16 +14,17 @@ from runtime.mesh import Mesh
 
 
 SOURCE, RECEIVER, DONOR, VISITOR = 1, 2, 3, 4
-ORIGINAL, CHILD, ARCHIVE = 10, 20, 70
-CALLBACKS, REPLIES, INVENTORY, PROOF_ROOT = 80, 81, 82, 55
+ORIGINAL, CHILD, GROWN, COVERED, ARCHIVE = 10, 20, 21, 22, 70
+CALLBACKS, REPLIES, INVENTORY = 80, 81, 82
+PROOF_ROOT, PROJECTED_ROOT = 55, 56
 GROUND = [9, 77, 501]
 WARRANT = [1, 13, 101]
 OFFER = [13, 0, 1, 3, 100, 101]
 FIXTURES = ROOT / "calculus" / "examples"
 
 
-def install(mesh, world, issue):
-    mesh.carry_conversion(SOURCE, ORIGINAL, ARCHIVE, world, CHILD, select=issue["select"],
+def install(mesh, world, issue, branch=CHILD):
+    mesh.carry_conversion(SOURCE, ORIGINAL, ARCHIVE, world, branch, select=issue["select"],
                           extension={k: issue["extension"][k] for k in ("fresh", "seams")},
                           providers=[{"case": 3, "world": SOURCE, "root": CALLBACKS}],
                           reply_provider={"world": SOURCE, "root": REPLIES})
@@ -108,11 +109,14 @@ def park_relay(mesh):
     facts = load(FIXTURES / "return-conversion.json")["facts"]
     issue = load(FIXTURES / "issue-conversion.json")
     mesh.invoke(VISITOR, {"op": "growth-cut", "version": 0, "facts": facts})
-    install(mesh, VISITOR, issue)
-    expect(mesh.receive_callback(mesh.send_callback(VISITOR, CHILD)), "issued", offer=OFFER)
-    ticket = mesh.send_conversion_reply(VISITOR, CHILD)
+    tickets = []
+    for branch in (CHILD, GROWN, COVERED):
+        install(mesh, VISITOR, issue, branch)
+        expect(mesh.receive_callback(mesh.send_callback(VISITOR, branch)), "issued", offer=OFFER)
+        tickets.append(mesh.send_conversion_reply(VISITOR, branch))
     mesh.invoke(VISITOR, {"op": "growth-cut", "version": 1, "facts": [r for r in facts if r != GROUND]})
-    expect(mesh.receive_conversion_reply(ticket), "missing-facts", missing_facts=[GROUND])
+    for ticket in tickets:
+        expect(mesh.receive_conversion_reply(ticket), "missing-facts", missing_facts=[GROUND])
 
 
 def finish_relay(mesh, admission):
@@ -143,10 +147,71 @@ def finish_relay(mesh, admission):
     if (source["event_sha256"] != admission["event_sha256"] or target["from"] != [[0, 1]]
             or target["claim"] != offer["question"]["claim"] or target["event_sha256"] != derived["event_sha256"]):
         raise ValueError("the relayed proof did not link the earlier theorem to the visitor's current case")
-    return {"uncovered_case_13": uncovered["status"], "profile": proof["profile"],
+    return {"admitted_slot": derived["slot"], "uncovered_case_13": uncovered["status"], "profile": proof["profile"],
             "source_event": source["event_sha256"],
             "target_event": target["event_sha256"], "projected_case": target["claim"]["cases"][0][0],
             "returned_value": result["value"]}
+
+
+def finish_growth(mesh, projected):
+    """Keep both cases in force and send just the missing row to the donor."""
+    publication = mesh.invoke(VISITOR, {"op": "publish-conversion-proofs", "root": PROJECTED_ROOT,
+                                        "sources": [[CHILD, projected["admitted_slot"]]]})
+    if publication["events"] != [projected["target_event"]]:
+        raise ValueError("the new branch pinned a different premise")
+    before = mesh.invoke(VISITOR, {"op": "growth-cut"})
+    cases = [[12, [501]], [13, [501]]]
+    rule = mesh.invoke(VISITOR, {"op": "set-conversion-proof-rule", "branch": GROWN,
+                                 "root": GROUND[0], "key": GROUND[1], "cases": cases,
+                                 "provider": {"world": DONOR, "root": INVENTORY}, "premise_root": PROJECTED_ROOT})
+    need = mesh.invoke(VISITOR, {"op": "tick", "branch": GROWN})
+    question = need["question"]
+    if need["op"] != "ask-fact" or question["claim"]["cases"] != [cases[1]] or question["world"] != DONOR:
+        raise ValueError("the residual request must ask the donor for case 13 alone")
+    ticket = mesh.send_conversion_fact(VISITOR, GROWN)
+    receipt = expect(mesh.receive_conversion_fact(ticket), "admitted", fact=GROUND,
+                     proof_profile="common-transport-v1")
+    result = expect(mesh.invoke(VISITOR, {"op": "tick", "branch": GROWN}), "returned",
+                    clock_code=3, source_reply=202, value=202, fact_proofs=[receipt])
+    state = mesh.invoke(VISITOR, {"op": "inspect", "branch": GROWN})
+    if state["fact_rules"] != [rule] or rule["cases"] != cases:
+        raise ValueError("the final return changed the two-case obligation")
+    if mesh.invoke(VISITOR, {"op": "growth-cut"}) != before or GROUND in before["facts"]:
+        raise ValueError("the repair changed the visitor's authority cut")
+    item, = (offer for offer in state["fact_offers"] if offer["question"] == question)
+    leaf = item["reply"]["proof"]
+    final = item["admission_proof"]
+    nodes = final["nodes"]
+    target = nodes[-1]
+    sources = []
+    for node_index, row_index in target["from"]:
+        source = nodes[node_index]
+        sources.append((source["claim"]["cases"][row_index], source["event_sha256"]))
+    if (leaf["profile"] != "common-witness-v1" or target["claim"] != item["target"]
+            or target["claim"]["cases"] != cases
+            or sources != [(cases[0], projected["target_event"]), (cases[1], leaf["event_sha256"])]
+            or final["event_sha256"] != receipt["event_sha256"]):
+        raise ValueError("the final proof omitted an old or new case")
+    return {"required_cases": [row[0] for row in cases], "requested_cases": [r[0] for r in question["claim"]["cases"]],
+            "old_event": projected["target_event"], "new_event": leaf["event_sha256"],
+            "combined_event": receipt["event_sha256"], "cut_version": before["version"],
+            "returned_value": result["value"]}
+
+
+def finish_offline(mesh):
+    """Rebase an entirely covered obligation with just the receiving vat online."""
+    mesh.invoke(VISITOR, {"op": "set-conversion-proof-rule", "branch": COVERED,
+                          "root": GROUND[0], "key": GROUND[1], "cases": [[12, [501]]],
+                          "provider": {"world": DONOR, "root": INVENTORY}, "premise_root": PROJECTED_ROOT})
+    local = expect(mesh.invoke(VISITOR, {"op": "tick", "branch": COVERED}), "admitted",
+                   fact=GROUND, proof_profile="common-transport-v1")
+    result = expect(mesh.invoke(VISITOR, {"op": "tick", "branch": COVERED}), "returned",
+                    source_reply=202, value=202, fact_proofs=[local])
+    state = mesh.invoke(VISITOR, {"op": "inspect", "branch": COVERED})
+    fill, = state["fact_offers"]
+    if fill["question"]["claim"]["cases"] or any(e["op"] == "ask-fact" for e in state["events"]):
+        raise ValueError("an entirely covered branch issued a remote proof request")
+    return {"requested_cases": [], "local_event": local["event_sha256"], "returned_value": result["value"]}
 
 
 def run(directory):
@@ -161,7 +226,12 @@ def run(directory):
     with Mesh(members(directory, (RECEIVER, DONOR))) as mesh:
         admission = finish(mesh, parked)
     with Mesh(members(directory, (RECEIVER, VISITOR))) as mesh:
-        return {"repair": admission, "relay": finish_relay(mesh, admission)}
+        projection = finish_relay(mesh, admission)
+    with Mesh(members(directory, (VISITOR, DONOR))) as mesh:
+        union = finish_growth(mesh, projection)
+    with Mesh(members(directory, (VISITOR,))) as mesh:
+        covered = finish_offline(mesh)
+    return {"repair": admission, "relay": projection, "growth": union, "offline": covered}
 
 
 def main():

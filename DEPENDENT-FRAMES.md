@@ -18,6 +18,8 @@ The actual reply 203 arrives after the receiver withdraws the ground fact. The d
 
 A fourth vat has parked its own return. The first receiver publishes its admitted proof at an immutable root. With the original source and donor offline, the fourth vat asks for cases 12 and 13. Both allow 501, but the published theorem covers only case 12, so the fourth vat stays parked. When it narrows its own rule to case 12, Candle checks the published proof, projects its second case, and verifies the new conclusion for the fourth vat’s branch and cut. The example reports both theorem hashes and the fourth vat’s returned value.
 
+A second parked branch on the fourth vat keeps the enlarged rule intact. It pins the local theorem for case 12 and asks the donor for case 13 alone. Candle projects the old row, adds the newly proved row, and checks their conjunction under this branch’s full rule. The callback returns 202 at the same cut. A third branch whose rule is already covered replays the local proof with all three other vats offline. The output identifies the reused premise, the new premise, and the combined theorem.
+
 ## Development ledger
 
 | Question | Evidence to obtain |
