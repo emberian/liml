@@ -47,10 +47,9 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
     fixes p q (t , h) = (ω : I.World Ω) →
       subst (A (m ω)) (sym (value-line p t ω) ∙ value-line q t ω) (h (m ω)) ≡ h (m ω)
 
-    exact : (p q : Track) (x : O.Raw) → (saved p x ≡ saved q x) ≃ fixes p q x
-    exact p q x@(t , h) = compPathlEquiv (sym (Run.substitute-square p x))
-      ∙ₑ compPathrEquiv (Run.substitute-square q x)
-      ∙ₑ invEquiv (B.same-source-path (L.substT σ t) (snd (read p x)) (snd (read q x)))
+    raw-exact : (p q : Track) (x : O.Raw) →
+      (B.normalize (read p x) ≡ B.normalize (read q x)) ≃ fixes p q x
+    raw-exact p q x@(t , h) = invEquiv (B.same-source-path (L.substT σ t) (snd (read p x)) (snd (read q x)))
       ∙ₑ isoToEquiv (iso (λ e ω i → e i ω) (λ e i ω → e ω i) (λ _ → refl) (λ _ → refl))
       ∙ₑ equivΠCod compare
       where
@@ -65,3 +64,17 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
         w = h (m ω)
         lp = value-line p t ω
         lq = value-line q t ω
+
+    exact : (p q : Track) (x : O.Raw) → (saved p x ≡ saved q x) ≃ fixes p q x
+    exact p q x = compPathlEquiv (sym (Run.substitute-square p x))
+      ∙ₑ compPathrEquiv (Run.substitute-square q x) ∙ₑ raw-exact p q x
+
+    -- A freestanding normal archive may arrive without its authored source.
+    -- In that case the same criterion applies to its emitted normal body and
+    -- the evidence actually stored with it.
+    resume : Track → O.Normal → B.Normal
+    resume p = X.N.Substitution.normal-substitute (along p) A
+
+    archive-exact : (p q : Track) (n : O.Normal) →
+      (resume p n ≡ resume q n) ≃ fixes p q (O.emit n)
+    archive-exact p q n = raw-exact p q (O.emit n)
