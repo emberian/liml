@@ -73,7 +73,7 @@ def evaluate(store, program, bindings, reads, *, previous=None, changed_index=No
     program. With changed_index, the caller certifies that only this slot's
     binding or offer changed directly. Imported images replay from scratch.
     """
-    program = membrane_program.validate_program(program)
+    program, supports = membrane_program.program_with_support(program)
     count = len(program) - 1
     sequence(bindings, "membrane bindings", count)
     sequence(reads, "membrane channel observations", count)
@@ -87,7 +87,7 @@ def evaluate(store, program, bindings, reads, *, previous=None, changed_index=No
     subjects, observations, blockers = [], [], []
     blocked = None
     for index, (binding, reading) in enumerate(zip(bindings, reads)):
-        support = language.reads_at(program, index)
+        support = supports[index]
         missing = [i for i in support if observations[i] is None]
         subject = None if missing else _subject(store, program, observations, index, support, previous)
         if (previous is not None and changed_index is not None and index != changed_index
@@ -106,7 +106,7 @@ def evaluate(store, program, bindings, reads, *, previous=None, changed_index=No
     if blocked is not None:
         decision = blocked
     elif (previous is not None and previous["status"] == "ready"
-          and all(observations[i] == previous["observations"][i] for i in language.reads_at(program, count))):
+          and all(observations[i] == previous["observations"][i] for i in supports[count])):
         # A put can explicitly cite more rows than its three operands inspect.
         # Its numbers still hold, but each citation must be the current ticket.
         decision = {k: previous[k] for k in ("status", "key", "version", "value")}
