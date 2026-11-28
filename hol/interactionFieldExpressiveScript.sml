@@ -205,3 +205,45 @@ Theorem ife_saturating_merge:
     ife_profile r c rows (set rows) x = ife_profile r c rows (set rows) y
 Proof simp[ife_fixed_profile] >> metis_tac[]
 QED
+
+(* A four-action test separates refusal of the first witness from refusal
+   of the receipt after a valid witness. No screen payload is compared. *)
+Theorem ife_two_send_trace:
+  LENGTH (rpa_trace (ife_view r c) ([d],fs)
+    [RPADonate g; RPASend lot; RPADonate h; RPASend u]) =
+  if MEM (r,d,lot) (g ++ fs) then
+    if MEM (d,c,u) (h ++ g ++ fs) then 5 else 4
+  else 2
+Proof
+  Cases_on `MEM (r,d,lot) g` >> Cases_on `MEM (r,d,lot) fs` >>
+  Cases_on `MEM (d,c,u) h` >> Cases_on `MEM (d,c,u) g` >> Cases_on `MEM (d,c,u) fs` >>
+  simp[rpa_trace_def,rpa_next_def,ife_view_def,ife_depot_desc,ife_lot_desc,rpo_at_def]
+QED
+
+(* Compare the downstream custody fiber once the manifest has gone through.
+   Authority and baseline are common to both source histories. *)
+Definition ife_custody_def:
+  ife_custody c fs donors d (gift,u) <=> set gift SUBSET donors /\ MEM (d,c,u) (gift ++ fs)
+End
+
+Theorem ife_custody_exact:
+  ife_custody c fs donors x = ife_custody c fs donors y <=>
+  x = y \/
+    ((!u. MEM (x,c,u) fs <=> MEM (y,c,u) fs) /\
+     (!u. (x,c,u) IN donors \/ (y,c,u) IN donors ==> MEM (x,c,u) fs))
+Proof
+  Cases_on `x = y` >> simp[] >>
+  simp[FUN_EQ_THM,FORALL_PROD,ife_custody_def] >> eq_tac >> strip_tac
+  >- (`!u. MEM (x,c,u) fs <=> MEM (y,c,u) fs` by
+        (gen_tac >> first_x_assum (qspecl_then [`[]`,`u`] mp_tac) >> simp[]) >>
+      conj_tac >- simp[] >> gen_tac >> strip_tac
+      >- (qpat_x_assum `!p_1 p_2. _` (qspecl_then [`[(x,c,u)]`,`u`] mp_tac) >> simp[])
+      >- (qpat_x_assum `!p_1 p_2. _` (qspecl_then [`[(y,c,u)]`,`u`] mp_tac) >> simp[])) >>
+  rpt gen_tac >> Cases_on `set p_1 SUBSET donors` >> simp[] >> fs[SUBSET_DEF] >> metis_tac[]
+QED
+
+Theorem ife_manifest_stable:
+  ife_profile r c fs donors x = ife_profile r c fs donors y /\ x <> y /\ set g SUBSET donors ==>
+    (MEM (r,x,lot) (g ++ fs) <=> MEM (r,x,lot) fs)
+Proof simp[ife_fixed_profile,SUBSET_DEF] >> metis_tac[]
+QED
