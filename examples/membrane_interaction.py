@@ -46,6 +46,28 @@ def draw(net, projector, expected_changes):
     return patches
 
 
+def resume_with_pending(mesh, snapshot):
+    """Resume a cockpit after its queued withdrawal was overtaken by a new reading."""
+    def watch(net):
+        bindings = {net.route(sink): selector for selector, sink, _ in FACES}
+        return MembraneProjector(mesh, net, vats.SCREEN, vats.BRANCH, bindings)
+
+    shadow = InteractionNet.resume(snapshot, lambda route: True)
+    projector = watch(shadow)
+    vats.publish(mesh, vats.LENS, 2, vats.LENS_EMPTY, [])
+    vats.expect(mesh.poll_membrane(vats.SCREEN, vats.BRANCH, 2), "absent")
+    if projector.refresh() != 2:
+        raise ValueError("pending withdrawal did not address the row and result")
+    # The graph still displays 100. Its two withdrawals survive the snapshot.
+    saved = shadow.snapshot()
+    vats.publish(mesh, vats.LENS, 3, vats.LENS_LAST, [[vats.LENS_METHOD, 41, 100]])
+    latest = vats.expect(mesh.poll_membrane(vats.SCREEN, vats.BRANCH, 2), "ready", value=100)
+    restored = InteractionNet.resume(saved, lambda route: True)
+    draw(restored, watch(restored), 2)
+    if restored.value("proposal") != 100 or restored.value("citation") != tuple(latest["observations"][2]):
+        raise ValueError("a queued withdrawal outlived a fresh reading on the restored graph")
+
+
 def run(directory):
     frozen = vats.prepare(directory)
     net = screen()
@@ -90,6 +112,7 @@ def run(directory):
                 {"view": "panel", "value": "Lens reading 100"}]:
             raise ValueError(f"unexpected renderer trace: {patches}")
 
+        before_carry = net.snapshot()
         mesh.carry_membrane(vats.SCREEN, vats.BRANCH, 220, vats.LAB, vats.COPY)
         prior, prior_route = projector.capture(), net.route("citation")
         carried = attach(net, mesh, vats.LAB, vats.COPY)
@@ -106,6 +129,7 @@ def run(directory):
         net.advance()
         if net.value("citation") != tuple(final["observations"][2]):
             raise ValueError("a stale route cleared the copied screenshot")
+        resume_with_pending(mesh, before_carry)
     return {"patches": patches, "cited_row": list(net.value("citation")),
             "carried_branch": vats.COPY, "proposal": net.value("proposal")}
 

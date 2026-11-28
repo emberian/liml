@@ -48,9 +48,9 @@ class MembraneProjector:
             if not isinstance(route, Route) or route.provider != signal_name(world, branch, selector):
                 raise Refused("route does not name this branch and membrane selector")
             self._check_route(route)
-            if net.kind(route.provider) != ("nat" if selector == "value" else "words"):
+            kind = "nat" if selector == "value" else "words"
+            if net.protocol(route.provider) != (kind, "signal"):
                 raise Refused("membrane source has the wrong signal type")
-        self._queued = {}
         self._latest = None
 
     def _check_route(self, route):
@@ -85,24 +85,20 @@ class MembraneProjector:
                              sample.revision == self._latest.revision and sample != self._latest):
             raise Refused("membrane source reused or rewound its revision")
         changed = []
+        pending = self.net.pending_readings(route for route, _ in sample.readings)
         for route, value in sample.readings:
-            cursor, current = self.net.reading(route.sink, route.slot)
+            # A restored graph can acknowledge A and still hold B in its
+            # queue. If the vat now returns A again, enqueue its withdrawal
+            # of B before advancing. A refused delivery leaves no watermark.
+            cursor, current = pending.get(route, self.net.reading(route.sink, route.slot))
             if cursor is not None:
                 if cursor > sample.revision or cursor == sample.revision and current != value:
-                    raise Refused("graph input already consumed a conflicting membrane revision")
-            # An enqueued change may still supersede the acknowledged value.
-            # After advance, consult the receiver again: a revoked grant may
-            # have dropped the whole preceding delivery.
-            pending = self._queued.get(route)
-            if pending and pending[0] == self.net.turn:
-                differs = pending[1] != value
-            else:
-                differs = cursor is None or current != value
-            if differs:
-                changed.append((route, value))
+                    raise Refused("graph input already carries a conflicting membrane revision")
+                if current == value:
+                    continue
+            changed.append((route, value))
         for route, value in changed:
             self.net.reply(route, sample.revision, value)
-            self._queued[route] = (self.net.turn, value)
         self._latest = sample
         return len(changed)
 
