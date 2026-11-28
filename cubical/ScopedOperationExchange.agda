@@ -154,3 +154,56 @@ module SourceIndependent {ℓ} (S : RP.Signature ℓ ℓ ℓ) (a b : O.Operation
       Lex.compile (left t) ≡ Lex.compile (right (exchange t))
     independent-order t = AB.compiles t ∙ M.independent-order (Lex.compile t) ∙
       cong M.right (sym (compile-exchange t)) ∙ sym (BA.compiles (exchange t))
+
+private
+  module Reversal {ℓ} (W : Type ℓ) where
+    open Lex.Renaming W
+    open Lex using (Source; pure; ask; declare)
+    open O using (Operation)
+    open Row
+
+    -- The same swap may occur below any number of later declarations.
+    data Inverse : ∀ {R T} → Ren R T → Ren T R → Type (ℓ-suc ℓ) where
+      swap : (R : Row) (a b : Operation W) → Inverse (transpose R a b) (transpose R b a)
+      under : ∀ {R T} {f : Ren R T} {g : Ren T R} → Inverse f g → (o : Operation W) →
+              Inverse (lift-ren f o) (lift-ren g o)
+
+    -- A request label and its dependent continuation travel together.
+    Node : ∀ {k} → Row → (W → Type k) → W → Type (ℓ-max ℓ k)
+    Node R X w = Σ[ o ∈ Cmd R w ] ((v : Ans R w o) → X (dest R w o v))
+
+    node : ∀ {i j R T w} {f : Ren R T} {g : Ren T R} (d : Inverse f g)
+      {Y : W → Type i} {Z : W → Type j} (h : ∀ z → Y z → Z z)
+      (o : Cmd R w) (k : (u : Ans R w o) → Y (dest R w o u)) →
+      Path (Node R Z w)
+        (send g (send f o) , resume g {P = Z} (send f o) (λ u → h _ (resume f {P = Y} o k u)))
+        (o , λ u → h _ (k u))
+    node (swap R a b) h (inl (inl o)) k = refl
+    node (swap R a b) h (inl (inr x)) k = refl
+    node (swap R a b) h (inr y) k = refl
+    node (under d c) {Y} {Z} h (inl o) k i =
+      let v = node d {Y} {Z} h o k i in inl (fst v) , snd v
+    node (under d c) h (inr x) k = refl
+
+    involutive : ∀ {R T A w} {f : Ren R T} {g : Ren T R} → Inverse f g →
+      (p : Source (sig R) A w) → rename g (rename f p) ≡ p
+    involutive d (pure x) = refl
+    involutive {R} {T} {A} {f = f} {g} d (ask o k) =
+      cong (λ v → ask (fst v) (snd v))
+        (node d {Y = Source (sig T) A} {Z = Source (sig R) A}
+          (λ _ → rename g) o (λ u → rename f (k u))) ∙
+      cong (ask o) (funExt λ u → involutive d (k u))
+    involutive d (declare o m p) i = declare o (λ w a → involutive d (m w a) i)
+      (involutive (under d o) p i)
+
+module SourceSymmetry {ℓ} (S : RP.Signature ℓ ℓ ℓ) (a b : O.Operation (RP.Signature.World S)) where
+  private module Rev = Reversal (RP.Signature.World S)
+
+  roundtrip : ∀ {A w} (t : Lex.Source (O.Extend (O.Extend S a) b) A w) →
+    SourceIndependent.exchange S b a (SourceIndependent.exchange S a b t) ≡ t
+  roundtrip = Rev.involutive (Rev.swap (Lex.row S) a b)
+
+source-exchange-equivalence : ∀ {ℓ} (S : RP.Signature ℓ ℓ ℓ) (a b : O.Operation (RP.Signature.World S)) {A w} →
+  Lex.Source (O.Extend (O.Extend S a) b) A w ≃ Lex.Source (O.Extend (O.Extend S b) a) A w
+source-exchange-equivalence S a b = isoToEquiv (iso (SourceIndependent.exchange S a b)
+  (SourceIndependent.exchange S b a) (SourceSymmetry.roundtrip S b a) (SourceSymmetry.roundtrip S a b))
