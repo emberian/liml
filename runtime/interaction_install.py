@@ -6,9 +6,11 @@ The native machine checks the source, wire stack and receiving replay cut.
 Registry grants are local synchronous decisions; snapshots contain data only.
 """
 from dataclasses import asdict, dataclass, field
+from collections import deque
 from uuid import uuid4
 
 from . import json_words
+from .interaction_contract import InteractionContract
 from .interaction_machine import ReplayRefused, _nat, _offer
 from .interaction_net import Delivery, InteractionNet, Route, identifier
 from .interaction_package import ResidentPackage, _Reader
@@ -36,18 +38,21 @@ class Target:
     socket: str
     generation: int
     ticket: tuple
+    world: int | None = None
 
     def address(self, package):
-        return (1, *_string(self.origin), self.incarnation, *_string(self.socket),
-                self.generation, len(self.ticket), *self.ticket, *package.words())
+        scoped = () if self.world is None else (self.world,)
+        return (1 + len(scoped), *_string(self.origin), self.incarnation, *_string(self.socket),
+                self.generation, len(self.ticket), *self.ticket, *scoped, *package.words())
 
     @classmethod
     def decode(cls, packet):
         reader = _Reader(packet)
-        if reader.word() != 1:
+        version = reader.word()
+        if version not in (1, 2):
             raise Refused("unknown installation protocol")
         target = cls(_name(reader), reader.word(), _name(reader), reader.word(),
-                     reader.take(reader.word()))
+                     reader.take(reader.word()), reader.word() if version == 2 else None)
         return target, ResidentPackage.from_words(reader.take(len(reader.words) - reader.pos))
 
 
@@ -81,11 +86,20 @@ class Outcome:
 @dataclass
 class _Socket:
     active: str
-    signature: frozenset
+    signature: frozenset | None
     inbox: str
     generation: int = 0
     deferred: list = field(default_factory=list)
     receipts: list = field(default_factory=list)
+    contract: InteractionContract | None = None
+    start_world: int | None = None
+    start_after: int = 0
+    seen: int = 0
+    at_world: int | None = None
+
+    def checkpoint(self, world, offset):
+        self.start_world = self.at_world = world
+        self.start_after = self.seen = offset
 
 
 def _delivery(data):
@@ -100,7 +114,7 @@ class Registry:
         self._incarnation = uuid4().int
         self._slots = {}
         self._addresses = {}
-        self._ready = []
+        self._ready = deque()
         self.outcomes = ()
 
     @staticmethod
@@ -116,13 +130,19 @@ class Registry:
         """Capture the recipe and the exact running private control of a mounted port."""
         return self.net.capture_resident(resident)
 
-    def open(self, name, original_port, *, ingress, signal=None, event=None, signature=None):
+    def open(self, name, original_port, *, ingress, signal=None, event=None, signature=None,
+             contract=None, world=0):
         """Publish one stable socket, with an event channel carrying future packages."""
         original = self.capture(original_port)
-        contract = frozenset(original.signature if signature is None else
-                             (_offer(tuple(map(_nat, offer))) for offer in signature))
-        if not contract.issuperset(original.signature):
+        if contract is not None and not isinstance(contract, InteractionContract):
+            raise Refused("expected a finite public interaction contract")
+        menu = None if signature is None and contract is not None else frozenset(
+            original.signature if signature is None else
+            (_offer(tuple(map(_nat, offer))) for offer in signature))
+        if menu is not None and not menu.issuperset(original.signature):
             raise Refused("the initial resident exceeds its socket contract")
+        if contract is not None and not contract.accepts(self.net._residents[original_port], world):
+            raise Refused("the resident has a future outside the opening public world")
         if not identifier(name):
             raise Refused("the public socket needs a name")
         inbox = self._private(name, "inbox")
@@ -142,7 +162,8 @@ class Registry:
             if provider is not None:
                 self.net.connect(provider, original_port, mode)
         self.net.connect(original_port, name)
-        self._slots[name] = _Socket(original_port, contract, inbox)
+        s = self._slots[name] = _Socket(original_port, menu, inbox, contract=contract)
+        s.checkpoint(world if contract is not None else None, len(original.history))
         self._addresses[inbox] = name
         return name
 
@@ -158,8 +179,15 @@ class Registry:
 
     def cut(self, name):
         s = self._slot(name)
+        if s.contract is not None:
+            tape = self.net._residents[s.active].history
+            if s.seen > len(tape):
+                raise Refused("the resident lost its admitted public prefix")
+            while s.seen < len(tape):
+                s.at_world = s.contract.advance(s.at_world, tape[s.seen])
+                s.seen += 1
         return Target(self.net.origin, self._incarnation, name, s.generation,
-                      self.net.value(s.active))
+                      self.net.value(s.active), s.at_world)
 
     def request(self, name, package):
         return self.cut(name).address(package)
@@ -191,13 +219,18 @@ class Registry:
             return result("deferred")
         if not isinstance(lease, Lease) or lease.request != request:
             return result("denied")
-        if not socket.signature.issuperset(package.signature):
+        if socket.signature is not None and not socket.signature.issuperset(package.signature):
             return result("incompatible")
         next_name = self._private(name, f"{socket.generation + 1}/{self._incarnation}")
         if next_name in self.net._ports:
             return result("invalid", "the private generation name is already occupied")
         try:
             candidate, install = self.net.prepare_resident(next_name, package, allowed=lease.allowed)
+            if socket.contract is not None:
+                failure = socket.contract.counterexample(candidate, target.world)
+                if failure is not None:
+                    return result("incompatible", f"world {failure.world}, control {failure.pc},"
+                                  f" after reply tags {tuple(tag for _, tag in failure.trace)}")
         except ReplayRefused as error:
             return result("replay-refused", str(error))
         except Refused as error:
@@ -215,6 +248,7 @@ class Registry:
         self.net.connect(next_name, name)
         socket.active = next_name
         socket.generation += 1
+        socket.checkpoint(target.world, len(candidate.history))
         socket.receipts.append(envelope)
         return result("installed")
 
@@ -225,7 +259,7 @@ class Registry:
             outcome = self._apply(envelope)
             if outcome.status == "deferred":
                 self._slot(outcome.socket).deferred.append(envelope)
-            self._ready.pop(0)
+            self._ready.popleft()
             done.append(outcome)
         self.outcomes = tuple(done)
 
@@ -248,7 +282,9 @@ class Registry:
         return self.outcomes
 
     def snapshot(self):
-        rows = {name: dict(active=s.active, signature=sorted(s.signature), inbox=s.inbox,
+        rows = {name: dict(active=s.active, signature=None if s.signature is None else sorted(s.signature),
+                           inbox=s.inbox, contract=None if s.contract is None else s.contract.words(),
+                           start_world=s.start_world, start_after=s.start_after,
                            generation=s.generation, deferred=list(map(asdict, s.deferred)),
                            receipts=list(map(asdict, s.receipts)))
                 for name, s in self._slots.items()}
@@ -269,21 +305,30 @@ class Registry:
             registry._incarnation = _nat(data["incarnation"])
         for name, row in data["slots"].items():
             active, inbox = row["active"], row["inbox"]
-            menu = frozenset(_offer(tuple(map(_nat, o))) for o in row["signature"])
+            menu = None if row["signature"] is None else frozenset(
+                _offer(tuple(map(_nat, o))) for o in row["signature"])
+            contract = row.get("contract")
+            if contract is not None:
+                contract = InteractionContract.from_words(contract)
             if (net._port(active).op != "resident" or net._port(name).op != "hold"
                     or net._port(inbox).op != "react" or inbox != registry._private(name, "inbox")
                     or net.protocol(inbox) != ("words", "event") or net.route(name) is None
                     or net.route(name).provider != active or inbox in registry._addresses
-                    or not menu.issuperset(registry.capture(active).signature)):
+                    or menu is None and contract is None
+                    or menu is not None and not menu.issuperset(registry.capture(active).signature)):
                 raise Refused("invalid installation socket topology or contract")
             deferred = list(map(_delivery, row["deferred"]))
             receipts = list(map(_delivery, row["receipts"]))
             if (any(e.route.sink != inbox or e.route.slot != "value" for e in deferred + receipts)
                     or len(receipts) != _nat(row["generation"])):
                 raise Refused("invalid installation receipt journal")
-            registry._slots[name] = _Socket(active, menu, inbox, len(receipts), deferred, receipts)
+            s = registry._slots[name] = _Socket(active, menu, inbox, len(receipts), deferred, receipts,
+                                                contract)
+            s.checkpoint(row.get("start_world"), _nat(row.get("start_after", 0)))
+            if contract is not None and not contract.accepts(net._residents[active], registry.cut(name).world):
+                raise Refused("the reopened resident exceeds its receiving public world")
             registry._addresses[inbox] = name
-        registry._ready = list(map(_delivery, data["ready"]))
+        registry._ready = deque(map(_delivery, data["ready"]))
         if any(e.route.sink not in registry._addresses for e in registry._ready):
             raise Refused("unaddressed saved installation")
         return registry
