@@ -55,10 +55,22 @@ module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ)
       module Source = Host.SourceAt (origin s) using (key; key-path)
       module Route = Trace.Archive s using (at-cut; prefix; module Resume)
 
+      restored : ∀ {y} → Source.key-path i1 ≡ y → Raw.Operands Γ
+      restored p = open-wire (Route.Resume.Move.arrived p)
+
+      at-normal : F (Source.key-path i1)
+      at-normal = Trace.C.warrant (Route.at-cut i1)
+
+      grant-at : ∀ {y} → Source.key-path i1 ≡ y → F y
+      grant-at p = Trace.C.warrant (Route.Resume.Move.arrived p)
+
+      carries-grant : ∀ {y} (p : Source.key-path i1 ≡ y) → grant-at p ≡ subst F p at-normal
+      carries-grant p = refl
+
       -- All four restored raw programs, including the annotation trees,
       -- identify their authored pre-normal forms after an arbitrary retarget.
       restored-wire : ∀ {y} (p : Source.key-path i1 ≡ y) →
-        open-wire (Route.Resume.Move.arrived p) ≡ wire s
+        restored p ≡ wire s
       restored-wire p = cong wire (Route.Resume.old-origin p)
 
       observed : ∀ {y} → Source.key-path i1 ≡ y → Source.key ≡ y
