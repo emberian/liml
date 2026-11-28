@@ -1,0 +1,93 @@
+"""Incremental dispatch-board widget. Run directly or use --interactive."""
+import argparse
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from runtime import json_words
+from runtime.interaction_net import InteractionNet
+
+
+def board(permit):
+    net = InteractionNet(permit, origin="dispatch")
+    for source in ("harbor", "rail", "query"):
+        net.source(source, "text")
+    net.source("channel", "port")
+    net.node("selected", "switch", kind="text")
+    net.node("filtered", "match")
+    net.node("caption", "render", kind="text", template="Dispatch · {}")
+    net.node("headline", "view")
+    net.connect("channel", "selected", "select")
+    net.connect("query", "filtered", "query")
+    net.connect("selected", "filtered", "text")
+    net.connect("filtered", "caption")
+    net.connect("caption", "headline")
+    net.publish("harbor", "Ferry Juniper at Pier 4")
+    net.publish("rail", "Westbound sleeper at Platform 2")
+    net.publish("query", "")
+    net.publish("channel", "harbor")
+    return net
+
+
+def settle(net):
+    patches = net.advance()
+    # This widget's dataflow becomes quiet after its longest feed-forward path.
+    # Feedback nets use advance() explicitly.
+    while net.pending():
+        patches.extend(net.advance())
+    return patches
+
+
+def run():
+    blocked = set()
+    allow = lambda route: route.provider not in blocked
+    net = board(allow)
+    initial = settle(net)
+    old = net.route("selected")
+    net.publish("channel", "rail")
+    net.advance()  # rebind now; the latest rail reading is en route
+    net.reply(old, 99, "Late harbor bulletin")
+    image = net.snapshot()
+    resumed = InteractionNet.resume(image, allow)
+    branch = net.fork("inland", lambda route: route.provider != "rail")
+    arrival = settle(resumed)
+    denied = settle(branch)
+    resumed.publish("query", "Juniper")
+    search = settle(resumed)
+    resumed.publish("rail", "Juniper shuttle at Platform 5")
+    found = settle(resumed)
+    return dict(initial=initial, reconnected=arrival, restricted_fork=denied,
+                filtered=search, fresh_match=found)
+
+
+def interact():
+    net = board(lambda route: True)
+    print("Dispatch board. Commands: use harbor|rail, search TEXT, harbor TEXT, rail TEXT, quit")
+    while True:
+        for patch in settle(net):
+            print(f"{patch['view']}: {patch['value'] or '[empty]'}")
+        try:
+            command, _, value = input("> ").partition(" ")
+        except EOFError:
+            return
+        if command == "quit":
+            return
+        if command == "use" and value in ("rail", "harbor"):
+            net.publish("channel", value)
+        elif command == "search":
+            net.publish("query", value)
+        elif command in ("harbor", "rail"):
+            net.publish(command, value)
+        else:
+            print("Use a channel, change a bulletin, search, or quit.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--interactive", action="store_true")
+    if parser.parse_args().interactive:
+        interact()
+    else:
+        print(json_words.dumps(run(), indent=2))
