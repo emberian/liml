@@ -2,6 +2,7 @@
 module GenerativeAnnotationWarrants where
 
 open import Cubical.Foundations.Prelude
+open import Cubical.Data.Sigma.Base using (_×_)
 import PureLambdaSyntax as L
 import GenerativeTelescope as G
 import GenerativeTelescopeSubstitution as S
@@ -79,3 +80,29 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
   receipts (N.asC e A) V X (h , F , u) (k , H , v) =
     convert u v {F = C.formation V A F} {H = C.formation X A H}
       {x = C.typing V e h} {y = C.typing X e k} (receipts e V X h k)
+
+  expected : (e : N.ExprCode Γ a) (V X : G.Valid T) {A : G.Ty Γ a}
+    (F H : G.Form T A) (u v : N.Okay T e × (N.inferred T e G.≅ A)) →
+    Agree (C.expected V F e u) (C.expected X H e v)
+  expected e V X F H (h , p) (k , q) = convert p q {F = F} {H = H}
+    {x = C.typing V e h} {y = C.typing X e k} (receipts e V X h k)
+
+  -- The archived world already contains the evidence for its bound
+  -- variables. Rereading those variables survives a new validity proof
+  -- even at a binder that was declared by a computed key.
+  same-variables : {T : G.Tel Γ} (V X : G.Valid T) (γ : W.I.World (B.worlds T)) →
+    Path (W.WEnv T (W.I.env (B.worlds T) γ))
+      (W.read-vars {s = T} (B.variables V) γ) (W.read-vars {s = T} (B.variables X) γ)
+  same-variables G.rootV G.rootV γ = refl
+  same-variables (G.snocV {T = s} {A} V F) (G.snocV X H) (γ , x , w) =
+    W.read-enter {s = s} {A} (B.variables V) (B.formed (B.variables V) F) γ x w
+    ∙ (λ i v → W.extendW {s = s} {A} {W.I.env (B.worlds s) γ} {x} (same-variables V X γ i) w v)
+    ∙ sym (W.read-enter {s = s} {A} (B.variables X) (B.formed (B.variables X) H) γ x w)
+
+  at-world : {A : G.Ty Γ a} {t : L.Term Γ a} {h k : G.Has T A t}
+    (V X : G.Valid T) → Agree h k → (γ : W.I.World (B.worlds T)) →
+    fst (B.authored V h) γ ≡ fst (B.authored X k) γ
+  at-world {T = T} {h = h} {k} V X same γ = W.read-term h (B.variables V) γ
+    ∙ same (W.I.env (B.worlds T) γ) (W.read-vars {s = T} (B.variables V) γ)
+    ∙ (λ i → W.evalW k (W.I.env (B.worlds T) γ) (same-variables V X γ i))
+    ∙ sym (W.read-term k (B.variables X) γ)
