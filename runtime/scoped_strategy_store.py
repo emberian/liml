@@ -130,6 +130,10 @@ def handle(store, req):
         coverage = scoped_supports.assess(menu, decision["bank"])
         if coverage["remaining"] != decision["remaining"] or coverage["covered"] != (decision["status"] == "complete"):
             raise Refused("resident support decision disagrees with the actual coverage clauses")
+        words = store.kernel.evaluate(*scoped_supports.funding_tape(menu, decision["bank"]))
+        if words != int(coverage["covered"]):
+            raise Refused("CakeML funding judgment differs from the selected receiving bank")
+        result["funded"] = bool(words)
     if issuing:
         if decision["status"] != "complete":
             raise Refused(f"support strategy leaves active cases outstanding {decision['remaining']}")

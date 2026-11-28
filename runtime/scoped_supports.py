@@ -111,3 +111,33 @@ def query(store, req):
     scoped_ground.check_return_authority(store, state, branch=branch)
     bank = req.get("bank", {"origins": [], "fresh": []})
     return {**menu, "ticket": req["ticket"], **assess(menu, bank)}
+
+
+def funding_tape(menu, bank):
+    """Encode rrx_packet's scalar environment and postfix source for this cut's clauses.
+
+    Even tokens identify whole receipts by ordinal in this pinned menu. Odd
+    tokens name fresh cases by label. The native program checks whether the
+    supplied token rows hit every target clause.
+    """
+    _atoms(menu, bank)
+    origins = {offer["id"]: 2 * i for i, offer in enumerate(menu["offers"])}
+    tokens = [origins[k] for k in bank["origins"]] + [2 * label + 1 for label in bank["fresh"]]
+    cells = [[0, 0, 0, 0, 0, 0, 0, t] for t in tokens]
+    tape = []
+    for case in menu["cases"]:
+        choices = [origins[k] for k in case["origins"]]
+        if case["can_request"]:
+            choices.append(2 * case["label"] + 1)
+        for choice in choices:
+            # rrx_token searches the bank from its last cell to its first.
+            for i in reversed(range(len(cells))):
+                tape.extend((0, choice, 1, i, 7, 3, 0, 1))
+            tape.extend((0, 0))
+            tape.extend([4] * len(cells))
+            tape.extend((0, 1))
+        tape.extend((0, 0))
+        tape.extend([4] * len(choices))
+    tape.extend((0, 1))
+    tape.extend((0, 0, 4) * len(menu["cases"]))
+    return cells, tape

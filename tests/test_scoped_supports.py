@@ -2,7 +2,9 @@
 from itertools import combinations, product
 import unittest
 
+from cake.replay import native_worker
 from runtime import scoped_ground_candle as planner, scoped_supports as supports
+from runtime.language import NativeKernel
 from runtime.vat import Refused
 
 
@@ -44,6 +46,18 @@ class ScopedSupportMenus(unittest.TestCase):
         for value in [bank(["other"]), bank(["old", "old"]), bank(fresh=[False]), bank(fresh=[22])]:
             with self.assertRaises(Refused):
                 supports.assess(menu, value)
+
+    def test_native_funding_gate_matches_the_real_receipt_clauses(self):
+        kernel = NativeKernel(native_worker())
+        menu = {"offers": [{"id": "r"}, {"id": "s"}],
+                "cases": [row(0, "r", "s", fresh=True), row(1, "s"), row(2, fresh=True)]}
+        for enabled in product((False, True), repeat=4):
+            selected = bank([key for key, yes in zip("rs", enabled[:2]) if yes],
+                            [label for label, yes in zip((0, 2), enabled[2:]) if yes])
+            cells, tape = supports.funding_tape(menu, selected)
+            size = len(cells)
+            self.assertEqual(len(tape), 2 + 5 * 3 + (5 + 9 * size) * 5)
+            self.assertEqual(kernel.evaluate(cells, tape), int(supports.assess(menu, selected)["covered"]))
 
     def test_explicit_ask_binds_proof_identity_even_when_event_is_equal(self):
         target = {"claim": {"scope": [54, 1, 11, 2, 1, 19, 3, 0, 0, 88, *([1] * 8)],
