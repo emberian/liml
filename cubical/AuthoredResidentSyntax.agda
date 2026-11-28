@@ -108,3 +108,79 @@ read-lift σ b ρ = funExt λ { here → refl ; (there v) → read-rename there 
 read-lift₂ : ∀ {n m} (σ : Subst n m) (a b : Bool) (ρ : Env m) →
   pull (lift₂ σ) (push a (push b ρ)) ≡ push a (push b (pull σ ρ))
 read-lift₂ σ a b ρ = read-lift (liftS σ) a (push b ρ) ∙ cong (push a) (read-lift σ b ρ)
+
+-- The equations hold as paths of the written programs, before evaluating
+-- any expression or choosing a branch of the resident.
+identity : ∀ {n} → Subst n n
+identity = ref
+
+after : ∀ {n m k} → Subst n m → Subst m k → Subst n k
+after σ τ v = splice τ (σ v)
+
+private
+  interchange : ∀ {n m n′ m′} (σ : Subst n m) (τ : Subst n′ m′) (r : Ren n n′) (s : Ren m m′) →
+    (∀ v → τ (r v) ≡ rename s (σ v)) → (e : Expr n) → splice τ (rename r e) ≡ rename s (splice σ e)
+  interchange σ τ r s h (lit b) = refl
+  interchange σ τ r s h (ref i) = h i
+  interchange σ τ r s h (mux e t f) i =
+    mux (interchange σ τ r s h e i) (interchange σ τ r s h t i) (interchange σ τ r s h f i)
+
+splice-id : ∀ {n} (e : Expr n) → splice identity e ≡ e
+splice-id (lit b) = refl
+splice-id (ref i) = refl
+splice-id (mux e t f) i = mux (splice-id e i) (splice-id t i) (splice-id f i)
+
+splice-comp : ∀ {n m k} (σ : Subst n m) (τ : Subst m k) (e : Expr n) →
+  splice τ (splice σ e) ≡ splice (after σ τ) e
+splice-comp σ τ (lit b) = refl
+splice-comp σ τ (ref i) = refl
+splice-comp σ τ (mux e t f) i = mux (splice-comp σ τ e i) (splice-comp σ τ t i) (splice-comp σ τ f i)
+
+lift-id : ∀ {n} → liftS (identity {n}) ≡ identity
+lift-id = funExt λ { here → refl ; (there v) → refl }
+
+lift-comp : ∀ {n m k} (σ : Subst n m) (τ : Subst m k) → after (liftS σ) (liftS τ) ≡ liftS (after σ τ)
+lift-comp σ τ = funExt λ { here → refl ; (there v) → interchange τ (liftS τ) there there (λ _ → refl) (σ v) }
+
+lift₂-id : ∀ {n} → lift₂ (identity {n}) ≡ identity
+lift₂-id = cong liftS lift-id ∙ lift-id
+
+lift₂-comp : ∀ {n m k} (σ : Subst n m) (τ : Subst m k) → after (lift₂ σ) (lift₂ τ) ≡ lift₂ (after σ τ)
+lift₂-comp σ τ = lift-comp (liftS σ) (liftS τ) ∙ cong liftS (lift-comp σ τ)
+
+wire-id : ∀ {n} (w : Wire n) → wire-sub identity w ≡ w
+wire-id (wire x y z) i = wire (splice-id x i) (splice-id y i) (splice-id z i)
+
+wire-comp : ∀ {n m k} (σ : Subst n m) (τ : Subst m k) (w : Wire n) →
+  wire-sub τ (wire-sub σ w) ≡ wire-sub (after σ τ) w
+wire-comp σ τ (wire x y z) i = wire (splice-comp σ τ x i) (splice-comp σ τ y i) (splice-comp σ τ z i)
+
+method-id : ∀ {n} (t : Method n) → method-sub identity t ≡ t
+method-id (askM w k) i = askM (wire-id w i) ((cong (λ σ → method-sub σ k) lift₂-id ∙ method-id k) i)
+method-id (ifM b t f) i = ifM (splice-id b i) (method-id t i) (method-id f i)
+method-id (deliver e t b) i = deliver (splice-id e i)
+  ((cong (λ σ → splice σ t) lift₂-id ∙ splice-id t) i)
+  ((cong (λ σ → splice σ b) lift₂-id ∙ splice-id b) i)
+
+method-comp : ∀ {n m k} (σ : Subst n m) (τ : Subst m k) (t : Method n) →
+  method-sub τ (method-sub σ t) ≡ method-sub (after σ τ) t
+method-comp σ τ (askM w k) i = askM (wire-comp σ τ w i)
+  ((method-comp (lift₂ σ) (lift₂ τ) k ∙ cong (λ ρ → method-sub ρ k) (lift₂-comp σ τ)) i)
+method-comp σ τ (ifM e t f) i = ifM (splice-comp σ τ e i) (method-comp σ τ t i) (method-comp σ τ f i)
+method-comp σ τ (deliver e t b) i = deliver (splice-comp σ τ e i)
+  ((splice-comp (lift₂ σ) (lift₂ τ) t ∙ cong (λ ρ → splice ρ t) (lift₂-comp σ τ)) i)
+  ((splice-comp (lift₂ σ) (lift₂ τ) b ∙ cong (λ ρ → splice ρ b) (lift₂-comp σ τ)) i)
+
+producer-id : ∀ {n} (p : Producer n) → producer-sub identity p ≡ p
+producer-id (offer s k a t) i = offer s (splice-id k i) (splice-id a i)
+  ((cong (λ σ → method-sub σ t) lift₂-id ∙ method-id t) i)
+producer-id (askP w k) i = askP (wire-id w i) ((cong (λ σ → producer-sub σ k) lift₂-id ∙ producer-id k) i)
+producer-id (ifP b t f) i = ifP (splice-id b i) (producer-id t i) (producer-id f i)
+
+producer-comp : ∀ {n m k} (σ : Subst n m) (τ : Subst m k) (p : Producer n) →
+  producer-sub τ (producer-sub σ p) ≡ producer-sub (after σ τ) p
+producer-comp σ τ (offer s k a t) i = offer s (splice-comp σ τ k i) (splice-comp σ τ a i)
+  ((method-comp (lift₂ σ) (lift₂ τ) t ∙ cong (λ ρ → method-sub ρ t) (lift₂-comp σ τ)) i)
+producer-comp σ τ (askP w k) i = askP (wire-comp σ τ w i)
+  ((producer-comp (lift₂ σ) (lift₂ τ) k ∙ cong (λ ρ → producer-sub ρ k) (lift₂-comp σ τ)) i)
+producer-comp σ τ (ifP b t f) i = ifP (splice-comp σ τ b i) (producer-comp σ τ t i) (producer-comp σ τ f i)
