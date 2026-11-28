@@ -15,7 +15,7 @@ private variable
   Γ Δ : L.Ctx
   a b : L.Ty
 
-private
+module Comparison where
   infixr 18 _∙c_
   _∙c_ = E.eq-trans
 
@@ -37,6 +37,8 @@ private
   at-result σ A {x′} x q p = E.sub-eq (L.single x′) q ∙c
     E.eq-path (cong (atTy (subTy (L.liftS σ) A)) p ∙ sym (E.sub-at σ A x))
 
+open Comparison
+
 -- A substitution includes typed code for each referenced slot. The
 -- generic induction keeps its exact annotations before and after every
 -- binder, including binders introduced by dependent pair annotations.
@@ -57,6 +59,24 @@ module Action (M : L.Ctx → L.Ctx → Type)
   module Sound (extend : ∀ {Γ Δ a} (m : M Γ Δ) (T : Tel Γ) (U : Tel Δ)
     {A : Ty Γ a} {B : Ty Δ a} → Fit m T U → B ≅ subTy (erase m) A →
     Fit (under m) (snoc T A) (snoc U B)) where
+
+    -- Synthesis is total on annotated syntax. Even a rejected program has
+    -- an inferred family, which can be compared across a paid substitution.
+    principal : (m : M Γ Δ) (T : Tel Γ) (U : Tel Δ) → Fit m T U → (t : ExprCode Γ a) →
+      inferred U (W.expr m t) ≅ subTy (erase m) (inferred T t)
+    principal m T U h (varC v) = snd (h v)
+    principal m T U h (lamC A t) = eq-pi d (principal (under m) (snoc T (family A))
+      (snoc U (family (W.form m A))) (extend m T U h d) t ∙c
+      E.eq-path (E.sub-ext (binder-erases m) (inferred (snoc T (family A)) t)))
+      where d = E.eq-path (Q.form-erases m A)
+    principal m T U h (appC f x) = at-result (erase m) (cod (inferred T f)) (term x)
+      (cod-cong (principal m T U h f) ∙c E.eq-path (sub-cod (erase m) (inferred T f))) (Q.expr-erases m x)
+    principal m T U h (pairC B x y) = eq-sigma (principal m T U h x) (E.eq-path (Q.under-form m B))
+    principal m T U h (firstC p) = left-cong (principal m T U h p) ∙c E.eq-path (sub-left (erase m) (inferred T p))
+    principal m T U h (secondC p) = at-result (erase m) (right (inferred T p)) (L.firstT (term p))
+      (right-cong (principal m T U h p) ∙c E.eq-path (sub-right (erase m) (inferred T p)))
+      (cong L.firstT (Q.expr-erases m p))
+    principal m T U h (asC t F) = E.eq-path (Q.form-erases m F)
 
     -- The conclusion includes the precise synthesized family of the new
     -- source. In particular the output type may mention its new operands.
