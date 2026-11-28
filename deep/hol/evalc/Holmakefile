@@ -1,0 +1,8 @@
+INCLUDES = ../base ../eval ../t1 ../vat $(CAKEMLDIR)/misc \
+           $(CAKEMLDIR)/semantics \
+           $(CAKEMLDIR)/semantics/proofs \
+           $(CAKEMLDIR)/semantics/alt_semantics \
+           $(CAKEMLDIR)/semantics/alt_semantics/proofs \
+           $(CAKEMLDIR)/compiler/backend/semantics \
+           $(CAKEMLDIR)/compiler/backend/proofs \
+           $(HOLDIR)/examples/pl-semantics/lprefix_lub
