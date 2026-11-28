@@ -225,3 +225,63 @@ Proof
   simp[oix_write_exact] >> strip_tac >> Cases_on `MEM key newgrants` >>
   simp[oix_write_exact,oix_denied_exact] >> metis_tac[]
 QED
+
+Triviality oix_observed_park:
+  OIParked target key = oix_observe code facts grants pc tape <=>
+    target = pc /\ ALOOKUP facts key = NONE /\
+    ?cases fallback. oi_fetch code pc = SOME (OIAsk key cases fallback)
+Proof
+  simp[oix_observe_node] >> Cases_on `oi_fetch code pc` >> simp[] >>
+  Cases_on `x` >> simp[] >> BasicProvers.every_case_tac >> gvs[] >>
+  Cases_on `key = n` >> gvs[] >> metis_tac[IS_SOME_DEF]
+QED
+
+Triviality oix_missing_stalls:
+  oi_fetch code pc = SOME (OIAsk key cases fallback) /\ ALOOKUP facts key = NONE ==>
+  af_transition (oix_machine code) (ALOOKUP facts) pc = NONE
+Proof
+  simp[oix_machine_def,af_transition_def]
+QED
+
+Theorem oix_parked_exact:
+  oi_drive code facts grants fuel pc hist = (OIParked target key,hist ++ front) <=>
+    oi_pc code pc front = SOME target /\ af_valid (ALOOKUP facts) front /\
+    LENGTH front <= fuel /\ ALOOKUP facts key = NONE /\
+    ?cases fallback. oi_fetch code target = SOME (OIAsk key cases fallback)
+Proof
+  simp[oix_exact_reach,oix_observed_park] >> metis_tac[oix_missing_stalls]
+QED
+
+(* A fresh answer can be obtained from another cut. Exactly reproducing the
+   old prefix reenters its saved control, and the supplied answer selects the
+   next state. Its clock bit is appended even when both branches share a PC. *)
+Theorem oix_wake_at:
+  oi_pc code pc front = SOME target /\ af_valid (ALOOKUP newfacts) front /\
+  oi_fetch code target = SOME (OIAsk key cases fallback) /\
+  ALOOKUP newfacts key = SOME (answer,bit) ==>
+    oi_drive code newfacts newgrants (LENGTH front + SUC n) pc hist =
+    oi_drive code newfacts newgrants n (oi_next cases fallback answer)
+      ((hist ++ front) ++ [(key,answer,bit)])
+Proof
+  strip_tac >>
+  `af_walk (oix_machine code) (ALOOKUP newfacts) (LENGTH front) pc = (front,target)`
+    by simp[GSYM af_walk_exact,af_run_def,oix_control] >>
+  `oi_drive code newfacts newgrants (LENGTH front + SUC n) pc hist =
+   oi_drive code newfacts newgrants (SUC n) target (hist ++ front)` by metis_tac[oix_splice] >>
+  simp[oi_drive_def,oi_step_def]
+QED
+
+Theorem oix_parked_fill:
+  oi_drive code facts grants fuel pc hist = (OIParked target key,hist ++ front) ==>
+  key NOTIN af_reads front /\ ?cases fallback.
+    oi_fetch code target = SOME (OIAsk key cases fallback) /\
+    !answer bit n now.
+     oi_drive code ((key,answer,bit)::facts) now (LENGTH front + SUC n) pc hist =
+     oi_drive code ((key,answer,bit)::facts) now n (oi_next cases fallback answer)
+       ((hist ++ front) ++ [(key,answer,bit)])
+Proof
+  rewrite_tac[oix_parked_exact] >> strip_tac >>
+  `key NOTIN af_reads front` by (fs[af_valid_mem,af_read_mem] >> metis_tac[NOT_SOME_NONE]) >>
+  simp[] >> rpt gen_tac >> irule oix_wake_at >> simp[ALOOKUP_def] >>
+  fs[af_valid_mem,af_read_mem] >> rpt strip_tac >> simp[ALOOKUP_def] >> metis_tac[]
+QED
