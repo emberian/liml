@@ -19,6 +19,10 @@ This comparison has a finite observation horizon and a supplied menu of actions.
 
 The image contains ordinary instruction tables, an entry address, and an ordered prefix of addressed replies with their clock marks. To install an edit, the receiver walks the original and revised tables against that prefix. Both programs must ask each recorded question in order. They can send the same reply to different instruction addresses. Each receipt must also match the receiving cut. If either check fails, the worker reports the first failure and returns the prefix it did validate. The source vat's original archive remains addressable. [Loader and failure positions](hol/openImageReplayScript.sml) · [Wire semantics and malformed input](cake/capsuleExecutionScript.sml)
 
+A named method implements a caller's question by running a private instruction table. It may ask several physical questions, return a logical reply tag to the caller, or delegate a final question and forward its reply. A method can itself have its requests implemented by another method. The bytecode compiler reserves space for the private program counters so an editor can reach a cut *inside* the method. The caller branches on the returned tag. The retained tape contains the actual physical replies and marks, including those issued by the inner method.
+
+Run `python3 -m calculus.check calculus/examples/resident-methods.json` for a two-layer example. It reopens partway through the first method. The inner questions go to keys 120, 130 and 131. The last physical answer, 5, returns control to the caller's write branch. With the original marks and grant 9, the native worker proposes 118. [Compiler and source frame correspondence](hol/openMethodScript.sml) · [Nested method return](hol/openMethodRelayScript.sml) · [Authored program](calculus/examples/resident-methods.json)
+
 This makes separate operations possible on the same image.
 
 | Operation | What the receiver can establish |
@@ -35,7 +39,7 @@ Independent local writes raise a further question. Two vats can replay the same 
 
 ## Foundation and next phases
 
-HOL4 proves properties of the executable loader and connects the CakeML worker's returned words to those semantics. Safe Cubical Agda separately interprets the same concrete word grammar as a resident whose continuations can be opened at reachable cuts. The two provers have their own definitions of these words and their meanings. The deployed host is a cooperating cluster with journaled custody. [Higher transfer criterion](TRANSFER.md) · [Cubical wire format](cubical/OpenImageWire.agda) · [Translated worker](cake/capsuleExecutionScript.sml)
+HOL4 proves properties of the executable loader and connects the CakeML worker's returned words to those semantics. Safe Cubical Agda separately interprets the same concrete word grammar as a resident whose continuations can be opened at reachable cuts. The two provers have their own definitions of these words and their meanings. The general method-compiler proof starts from method tables in HOL. Python parses the JSON notation and constructs the native tables. For the nested program, all 24 emitted instructions matched HOL’s compiler. A general verification of the JSON front end remains open. The deployed host is a cooperating cluster with journaled custody. [Higher transfer criterion](TRANSFER.md) · [Cubical wire format](cubical/OpenImageWire.agda) · [Translated worker](cake/capsuleExecutionScript.sml)
 
 Three larger obligations remain for the intended semantic computer.
 
