@@ -43,6 +43,8 @@ def expression_fields(kind, args):
     """Mutable container and expression keys in this instruction's own scope."""
     if kind == "emit":
         return args["bind"], tuple(args["bind"])
+    if kind == "stage" and "query" in args:
+        return args, ("history", "level", "group", "key", "query")
     if kind == "refoliate" and "history" in args:
         return args, (*OPERANDS[kind], "history")
     if kind == "await-common" and "transport" in args:
@@ -250,6 +252,8 @@ def _compile(program, bindings):
         if op not in INSTRUCTION_KEYS or not isinstance(obj, dict):
             raise ValueError(f"invalid resident instruction {op!r}")
         expected = INSTRUCTION_KEYS[op]
+        if op == "stage" and "query" in obj:
+            expected = (expected - {"value"}) | {"query"}
         optional = {"refoliate": {"history"}, "stage": {"view"}, "await-common": {"transport"},
                     "regraft": {"value", "cite"}, "emit": {"membrane"}}.get(op, set())
         if not expected <= obj.keys() <= (expected | optional):

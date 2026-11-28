@@ -71,11 +71,15 @@ def arena(kernel, report, changes):
     return states, charts, transports
 
 
+class ExpiredSurvey(Refused):
+    """The owner has moved beyond the surveyed cut."""
+
+
 def _current(store, owner):
     address = decimal_text(nat(owner["branch"]))
     state = store.state(address)
     if state.get("kind") != "scoped" or packed(scoped_store.ticket(store, address, state)) != packed(owner["ticket"]):
-        raise Refused("the current survey game owner has changed cut")
+        raise ExpiredSurvey("the current survey game owner has changed cut")
 
 
 def publish(store, req):

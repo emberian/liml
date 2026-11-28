@@ -98,6 +98,18 @@ def _reopen(kernel, state):
     return graph, graph.open(state["archive"])
 
 
+def _descriptor(graph, key, generation):
+    return {"source": graph.source_id, "call": list(key), "result_type": graph.signatures[key[0]][1],
+            "binding_generation": generation}
+
+
+def descriptor(store, state):
+    if "descriptor" in state:
+        return state["descriptor"]
+    graph, original = _reopen(store.kernel, state)
+    return _descriptor(graph, original.root, 0)
+
+
 def _candidate(store, req, old, *, prepared=None):
     if old is None:
         graph = (RecursiveEnvironment(store.kernel, req["source"]) if "stage" in req else
@@ -144,8 +156,15 @@ def _candidate(store, req, old, *, prepared=None):
     result = {"status": "pending" if image.pending else "done", "ticket": ticket, "value": image.value,
               "pending": image.pending, "reads": reads, "statement": statement, "proof": proof,
               "reused": image.reuse_rows, **extra}
+    generation = 0
+    if old is not None:
+        generation = old.get("descriptor", {}).get("binding_generation", 0)
+        # A checked donor delivery fills an already selected slot. An explicit
+        # change of interpretation retires subscribers, even if later undone.
+        if prepared is None and sorted(map(packed, old["cut"])) != sorted(map(packed, req["cut"])):
+            generation += 1
     return {"kind": "environment-query", "attempt": digest(req), "cut": req["cut"], "ticket": ticket,
-            "result": result, "archive": archive, **installation}
+            "descriptor": _descriptor(graph, key, generation), "result": result, "archive": archive, **installation}
 
 
 def confirm_cut(store, state):
@@ -154,6 +173,22 @@ def confirm_cut(store, state):
     from . import clock_port, observation_arena
     observation_arena.check_consumed(store, state, {"survey_game": observation_arena.KIND,
                                                    "clock_port": clock_port.KIND, "clock_choice": clock_port.KIND})
+
+
+def seal(store, state, root):
+    """Seal the observed derivation under the caller’s write transaction."""
+    ticket = state["ticket"]
+    image = {"kind": "environment-query", "world": store.world, "root": root, "branch": ticket["branch"],
+             "ticket": ticket, "archive": state["archive"]}
+    if "recursive_source" in state:
+        image["source"] = state["recursive_source"]
+    prior = store.one("SELECT content FROM roots WHERE id=?", decimal_text(root))
+    if prior is None:
+        store.db.execute("INSERT INTO roots VALUES (?,?)", (decimal_text(root), packed(image)))
+        store.event(decimal_text(ticket["branch"]), op="seal-environment-query", root=root, ticket=ticket)
+    elif packed(prior) != packed(image):
+        raise Refused("immutable root already has different contents")
+    return image
 
 
 def _previous(req, state):
@@ -211,17 +246,7 @@ def handle(store, req):
             state = _state(store, branch)
             if state is None or packed(req["ticket"]) != packed(state["ticket"]):
                 raise Refused("stale or foreign environment query ticket")
-            image = {"kind": "environment-query", "world": store.world, "root": root, "branch": req["branch"],
-                     "ticket": state["ticket"], "archive": state["archive"]}
-            if "recursive_source" in state:
-                image["source"] = state["recursive_source"]
-            prior = store.one("SELECT content FROM roots WHERE id=?", decimal_text(root))
-            if prior is None:
-                store.db.execute("INSERT INTO roots VALUES (?,?)", (decimal_text(root), packed(image)))
-                store.event(branch, op=op, root=root, ticket=state["ticket"])
-            elif packed(prior) != packed(image):
-                raise Refused("immutable root already has different contents")
-            return image
+            return seal(store, state, root)
 
     with store.transaction(read=True):
         state = _state(store, branch)

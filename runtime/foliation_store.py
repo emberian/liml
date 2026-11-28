@@ -163,8 +163,13 @@ def stage(store, branch, state, step):
     token = [store.world, int(branch), key, policy["epoch"]]
     base = current["version"] if current else 0
     captures = [state["rows"][index] for index in step["cite"]]
-    proposal = dict(historical=view, current=view, key=key, value=step["value"],
+    proposal = dict(historical=view, current=view, key=key,
                     version=base, token=token, citations=captures, editors=[])
+    if "query" in step:
+        from . import query_regraft
+        proposal["query"] = query_regraft.capture(store, step["query"])
+    else:
+        proposal["value"] = step["value"]
     if "witness_citations" in step:
         proposal["witness_citations"] = step["witness_citations"]
     freeze_proposal(state)
@@ -238,16 +243,26 @@ def regraft(store, branch, state, step=None, *, check_authority_only=False):
     if code == 4:
         return {"op": "obligations", "quantifier": current["quantifier"],
                 **{k: current[k] for k in ("missing", "open", "contradicted")}}
-    if code == 0:
+    step = {} if step is None else step
+    query = None
+    query_result = None
+    if code == 0 and "query" in proposal:
+        from . import query_regraft
+        if "value" in step:
+            raise ValueError("the staged query supplies the regraft payload")
+        query_result, query = query_regraft.observe(store, proposal["query"])
+        if query_result.get("op") == "await-query":
+            return query_result
+    if code == 0 and (query_result is None or query is not None):
         # Authority, view, version and proof commitments were read under this write lock.
         citations = proposal["citations"].copy()
-        step = {} if step is None else step
         for row in current["witnesses"] + [state["rows"][i] for i in step.get("cite", [])]:
             if row not in citations:
                 citations.append(row)
         claim = {name: current[name] for name in
                  ("history", "level", "view", "group", "quantifier", "ranks", "members", "demands")}
-        record = dict(key=key, value=step.get("value", proposal["value"]), version=version + 1, actor=int(branch),
+        value = query_result["value"] if query is not None else step.get("value", proposal["value"])
+        record = dict(key=key, value=value, version=version + 1, actor=int(branch),
                       epoch=policy["epoch"], history=current["history"], claim=claim, citations=citations)
         proof_refs = proposal.get("witness_citations", []) + step.get("witness_citations", [])
         if proof_refs:
@@ -255,12 +270,20 @@ def regraft(store, branch, state, step=None, *, check_authority_only=False):
         from . import escrow
         reason = escrow.settle(store, branch, state, record)
         if reason is None:
-            store.db.execute("INSERT OR REPLACE INTO guarded_targets VALUES (?,?)", (str(key), json.dumps(record)))
+            if query is not None:
+                from .environment_store import seal
+                record["query"] = query_result["evidence"]
+                seal(store, query, record["query"]["seal"])
+            from .capsule_store import packed
+            store.db.execute("INSERT OR REPLACE INTO guarded_targets VALUES (?,?)", (str(key), packed(record)))
             result = {"op": "regraft", "target": record}
             state["pc"] += 1
         else:
             result = dict(op="refused", reason=reason, key=key)
             state["conflict"] = result
+    elif code == 0:
+        result = dict(query_result, key=key)
+        state["conflict"] = result
     else:
         reason = {1: "identity", 2: "revoked", 3: "version"}[code]
         result = dict(op="refused", reason=reason, key=key)
