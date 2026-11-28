@@ -78,3 +78,19 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
           (λ h → VM.route r (D.extend ρ t) (left t h) (key i0)) (λ l → VM.route v (D.extend ρ t) (right t l) (key i1))
         next t = funExtNonDep {A = λ j → Answers (key j) t} {B = λ j → VM.P.Program (λ _ → M.Paid) (key j)} (output t)
 
+      -- A receiver can also arrive at a different erased environment.
+      -- Keep the particular rehydration of its paid slots observable
+      -- while the externally chosen clock path fixes the program index.
+      tracked : ∀ {Γ} {s u : G.Tel Γ} (V : G.Valid s) (X : G.Valid u)
+        {p : S.Operand s} {q : S.Operand u} (e : OperandEdit p q)
+        {r : S.Route Addr (G.snoc s (G.reply (S.Operand.key p)))}
+        {v : S.Route Addr (G.snoc u (G.reply (S.Operand.key q)))} → TreeEdit r v →
+        (ρ : D.Env Γ) (η : W.WEnv s ρ) (ξ : W.WEnv u ρ) → Env.Slots s u ρ η ξ →
+        (later : VM.Scope u) → Path (VM.Scope u) (ρ , ξ) later → {c d : K} (clock : c ≡ d) →
+        PathP (λ i → VM.P.Program (λ _ → M.Paid) (clock i))
+          (VM.start (S.ask p r) ρ η c) (VM.start (S.ask q v) (fst later) (snd later) d)
+      tracked V X {q = q} e {v = v} edit ρ η ξ paid later path {d = d} clock =
+        start V X e edit ρ η ξ paid clock ▷
+        (λ i → VM.start (S.ask q v) (fst (path i)) (snd (path i)) d)
+
+
