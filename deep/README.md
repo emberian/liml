@@ -17,6 +17,10 @@ Nothing in here defines its own language or machine. The objects are upstream's:
 | `hol/node` | `vatNode`: one node with a durable journal and crashes refines one sequential machine (T3, single node), on interaction trees. |
 | `hol/eval` | Eval at the interaction-tree level: continuity of `evaluate` in the FFI oracle, and the tree of an Eval program built from the big-step semantics. See `hol/eval/STATUS.md`. |
 | `hol/compile` | The vat program type-checked and compiled in the logic. |
+| `hol/safe` | An accepted program never reaches a type error (`infers_safe_itree`); the live run and the journal replay of a vat (`vrep`); T1 for the shipped program on x64 and arm8 with only the loader assumed. |
+| `hol/evalc` | The compiler theorem and T1 at the interaction-tree level for programs that use Eval. |
+| `hol/space` | When out-of-memory during replay is excluded. |
+| `vat-eval` | The CakeML REPL as a live image: record and replay of its FFI, kill and resume across machines. |
 | `vat` | The trusted C FFI, build scripts, and the kill-and-resume demonstration (`DEMO.md`). |
 
 `OPEN.md` lists what is still open. A change counts only if it closes or narrows an item there.
