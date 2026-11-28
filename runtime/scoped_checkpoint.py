@@ -202,9 +202,10 @@ def verify(kernel, image, replay_policy):
     _restore(kernel, image, replay_policy)
 
 
-def advance_turn(kernel, image, replay_policy, live_policy, *, edition=None):
+def advance_turn(kernel, image, replay_policy, live_policy, *, edition=None, cut_grounds=()):
     fabric, session = _restore(kernel, image, replay_policy)
     fabric.set_policy(live_policy)
+    fabric.policy.grounds.update(map(tuple, cut_grounds))
     turn = _step(fabric, session, edition)
     successor = dict(image, turns=[*image["turns"], turn])
     policy, receipt = fabric.policy.settlement()

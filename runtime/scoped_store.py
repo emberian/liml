@@ -35,6 +35,8 @@ def ticket(store, branch, state):
               "revision": len(state["image"]["turns"]), "epoch": state["epoch"],
               "origin": state["origin"], "image": digest(state["image"]),
               "authority": digest([state["replay_policy"], state["live_policy"]])}
+    if state.get("ground_payments"):
+        result["ground_payments"] = digest(state["ground_payments"])
     if state.get("lineage"):
         result["lineage"] = digest(state["lineage"])
     return result
@@ -241,13 +243,18 @@ def step(store, req):
 
     # Native replay may take time. Another member may revoke a grant, or
     # win the same turn, while this side-effect-free computation is running.
+    # Only retrying this exact parked family may use its locally checked payments.
+    # An explicit edition change introduces a new judgment, even for a repeated triple.
+    paid = original.get("ground_payments", []) if edition is None else []
     image, _, live_policy, receipt = scoped_checkpoint.advance_turn(
-        store.kernel, original["image"], original["replay_policy"], original["live_policy"], edition=edition)
+        store.kernel, original["image"], original["replay_policy"], original["live_policy"],
+        edition=edition, cut_grounds=paid)
     with store.transaction():
         current = store.state(branch)
         prior = consumed(store, branch, current, received, command)
         if prior is not None:
             return prior
+        current.pop("ground_payments", None)
         current.update(image=image, live_policy=live_policy)
         if receipt is not None:
             current["local_grant_receipt"] = receipt
@@ -264,6 +271,7 @@ def change_authority(store, branch, state, req):
     if prior is not None:
         return prior
     state.pop("local_grant_receipt", None)
+    state.pop("ground_payments", None)
     state.update(selected, epoch=state["epoch"] + 1)
     return commit(store, branch, state, req, received, command)
 

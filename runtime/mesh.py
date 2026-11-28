@@ -53,7 +53,8 @@ class Mesh(MembraneRoutes):
                 and ("generation" in request or "delegate" in request)):
             raise ValueError("route a membrane writer turn from its addressed custodian")
         if not isinstance(request, dict) or request.get("op") in (
-                "install-circle-warrant", "install-membrane", "seal-membrane", "import-membrane-proposal", "membrane-question",
+                "deliver-scoped-ground", "install-circle-warrant", "install-membrane", "seal-membrane",
+                "import-membrane-proposal", "membrane-question",
                 "deliver-membrane", "read-channel", "recall-channel",
                 "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness",
                 "deliver-callback", "answer-callback", "recall-callback",
@@ -93,7 +94,7 @@ class Mesh(MembraneRoutes):
         self._obtain(world, branch, kind, question)
         return {key: question[key] for key in ("caller", "branch", "slot", "world")}
 
-    def _receive_offer(self, ticket, kind):
+    def _receive_offer(self, ticket, kind, *, delivery=None):
         if not isinstance(ticket, dict) or set(ticket) != {"caller", "branch", "slot", "world"}:
             raise ValueError(f"expected a {kind} ticket")
         if not all(type(n) is int and n >= 0 for n in ticket.values()):
@@ -106,7 +107,17 @@ class Mesh(MembraneRoutes):
         question = offer.get("question") if isinstance(offer, dict) else None
         if not isinstance(question, dict) or any(question.get(k) != v for k, v in ticket.items()):
             raise ValueError(f"producer returned a reply for another {kind} ticket")
-        return self._send(caller, {"op": f"deliver-{kind}", "branch": branch, "reply": offer})
+        return self._send(caller, {"op": delivery or f"deliver-{kind}", "branch": branch, "reply": offer})
+
+    def send_scoped_ground(self, owner, branch, ticket, fact):
+        """Ask the donor pinned by the receiving vat at this parked family return."""
+        q = self._send(owner, {"op": "scoped-ground-question", "branch": branch, "ticket": ticket, "fact": fact})
+        self._obtain(owner, branch, "witness", q)
+        return {key: q[key] for key in ("caller", "branch", "slot", "world")}
+
+    def receive_scoped_ground(self, ticket):
+        """Fetch the durable donor offer and replay its Candle theorem at the owner."""
+        return self._receive_offer(ticket, "witness", delivery="deliver-scoped-ground")
 
     def send_witness(self, world, branch):
         """Start the call and retain its reply at the producer for later delivery."""

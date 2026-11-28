@@ -45,7 +45,10 @@ class Policy:
     def __init__(self, spec):
         if not isinstance(spec, dict):
             raise Refused("expected a scoped receiving policy")
-        fields = spec.keys() - {"grounds"}
+        fields = spec.keys() - {"grounds", "proof_rules"}
+        if "proof_rules" in spec:
+            from .scoped_ground import validate_rules
+            validate_rules(spec["proof_rules"])
         self.spec = spec
         self.program = None
         self.moves = []

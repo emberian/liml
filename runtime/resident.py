@@ -8,7 +8,7 @@ import sys
 
 from calculus.check import check as check_judgment
 from calculus.notation import fields as request_fields
-from . import circle_warrants
+from . import circle_warrants, scoped_ground
 from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
 from . import membrane_channels, membrane_program, membrane_return, membrane_store, scoped_store
 from . import coordinate_instruments, coordinate_store, field_audit, field_forecast_donor, field_regraft, field_store, function_store, script_store
@@ -56,7 +56,7 @@ class Store:
                                   + growing_requests.SCHEMA + capsule_evidence.SCHEMA + capsule_store.SCHEMA
                                   + conversion_store.SCHEMA + script_store.SCHEMA + field_store.SCHEMA
                                   + coordinate_store.SCHEMA + function_store.SCHEMA
-                                  + membrane_channels.SCHEMA + membrane_store.SCHEMA + membrane_return.SCHEMA + scoped_store.SCHEMA)
+                                  + membrane_channels.SCHEMA + membrane_store.SCHEMA + membrane_return.SCHEMA + scoped_store.SCHEMA + scoped_ground.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (language.decimal_text(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != language.decimal_text(world):
@@ -291,6 +291,8 @@ class Store:
 
     def dispatch(self, req):
         op = req["op"]
+        if op == "scoped-ground-question":
+            return scoped_ground.question(self, req)
         if op == "publish-circle-warrant":
             return circle_warrants.publish(self, req)
         if op == "install-circle-warrant":
@@ -530,6 +532,8 @@ class Store:
             return scoped_store.fork_client(self, req)
         if req["op"] == "step-scoped":
             return scoped_store.step(self, req)
+        if req["op"] == "deliver-scoped-ground":
+            return scoped_ground.receive(self, req)
         if req["op"] in ("answer-witness", "answer-fact"):
             return hole_provider.answer(self, req["question"], conversion=req["op"] == "answer-fact")
         if req["op"] == "deliver-fact":
