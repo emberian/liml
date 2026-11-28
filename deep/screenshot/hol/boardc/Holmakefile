@@ -1,6 +1,7 @@
-INCLUDES = ../board ../../../hol/vat \
+INCLUDES = ../board ../../../hol/base ../../../hol/vat ../../../hol/node ../../../hol/host \
            $(CAKEMLDIR)/misc \
            $(CAKEMLDIR)/semantics \
+           $(CAKEMLDIR)/basis/pure $(CAKEMLDIR)/translator \
            $(CAKEMLDIR)/compiler/inference \
            $(CAKEMLDIR)/compiler/backend/proofs \
            $(CAKEMLDIR)/compiler/backend/x64/proofs \

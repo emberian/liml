@@ -1,8 +1,9 @@
 # A three-vat interface captured mid-flight and restored on another machine: what was run
 
 Three OS processes (harbor, rail, panel) run the same binary, the CakeML program `board_prog`
-(`../hol/board/boardProgScript.sml`): the journaling shim of `deep/hol/vat` unchanged, and an event loop whose
-turn is straight-line code. A process learns whether it is a source or the panel from the first message it
+(`../hol/board/boardProgScript.sml`): the declarations the CakeML translator produced from the pure HOL
+function `board_turn`, the journaling shim of `deep/hol/vat` unchanged, and the generic event loop of
+`deep/hol/host`. No CakeML in it is written by hand. A process learns whether it is a source or the panel from the first message it
 consumes, so its role is in its journal. The processes talk only through files: each has a journal, and all
 share a spool directory with one file per message. `board_ffi.c` (about 260 lines of C, trusted) moves the
 bytes. Everything that decides anything, including whether a reading is admitted, is CakeML.
@@ -118,7 +119,7 @@ pending: 2
 7: (harbor,8) DATA epoch=1 rev=4 value=12
 
 == CAPTURE on A: stop the three processes, copy journals and spool, kill -9 the processes
-capture: 43 files, 51200 bytes as a tar, sha256 ed8b2040fc6b4cec
+capture: 43 files, 51200 bytes as a tar, sha256 010fd9af4567949d
 
 == FROZEN RESTORE on B: the capture and no processes
 (panel,3) PATCH clicks=1 headline=nobody value=0 rev=0 epoch=1
@@ -353,9 +354,6 @@ DIFFERENT: screen after restore, true capture and capture with one byte changed
   to be a consistent cut (tooth 2 is what goes wrong otherwise); no protocol for taking one live is here.
 - Byte counters wrap at 256 (clicks, epochs, revisions); message indices stop at 65535 per sender per run.
 - The screen is a list of patches printed by a tool, not a display.
-- `board_prog` is raw CakeML abstract syntax. It is to be replaced by the program generated from the pure
-  function `board_turn` (`../hol/board/boardTurnScript.sml`) by the generic host construction (`deep/hol/host`)
-  when that lands; until then the agreement between the two is proved only on the records below.
 
 ## Where the bytes come from, what is proved, what is assumed
 
@@ -363,29 +361,36 @@ DIFFERENT: screen after restore, true capture and capture with one byte changed
 and `boardCompileArm8Script.sml` (the compiler evaluated in the logic on the term `board_prog`; HOL4
 `a9846ebe`, CakeML `ed31510b`). SHA-256 of the checked-in files, equal to what the build wrote:
 
-    631d16df5e841407a9951a9abd95ae548732355816498c6142209452e8cf2bcd  board.x64.S
-    21c798986932cbbe0196c131d60babf6ab0822742e231437d35666df45c7f919  board.arm8.S
+    cd0d4acebc28b3f6ffa3e36b1f516292d24c6e2d6d44c639d82cc474bf18a75a  board.x64.S
+    1a854d81a78e0b5f30388f43297e7ee571f5d0f2b946cea78308ebdd8a22a28c  board.arm8.S
 
 Theorems (no `cheat`):
 
 - `boardTypeTheory.board_prog_infertype`, `board_prog_infers`: the type inferencer succeeds on `board_prog`.
 - `boardCompileX64Theory.board_x64_compiled_thm`: `compile x64_config (set_oracle x64_backend_config
-  board_x64_oracle) board_prog = SOME (board_x64_code, board_x64_data, board_x64_info)`, 72268 code bytes;
-  `boardCompileArm8Theory.board_arm8_compiled_thm` likewise, 59080 code bytes; `board_x64_loadable`,
+  board_x64_oracle) board_prog = SOME (board_x64_code, board_x64_data, board_x64_info)`, 81270 code bytes;
+  `boardCompileArm8Theory.board_arm8_compiled_thm` likewise, 67764 code bytes; `board_x64_loadable`,
   `board_arm8_loadable` as for `vat_prog`.
-- `boardRunTheory.panel_run`, `source_run`: by evaluating CakeML's small-step semantics on `board_prog`, the
-  program fed ten records as a panel (configure, click harbor, harbor's reading, two clicks on rail, the late
-  harbor bulletin, rail's stale and current replies, a repeated revision, refresh) and eleven as a source (among them an older subscription arriving late and pokes with a stale epoch or from a stranger, all refused)
-  emits exactly the listed 61-byte messages, stated as `mrun (itree_semantics board_prog) records outputs t`.
-  `panel_run_turn`, `source_run_turn`: those outputs are `board_run board_s0 records`, the pure turn function
-  folded over the records.
-
+- `boardProgTheory.board_prog_vat_tree`: `vat_tree (itree_semantics board_prog)`, the journaling discipline,
+  for all inputs. `board_prog_run`: `EVERY rec_ok J ⇒ ∃t'. mrun (itree_semantics board_prog) J (board_run
+  board_s0 J) t'`, and `board_prog_run_prefix`: any output of the machine on `J` is a prefix of
+  `board_run board_s0 J`. So on every journal the program emits `board_turn` folded over it and nothing
+  else. `board_prog_crash_refinement`: for the crashing node of `deep/hol/node`, every incarnation's output
+  is a prefix of that fold on a prefix of the final journal. All four come from the host construction's
+  theorem instantiated at the translated `board_turn`.
+- `boardRunTheory.panel_run`, `source_run`: the fold evaluated on the scenario's records: ten as a panel
+  (configure, click harbor, harbor's reading, two clicks on rail, the late harbor bulletin, rail's stale and
+  current replies, a repeated revision, refresh) and eleven as a source (among them an older subscription
+  arriving late and pokes with a stale epoch or from a stranger, all refused).
 - `boardRunTheory.same_pixels_different_click`: two histories of the panel (click harbor, harbor's reading
   shown, then click rail; the same with the second click on harbor) after which the messages to the screen
   are the same three patches, and the same `REFRESH` makes the panel poke rail in one and harbor in the
   other. The whole picture ever drawn does not determine what the next click does.
 
-Not proved here: that `board_prog` follows the journaling discipline for all inputs (`vat_tree`), and that
-it agrees with `board_turn` on all records. Assumed: `board_ffi.c` behaves as described at its head (in
+An earlier version of `board_prog` was hand-written abstract syntax; it was replaced by this one and deleted.
+The demo output of the two binaries is identical (same journals by hash, same screens).
+
+Not proved here: anything about three vats together (that is `../hol/sys`), and that the spool transport
+implements that system's delivery. Assumed: `board_ffi.c` behaves as described at its head (in
 particular that `link(2)` is atomic and that files in the spool are never changed), the assembler, linker
 and loader, the modelled instruction sets, and that the copied capture is what was on A's disk.
