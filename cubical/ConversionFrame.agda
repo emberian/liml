@@ -50,6 +50,18 @@ module Paths {x e : Level} {X : Type x} (E : X → Type e) where
   join : {a b c : Point} → Trip a b → Trip b c → Trip a c
   join (p , l) (q , r) = (p ∙ q) , compPathP' {B = E} {p = p} {q = q} l r
 
+  total : {a b : Point} → Trip a b → a ≡ b
+  total (p , l) i = p i , l i
+
+  -- Lifting the base composite and composing the two total-space paths
+  -- yield the same path, including the certificate of the waiting program.
+  total-join : {a b c : Point} (s : Trip a b) (t : Trip b c) →
+               total (join s t) ≡ total s ∙ total t
+  total-join {a} (p , l) (q , r) = cong fst (isPropSinglP
+    {A = λ j → a ≡ total (q , r) j} {a = total (p , l)}
+    (_ , λ j i → compPath-filler p q j i , compPathP'-filler {B = E} {p = p} {q = q} l r j i)
+    (_ , compPath-filler (total (p , l)) (total (q , r))))
+
   -- Compare two actual schedules. The inputs can be nonconstant squares
   -- both in key space and upstairs in the stored data.
   paste-square : {a b c : Point} {u v : Trip a b} {s t : Trip b c} →

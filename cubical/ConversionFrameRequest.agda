@@ -3,6 +3,8 @@ module ConversionFrameRequest where
 
 open import Cubical.Foundations.Prelude hiding (Sub; empty; Lift)
 open import Cubical.Foundations.Equiv using (_≃_)
+open import Cubical.Foundations.Transport using (substComposite)
+open import Cubical.Foundations.GroupoidLaws using (symDistr)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Univalence using (pathToEquiv)
 import ConversionFrame
@@ -51,7 +53,7 @@ module Requests {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) (gate : X → 
     send a = R.enact {q = here a} (packet a)
 
     during : {a b : Point} → Trip a b → a ≡ b
-    during (p , l) i = p i , l i
+    during = Frame.total
 
     resumed : {a b : Point} (t : Trip a b) → send a ≡ send b
     resumed t = cong send (during t)
@@ -97,6 +99,49 @@ module Requests {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) (gate : X → 
           ≡ after-run u
         stop-value u i = P.end (branch-line i) (fst (carried u i)) ,
                          P.value (branch-line i) (fst (carried u i))
+
+    module Return {u} (Policy : (z : Point) (v : reply z) → P.Play (callback z v) → Type u) where
+      Report : Point → Type (ℓ-max ℓ u)
+      Report z = Σ[ v ∈ reply z ] Σ[ run ∈ P.Play (callback z v) ] Policy z v run
+
+      -- Pull an independent destination reply, its selected play, and the
+      -- proof concerning that very play back to the source environment.
+      module _ {a b : Point} (t : Trip a b) where
+        returning : (r : Report b) → Report a
+        returning (v , h) = Rv.received , transport
+          (λ i → Check.Runs (during t (~ i)) (Rv.reply-line (~ i))) h
+          where
+          module Rv = ReplyAt t v
+          module Check = Rv.Evidence Policy
+
+        returning-line : (r : Report b) →
+                         PathP (λ i → Report (during t i)) (returning r) r
+        returning-line (v , h) i = Rv.reply-line i , transport-filler
+          (λ j → Check.Runs (during t (~ j)) (Rv.reply-line (~ j))) h (~ i)
+          where
+          module Rv = ReplyAt t v
+          module Check = Rv.Evidence Policy
+
+        return-as-subst : (r : Report b) → subst Report (sym (during t)) r ≡ returning r
+        return-as-subst r = fromPathP (symP (returning-line r))
+
+      compose : {a b c : Point} (s : Trip a b) (t : Trip b c) (r : Report c) →
+                returning (Frame.join s t) r ≡ returning s (returning t r)
+      compose s t r = sym (return-as-subst (Frame.join s t) r)
+        ∙ cong (λ p → subst Report (sym p) r) (Frame.total-join s t)
+        ∙ cong (λ p → subst Report p r) (symDistr (during s) (during t))
+        ∙ substComposite Report (sym (during t)) (sym (during s)) r
+        ∙ cong (subst Report (sym (during s))) (return-as-subst t r)
+        ∙ return-as-subst s (returning t r)
+
+      -- A square can move *both* endpoints. A compatible remote report
+      -- yields a square of returns even when the reports contain higher data.
+      square : {a a′ b b′ : Point} (l : a ≡ a′) (r : b ≡ b′)
+               {s : Trip a b} {t : Trip a′ b′} →
+               PathP (λ j → Trip (l j) (r j)) s t →
+               {v : Report b} {v′ : Report b′} → PathP (λ j → Report (r j)) v v′ →
+               PathP (λ j → Report (l j)) (returning s v) (returning t v′)
+      square l r h v j = returning (h j) (v j)
 
   module Source {e} {G : Type ℓ} {Γ : Con G} {x : G → X} {A : X → Type ℓ}
                 (g : G) (Audit : (q : X) → R.Payload (x g) A q → Type e) where
@@ -163,3 +208,45 @@ module Requests {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) (gate : X → 
                  Frame.Paused (save K.changed (carry w))
                               (Frame.join (leg w) (second-leg (carry w)))
         parked w = leg w , second-leg (carry w) , refl
+
+        module Refold (w : Evidence d) where
+          module Once = R.Key d kz (pathThen bridge next)
+          route = p g ∙ q g
+          staged = Frame.join (leg w) (second-leg (carry w))
+          straight : singlP (λ i → C.Decorated (route i)) (snd (save d w))
+          straight = (R.packet Once.changed g , transport (λ i → Audit (route i) (Once.packet-line g i)) w) ,
+            λ i → Once.packet-line g i , transport-filler (λ j → Audit (route j) (Once.packet-line g j)) w i
+
+          -- Endpoints may have different source term representatives. The
+          -- cubical square matches the twice-rekeyed command and certificate
+          -- to the one term authored with pathThen, over precisely p∙q.
+          coherent : (snd (save N.changed (carry-again (carry w))) , snd staged) ≡ straight
+          coherent = isPropSinglP _ _
+
+          execution : PathP (λ j → C.send (save d w) ≡ C.send (z g , fst (coherent j)))
+                            (C.resumed staged) (Once.program-path g)
+          execution j i = C.send (route i , snd (coherent j) i)
+
+    module Square (d : Req) {y : G → X} (ky : Tm G (λ _ → X) y)
+                  {p q : (g : G) → D.nameOf d g ≡ y g}
+                  (b : Tm G (λ h → D.nameOf d h ≡ y h) p)
+                  (c : Tm G (λ h → D.nameOf d h ≡ y h) q)
+                  (h : (g : G) → p g ≡ q g) (w : Evidence d) where
+      module S = R.Square d ky b c h
+      module One = Key d ky b
+      module Other = Key d ky c
+
+      -- The underlying square is the one chosen by the source theorem;
+      -- only the additional audit face needs filling. Both endpoint
+      -- certificates and their trails evolve in this square.
+      audit-square : PathP
+        (λ j → singlP (λ i → Audit (h g j i) (S.coherent g j .snd i)) w)
+        (One.carry w , λ i → One.leg w .snd i .snd)
+        (Other.carry w , λ i → Other.leg w .snd i .snd)
+      audit-square = toPathP (isPropSinglP _ _)
+
+      endpoint : save One.K.changed (One.carry w) ≡ save Other.K.changed (Other.carry w)
+      endpoint j = y g , S.coherent g j .fst , audit-square j .fst
+
+      natural : PathP (λ j → Frame.Trip (save d w) (endpoint j)) (One.leg w) (Other.leg w)
+      natural j = h g j , λ i → S.coherent g j .snd i , audit-square j .snd i
