@@ -136,3 +136,43 @@ module Compiler (emit : ℤ → W.Resident) (counts : (z : ℤ) → W.degree (em
       decide = C.decide-with d (λ n i → counts (d n) (~ i))
 
 module Reflected = Compiler W.realize Source.degree-realize
+
+-- Both archives solve a b a⁻¹ = b. For b b = a, one reconstructs a
+-- pointed image; the other exposes the second relator as an obstruction.
+module TwoMethods where
+  open import Cubical.Data.Bool.Base using (Bool; true; false)
+  open import Cubical.Data.List.Base using ([]; _∷_)
+  import Cubical.Data.FinData.Base as F
+
+  private
+    module M = OneCut Bool
+    open M.Gr
+
+    a b : Word tt tt
+    a = forward idle true
+    b = forward idle false
+    laws = equate tt tt (backward (forward a false) true) b
+         ∷ equate tt tt (forward b false) a ∷ []
+
+    module Four = Reflected.For Bool (λ { true → pos 4 ; false → pos 2 })
+    module Three = Reflected.For Bool (λ { true → pos 3 ; false → pos 2 })
+
+    Result : ∀ {A B : Type} → A ⊎ B → Type
+    Result {A} (inl _) = A
+    Result {B = B} (inr _) = B
+
+    result : ∀ {A B : Type} (v : A ⊎ B) → Result v
+    result (inl x) = x
+    result (inr x) = x
+
+  module Accepted = Four.With laws
+  module Rejected = Three.With laws
+
+  reconstructed : Accepted.C.Repair
+  reconstructed = result Accepted.decide
+
+  second-law : fst (result Rejected.decide) ≡ F.one
+  second-law = refl
+
+  cannot-reconstruct : ¬ Rejected.C.Repair
+  cannot-reconstruct = snd (snd (result Rejected.decide))
