@@ -27,7 +27,8 @@
 Theory vatHost
 Ancestors
   itree itreeResidual ast namespace namespaceProps semanticPrimitives
-  itree_semantics itree_semanticsProps ml_translator ml_prog
+  itree_semantics itree_semanticsProps itree_semanticsEquiv ml_translator
+  ml_prog
   vatProg vatShim vatNode vatNodeShim vatLoop vatHostProg vatHostTree
   vatHostBridge
 Libs
@@ -456,6 +457,16 @@ Proof
   disch_then (qspec_then `start_env` mp_tac) >>
   imp_res_tac reach_interp >> imp_res_tac interp_n >>
   gvs[itree_semantics_def, host_prog_def]
+QED
+
+(* the environment of the hypothesis, in the form ml_progLib computes with *)
+Theorem extend_start_env:
+  envP +++ start_env = merge_env envP init_env
+Proof
+  `init_env = start_env` by
+    (qspec_then `ARB:unit ffi_state` mp_tac itree_semanticsEquivTheory.start_env >>
+     simp[init_state_env_thm]) >>
+  simp[merge_env_def, extend_dec_env_def, sem_env_component_equality]
 QED
 
 (* H1: it follows the journaling discipline, so vatNode's crash refinement,
