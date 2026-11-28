@@ -23,7 +23,6 @@ PROGRAMS = {
     "function-worker": ("function.sexp", "function", "harness.cml", "val vat_wire = fct_service;"),
     "interactionResidentWorker": ("interactionResident.sexp", "interactionResident",
                                   "interactionNetHarness.cml", "val inet_wire = rrx_wire;"),
-    "interactionNetWorker": ("interactionNet.sexp", "interactionNet", "interactionNetHarness.cml", None),
     "observationPlanWorker": ("observationPlan.sexp", "observationPlan",
                               "interactionNetHarness.cml", "val inet_wire = opp_wire;"),
     "generativeFrameWorker": ("generativeFrame.sexp", "generativeFrame",
@@ -39,11 +38,18 @@ PROGRAMS = {
                           "interactionNetHarness.cml", "val inet_wire = saq_service;"),
     "circleTransportWorker": ("circleTransport.sexp", "circleTransport",
                               "interactionNetHarness.cml", "val inet_wire = ct_wire;"),
+    # Whole programs compiled inside the logic. Their assembly comes from the
+    # proof build in worker/, not from compile-native.sh, so there is no exported AST or driver.
+    "liveStateWorker": (None, "liveState", None, None),
+    "liveStateLaxWorker": (None, "liveStateLax", None, None),
 }
 
 
 def compile_archives(check, program="vat-worker"):
     kernel, prefix, driver_name, entry = PROGRAMS[program]
+    if kernel is None:
+        raise SystemExit(f"{prefix}-*.S.gz is the output of CakeML's in-logic compiler. "
+                         "Rebuild it with the Holmakefile in worker/.")
     toolchain = os.environ.get("CAKE_DIR")
     if not toolchain:
         raise SystemExit("Set CAKE_DIR to the bootstrapped CakeML v3400 directory")
@@ -83,6 +89,8 @@ def native_worker(program="vat-worker"):
     cc = shlex.split(os.environ.get("CC", "cc"))
     archive = GENERATED / f"{prefix}-{target}.S.gz"
     if not archive.is_file():
+        if PROGRAMS[program][0] is None:
+            raise SystemExit(f"Missing {archive.name}. Restore the shipped archive, or rebuild it in worker/.")
         raise SystemExit(f"Missing {archive.name}. Restore the shipped archive, or set CAKE_DIR "
                          f"to CakeML v3400 and run cake/{program} --regenerate.")
     ffi = GENERATED / "basis_ffi.c"

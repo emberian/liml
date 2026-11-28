@@ -46,9 +46,9 @@ def _mode(net):
 
 
 class FieldInteraction:
-    def __init__(self, store, *, admission, machine, permit):
+    def __init__(self, store, *, machine, permit):
         self.store = store
-        self.admission, self.machine, self.permit = admission, machine, permit
+        self.machine, self.permit = machine, permit
 
     def capture(self, branch, root, resident=None, *, allowed=None):
         """Seal the current pair. A previously bound field uses its own resident and replay cut."""
@@ -74,8 +74,7 @@ class FieldInteraction:
             if trace is not None and words[0] == 3:
                 trace.append(list(answer))
             return answer
-        net = InteractionNet(self.permit, origin=f"vat/{decimal_text(self.store.world)}/fields/{branch}",
-                             admission=self.admission, machine=exchange)
+        net = InteractionNet(self.permit, origin=f"vat/{decimal_text(self.store.world)}/fields/{branch}", machine=exchange)
         _, commit = net.prepare_resident("callback", package, allowed=allowed)
         commit()
         mode = _mode(net)

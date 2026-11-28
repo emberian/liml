@@ -6,8 +6,6 @@ from tempfile import TemporaryDirectory
 from threading import Barrier
 import unittest
 from unittest.mock import patch
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.interactionResidentBackend import CheckedResidentMachine
 from examples import cargo_handoff as cargo, field_handoff as field
 from runtime import json_words
@@ -24,9 +22,8 @@ class FieldInteractionTest(unittest.TestCase):
             directory = Path(stack.enter_context(TemporaryDirectory()))
             yard = directory / "yard"
             cargo.capture(yard, "cold")
-            routing = stack.enter_context(CheckedRouting())
             runtime = stack.enter_context(CheckedResidentMachine())
-            opts = dict(admission=routing, machine=runtime.exchange, permit=lambda route: True)
+            opts = dict(machine=runtime.exchange, permit=lambda route: True)
             rows = cargo.receiving_rows()
             lot = [17, 10, cargo.NEW_LOT]
             receipt = [10, cargo.CUSTODY, cargo.RECEIPT_WITNESS]
@@ -64,14 +61,13 @@ class FieldInteractionTest(unittest.TestCase):
         with ExitStack() as stack:
             directory = Path(stack.enter_context(TemporaryDirectory()))
             field.capture(directory)
-            gate = stack.enter_context(CheckedRouting())
             machine = stack.enter_context(CheckedResidentMachine())
             permit = [True]
-            opts = dict(machine=machine.exchange, admission=gate, permit=lambda route: permit[0])
+            opts = dict(machine=machine.exchange, permit=lambda route: permit[0])
             kernel = NativeKernel()
             sender = stack.enter_context(closing(Store(directory / "1.sqlite", 1, kernel)))
             receiver = stack.enter_context(closing(Store(directory / "3.sqlite", 3, kernel)))
-            graph = InteractionNet(lambda route: True, machine=machine.exchange, admission=gate)
+            graph = InteractionNet(lambda route: True, machine=machine.exchange)
             graph.mount("sign", [[1, "event", [[13, 1, 1]]], [2, "event", []]])
             parcel = FieldInteraction(sender, **opts).capture(field.FIELDS, field.FIELDS_ROOT,
                                                             graph.capture_resident("sign"))
@@ -119,8 +115,8 @@ class FieldInteractionTest(unittest.TestCase):
             barrier = Barrier(2)
             def receive():
                 with (closing(Store(directory / "3.sqlite", 3, NativeKernel())) as other,
-                      CheckedRouting() as routing, CheckedResidentMachine() as resident):
-                    independent = FieldInteraction(other, admission=routing, machine=resident.exchange,
+                      CheckedResidentMachine() as resident):
+                    independent = FieldInteraction(other, machine=resident.exchange,
                                                    permit=lambda route: True)
                     barrier.wait(timeout=20)
                     return independent.submit(101, **request, allowed=admitted)

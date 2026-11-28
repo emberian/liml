@@ -4,7 +4,6 @@ import sys
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cake.interactionNetBackend import CheckedRouting
 from cake.replay import native_worker
 from examples.scoped_family import EXTRA_FACT, GROWN, WEST_FACT, policy, set_cut, step, survey_return
 from runtime import json_words
@@ -37,11 +36,11 @@ def flight_control():
 
 class Screen:
     """The control packet always originates at a graph port, including malformed input."""
-    def __init__(self, mesh, routing, world, branch, allow, *, snapshot=None):
+    def __init__(self, mesh, world, branch, allow, *, snapshot=None):
         if snapshot is None:
-            self.net = InteractionNet(lambda route: True, origin=f"cockpit-{world}-{branch}", admission=routing)
+            self.net = InteractionNet(lambda route: True, origin=f"cockpit-{world}-{branch}")
         else:
-            self.net = InteractionNet.resume(snapshot, lambda route: True, admission=routing)
+            self.net = InteractionNet.resume(snapshot, lambda route: True)
         self.adapter = ScopedInteraction(mesh, self.net, world, branch, name="survey",
                                          editions=[(EDITION, GROWN)], authorize=allow, restored=snapshot is not None)
         if snapshot is None:
@@ -78,13 +77,13 @@ def run(directory):
     client_kernel = NativeKernel(worker)
     for member in worlds.values():
         member["argv"].extend(["--kernel", worker])
-    with CheckedRouting() as routing, Mesh({w: worlds[w] for w in (AUTHOR, OWNER)}) as mesh:
+    with Mesh({w: worlds[w] for w in (AUTHOR, OWNER)}) as mesh:
         parent = survey_return(mesh, AUTHOR, PARENT, 0, policy())
         parent_display = mesh.invoke(AUTHOR, {"op": "reopen-scoped", "branch": PARENT, "residual": True})
         carried = mesh.carry_scoped(AUTHOR, PARENT, SOURCE_ROOT, OWNER, CHILD,
                                     replay_policy=REPLAY, live_policy=policy())
-        original = Screen(mesh, routing, AUTHOR, PARENT, lambda *args: False).view()
-        child = Screen(mesh, routing, OWNER, CHILD, lambda action, *_: action == "resume")
+        original = Screen(mesh, AUTHOR, PARENT, lambda *args: False).view()
+        child = Screen(mesh, OWNER, CHILD, lambda action, *_: action == "resume")
         copy = child.view()
         assert (original.row, original.journal, original.claims, original.missing) == (
             copy.row, copy.journal, copy.claims, copy.missing)
@@ -102,10 +101,10 @@ def run(directory):
         assert head["event"]["value"] == 89
 
     # Only the receiver and the proof donor are online. Their journals survive the cockpit.
-    with CheckedRouting() as routing, Mesh({w: worlds[w] for w in (OWNER, DONOR)}) as mesh:
+    with Mesh({w: worlds[w] for w in (OWNER, DONOR)}) as mesh:
         mesh.invoke(DONOR, {"op": "publish-witnesses", "root": CATALOG, "candidates": [89]})
         allowed = {Resume(), AdoptEdition(EDITION)}
-        child = Screen(mesh, routing, OWNER, CHILD, lambda action, route, offer, selected: selected in allowed)
+        child = Screen(mesh, OWNER, CHILD, lambda action, route, offer, selected: selected in allowed)
         observer = ScopedSubscriber.attach(child.net, "proof-clerk", child.adapter.view, flight_control())
         child.adapter.bind(observer.output)
         initial = child.view()
@@ -151,9 +150,9 @@ def run(directory):
         assert funded["claim"]["cases"] == [[SITE, [1, 89]]]
         assert mesh.receive_scoped_ground(ticket) == dict(funded, duplicate=True)
 
-    with CheckedRouting() as routing, Mesh({OWNER: worlds[OWNER]}) as mesh:
+    with Mesh({OWNER: worlds[OWNER]}) as mesh:
         saved = json_words.loads(screenshot)
-        final = Screen(mesh, routing, OWNER, CHILD, lambda action, *_: action == "resume", snapshot=saved["graph"])
+        final = Screen(mesh, OWNER, CHILD, lambda action, *_: action == "resume", snapshot=saved["graph"])
         restored = ScopedSubscriber.restore(final.net, saved["resident"])
         final.adapter.bind(restored.output)
         offer = final.view()

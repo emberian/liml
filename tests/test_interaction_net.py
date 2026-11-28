@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT))
 
 from examples import reactive_view
 from runtime import json_words
-from runtime.interaction_net import InteractionNet, host_admission
+from runtime.interaction_net import InteractionNet
 from runtime.vat import Refused
 
 
@@ -18,7 +18,7 @@ def allow(route):
 
 class InteractionTests(unittest.TestCase):
     def test_control_value_rebinds_widget_and_old_message_cannot_reanimate_it(self):
-        trace = reactive_view.run(host_admission)
+        trace = reactive_view.run()
         patches = lambda *values: [{"view": "headline", "value": v} for v in values]
         self.assertEqual(trace["initial"], patches("Dispatch · Ferry Juniper at Pier 4"))
         self.assertEqual(trace["reconnected"], patches(None, "Dispatch · Westbound sleeper at Platform 2"))
@@ -182,12 +182,8 @@ class InteractionTests(unittest.TestCase):
         restored = InteractionNet.resume(json_words.dumps(data), allow)
         self.assertEqual(restored.advance(), [{"view": "v", "value": "incoming"}])
 
-    def test_pending_readings_and_native_admission_contract(self):
-        decisions = []
-        def check(*args):
-            decisions.append(args)
-            return host_admission(*args)
-        net = InteractionNet(allow, admission=check)
+    def test_pending_readings_and_a_retired_route_in_a_fork(self):
+        net = InteractionNet(allow)
         net.source("a", "text")
         net.node("v", "view")
         a = net.connect("a", "v")
@@ -201,8 +197,10 @@ class InteractionTests(unittest.TestCase):
         net.reply(old, 50, "retired")
         self.assertEqual(net.pending_readings([old, a]), {})
         fork = net.fork("next", allow)
-        fork.advance()
-        self.assertEqual(decisions[-1][0:3], (a, old, False))
+        self.assertEqual(fork.pending(), 1)
+        # The patch that cleared the view at the reconnection travels in the image.
+        self.assertEqual(fork.advance(), [{"view": "v", "value": None}])
+        self.assertEqual((fork.route("v"), fork.reading("v")), (a, (None, None)))
 
     def test_port_valued_fold_variants_rewire_without_touching_unrelated_ports(self):
         net = InteractionNet(allow)

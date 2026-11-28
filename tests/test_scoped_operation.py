@@ -1,7 +1,5 @@
 """Run two authored handlers against one declaration and the same witnessed past."""
 import unittest
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.replay import native_worker
 from examples import scoped_operation as shuttle
 from runtime.language import NativeKernel
@@ -11,10 +9,8 @@ from runtime.operation_program import decode_value
 class ScopedShuttleBooking(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.routing = CheckedRouting()
-        cls.addClassCleanup(cls.routing.close)
         cls.kernel = NativeKernel(native_worker())
-        cls.bookings = shuttle.run(cls.kernel, cls.routing)
+        cls.bookings = shuttle.run(cls.kernel)
 
     def assert_transit(self, receipt, *, inherited=(), nested=()):
         outbound, returned = receipt.invocation.outward, receipt.returned
@@ -66,7 +62,7 @@ class ScopedShuttleBooking(unittest.TestCase):
 
     def test_same_bulletin_numbers_from_another_vat_keep_passengers_at_walkup(self):
         visiting_office = 90
-        bookings = shuttle.run(self.kernel, self.routing, bulletin_world=visiting_office)
+        bookings = shuttle.run(self.kernel, bulletin_world=visiting_office)
         for name in ("group", "transfer"):
             with self.subTest(name=name):
                 journey = bookings[name]
@@ -78,7 +74,7 @@ class ScopedShuttleBooking(unittest.TestCase):
                 self.assertEqual(journey.value, (shuttle.WALKUP_GATE, 20))
 
     def test_smaller_party_has_only_the_connecting_gate_on_the_same_bulletin(self):
-        bookings = shuttle.run(self.kernel, self.routing, party=(2, 9))
+        bookings = shuttle.run(self.kernel, party=(2, 9))
         for name in ("group", "transfer"):
             with self.subTest(name=name):
                 journey = bookings[name]
@@ -87,7 +83,7 @@ class ScopedShuttleBooking(unittest.TestCase):
                 self.assertEqual(journey.value, (shuttle.TRANSFER_GATE, 7))
 
     def test_shuttle_boarding_now_finishes_the_declaration_source_at_its_boolean_return(self):
-        bookings = shuttle.run(self.kernel, self.routing, walkup_minutes=0)
+        bookings = shuttle.run(self.kernel, walkup_minutes=0)
         self.assertEqual(set(bookings), {"walkup"})
         check = bookings["walkup"]
         self.assertIs(check.value, False)

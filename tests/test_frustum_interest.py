@@ -1,8 +1,6 @@
 """End-to-end tests for registering and rehydrating a live scene projection."""
 import unittest
 from unittest.mock import patch
-
-from cake.interactionNetBackend import CheckedRouting
 from examples.frustum_interest import allow, run, settle, viewer
 from runtime.frustum_feed import FrustumFeed
 from runtime.frustum_view import NeedBaseline, RejectedInput, SceneAuthority, ScreenFrame, ScreenSplice, mesh
@@ -10,13 +8,8 @@ from runtime.interaction_net import InteractionNet
 
 
 class FrustumInterestTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.admission = CheckedRouting()
-        cls.addClassCleanup(cls.admission.close)
-
     def setUp(self):
-        self.net = viewer(self.admission)
+        self.net = viewer()
         self.scene = SceneAuthority(36, [mesh(1)])
         self.feed = FrustumFeed(self.net, "geometry", self.scene)
 
@@ -26,7 +19,7 @@ class FrustumInterestTests(unittest.TestCase):
         return self.net.route("lens")
 
     def test_same_pixels_different_live_continuations_and_fork(self):
-        result = run(self.admission)
+        result = run()
         self.assertEqual(result["initial"]["rows"], result["reacquired"]["rows"])
         self.assertEqual((result["first_splice"]["offset"], result["second_splice"]["offset"]), (0, 2))
         self.assertEqual((result["asleep_deliveries"], result["stale_replies"]), (0, 0))
@@ -43,7 +36,7 @@ class FrustumInterestTests(unittest.TestCase):
         self.net.connect("camera", "scope", "enabled")
         self.net.advance()
         image = self.net.snapshot()
-        resumed = InteractionNet.resume(image, allow, admission=self.admission)
+        resumed = InteractionNet.resume(image, allow)
         radar = resumed.take_registrations("radar")
         self.assertEqual([n.route for n in radar], [resumed.route("scope")])
         original, = resumed.take_registrations("geometry")
@@ -63,7 +56,7 @@ class FrustumInterestTests(unittest.TestCase):
         route = self.open_camera()
         self.feed.publish(self.scene.splice(1, 0, [mesh(2)]))
         old_cursor = self.net.pending_readings([route])[route][0]
-        resumed = InteractionNet.resume(self.net.snapshot(), allow, admission=self.admission)
+        resumed = InteractionNet.resume(self.net.snapshot(), allow)
         fresh = FrustumFeed(resumed, "geometry", self.scene)
         self.assertEqual(fresh.synchronize(), 1)
         self.assertEqual(resumed.pending_readings([route])[route][0], old_cursor + 1)

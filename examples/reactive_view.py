@@ -1,19 +1,17 @@
 """Incremental dispatch-board widget. Run directly or use --interactive."""
 import argparse
-from contextlib import nullcontext
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cake.interactionNetBackend import CheckedRouting
 from runtime import json_words
-from runtime.interaction_net import InteractionNet, host_admission
+from runtime.interaction_net import InteractionNet
 
 
-def board(permit, *, clicks=False, admission=host_admission):
-    net = InteractionNet(permit, origin="dispatch", admission=admission)
+def board(permit, *, clicks=False):
+    net = InteractionNet(permit, origin="dispatch")
     for source in ("harbor", "rail", "query"):
         net.source(source, "text")
     mode = "event" if clicks else "signal"
@@ -59,41 +57,39 @@ def settle(net):
     return patches
 
 
-def run(admission=None):
-    if admission is None:
-        with CheckedRouting() as checked:
-            return run(checked)
-    blocked = set()
-    allow = lambda route: route.provider not in blocked
-    net = board(allow, admission=admission)
+def run():
+    allow = lambda route: True
+    net = board(allow)
     initial = settle(net)
     old = net.route("selected")
     net.publish("channel", "rail")
     net.advance()  # rebind now; the latest rail reading is en route
     net.reply(old, 99, "Late harbor bulletin")
     image = net.snapshot()
-    resumed = InteractionNet.resume(image, allow, admission=admission)
-    branch = net.fork("inland", lambda route: route.provider != "rail")
+    resumed = InteractionNet.resume(image, allow)
+    # The fork's own worker withdraws the rail grant. Its host permit is unchanged.
+    branch = net.fork("inland", allow)
+    branch.revoke("rail")
     arrival = settle(resumed)
     denied = settle(branch)
     resumed.publish("query", "Juniper")
     search = settle(resumed)
     resumed.publish("rail", "Juniper shuttle at Platform 5")
     found = settle(resumed)
-    widget = board(allow, clicks=True, admission=admission)
+    widget = board(allow, clicks=True)
     settle(widget)
     widget.publish("channel", "rail")
     widget.publish("channel", "rail")
     widget.advance()  # both button presses are now queued on the pick port
-    restored = InteractionNet.resume(widget.snapshot(), allow, admission=admission)
+    restored = InteractionNet.resume(widget.snapshot(), allow)
     click_patches = settle(restored)
     return dict(initial=initial, reconnected=arrival, restricted_fork=denied,
                 clicks=click_patches, last_clicked=restored.value("last-picked"),
                 filtered=search, fresh_match=found)
 
 
-def interact(admission):
-    net = board(lambda route: True, clicks=True, admission=admission)
+def interact():
+    net = board(lambda route: True, clicks=True)
     print("Dispatch board. Commands: click harbor|rail, search TEXT, harbor TEXT, rail TEXT, quit")
     while True:
         for patch in settle(net):
@@ -119,15 +115,11 @@ if __name__ == "__main__":
     parser.add_argument("--interactive", action="store_true")
     parser.add_argument("--mounted", action="store_true",
                         help="run the dispatch desk with compiled resident and wire source")
-    parser.add_argument("--host", action="store_true",
-                        help="use the reference Python routing decision")
     args = parser.parse_args()
     if args.mounted:
         from examples.mounted_dispatch import session
-        session(interactive=args.interactive, host_routing=args.host)
+        session(interactive=args.interactive)
+    elif args.interactive:
+        interact()
     else:
-        with nullcontext(host_admission) if args.host else CheckedRouting() as admission:
-            if args.interactive:
-                interact(admission)
-            else:
-                print(json_words.dumps(run(admission), indent=2))
+        print(json_words.dumps(run(), indent=2))

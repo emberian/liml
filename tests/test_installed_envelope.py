@@ -1,7 +1,5 @@
 """Install and fork a live desk whose private wrapper was attached mid-run."""
 import unittest
-
-from cake.interactionNetBackend import CheckedRouting
 from cake.interactionResidentBackend import CheckedResidentMachine
 from examples.installed_dispatch import settle
 from examples.mounted_dispatch import allow
@@ -37,8 +35,6 @@ def rails(exchange):
 class InstalledEnvelope(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.routing = CheckedRouting()
-        cls.addClassCleanup(cls.routing.close)
         cls.worker = CheckedResidentMachine()
         cls.addClassCleanup(cls.worker.close)
         cls.package, cls.grants = rails(cls.worker.exchange)
@@ -46,7 +42,7 @@ class InstalledEnvelope(unittest.TestCase):
     def station(self):
         self.receiving = self.grants
         self.authority = lambda request: Lease.issue(request, self.receiving)
-        net = InteractionNet(allow, origin="central", admission=self.routing, machine=self.worker.exchange)
+        net = InteractionNet(allow, origin="central", machine=self.worker.exchange)
         net.mount("day", SOURCE, wires=[INNER, OUTER])
         net.source("install", "words", mode="event")
         net.source("passenger", "words", mode="event")
@@ -89,8 +85,7 @@ class InstalledEnvelope(unittest.TestCase):
             self.assertEqual((failure.exception.pc, failure.exception.reason), (pc, 2))
 
         cut = {active: self.grants}
-        same = Registry.resume(image, allow, self.authority, machine_cut=cut,
-                               admission=self.routing, machine=self.worker.exchange)
+        same = Registry.resume(image, allow, self.authority, machine_cut=cut, machine=self.worker.exchange)
         fork = station.fork("branch", allow, self.authority, machine_cut=cut)
         self.assertEqual(same.cut("desk"), station.cut("desk"))
         self.assertNotEqual(fork.cut("desk").incarnation, station.cut("desk").incarnation)

@@ -427,6 +427,5 @@ class Registry:
         if origin == self.net.origin:
             raise Refused("fork the receiving vat at a fresh origin")
         workers.setdefault("machine", self.net._machine)
-        workers.setdefault("admission", self.net._admission)
         return self.resume(self.snapshot(), permit, authority, origin=origin,
                            machine_cut=machine_cut, **workers)
