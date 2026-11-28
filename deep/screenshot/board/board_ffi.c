@@ -127,7 +127,7 @@ static int parse_name(const char *n, unsigned *s, unsigned *i) {
 }
 
 void ffirecv(unsigned char *c, long clen, unsigned char *a, long alen) {
-  char sp[4096], path[4200];
+  char sp[4096], path[4400];
   struct timespec nap = {0, 20 * 1000 * 1000};
   if (alen != REC) _exit(5);
   snprintf(sp, sizeof sp, "%s/spool", dir);
@@ -191,7 +191,7 @@ static int same_bytes(const char *path, const unsigned char *c, long clen) {
 }
 
 void ffiemit(unsigned char *c, long clen, unsigned char *a, long alen) {
-  char tmp[4200], path[4200];
+  char tmp[4400], path[4400];
   int fd;
   unsigned long n = emitted++;
   snprintf(tmp, sizeof tmp, "%s/spool/.tmp.%u.%ld", dir, my_id, (long)getpid());
