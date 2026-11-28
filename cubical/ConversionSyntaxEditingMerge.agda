@@ -66,14 +66,49 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
       Meeting (extend Γ (evidence key)) y A n n′ → Meeting Γ x A (inspect l r n) (inspect l′ r′ n′)
     joinAsk k w y (a , b , p) = ask k w y a , ask k w y b , requested k w y p
 
+  -- Inspect an indexed document through a single ordinary layer. Its
+  -- eliminator also computes on transported documents without having to
+  -- assume injectivity of an inspection-script constructor in a match.
+  private
+    data Layer {G : Type ℓ} (Γ : Con G) (x : G → X) (A : X → Type ℓ) (l r n : Script) :
+        Type (ℓ-suc ℓ) where
+      ending : ∀ {v} → Tm G (λ g → A (x g)) v → Layer Γ x A l r n
+      branching : ∀ {f} → Tm G (λ _ → Flag) f →
+        Doc Γ x A l → Doc Γ x A r → Layer Γ x A l r n
+      asking : ∀ {q w y} (key : Tm G (λ _ → X) q) → Tm G (λ g → F (gate (x g) (q g))) w →
+        Tm (Σ G (λ g → F (q g))) (λ _ → X) y →
+        Doc (extend Γ (evidence key)) y A n → Layer Γ x A l r n
+
+    View : ∀ {G} (Γ : Con G) (x : G → X) (A : X → Type ℓ) → Script → Type (ℓ-suc ℓ)
+    View Γ x A stop = Unit*
+    View Γ x A (inspect l r n) = Layer Γ x A l r n
+
+    unroll : ∀ {G} {Γ : Con G} {x A s} → Doc Γ x A s → View Γ x A s
+    unroll hole = tt*
+    unroll (end v) = ending v
+    unroll (fork f a b) = branching f a b
+    unroll (ask q w y d) = asking q w y d
+
+    roll : ∀ {G} {Γ : Con G} {x A} (s : Script) → View Γ x A s → Doc Γ x A s
+    roll stop _ = hole
+    roll (inspect _ _ _) (ending v) = end v
+    roll (inspect _ _ _) (branching f a b) = fork f a b
+    roll (inspect _ _ _) (asking q w y d) = ask q w y d
+
+    roll-unroll : ∀ {G} {Γ : Con G} {x A s} (d : Doc Γ x A s) → roll s (unroll d) ≡ d
+    roll-unroll hole = refl
+    roll-unroll (end _) = refl
+    roll-unroll (fork _ _ _) = refl
+    roll-unroll (ask _ _ _ _) = refl
+
   separate : ∀ {G} {Γ : Con G} {x A} (s t : Script) →
     Doc Γ x A (s ∪ t) → Meeting Γ x A s t
   separate stop t d = hole , d , skipL d
   separate (inspect l r n) stop d = d , hole , skipR d
-  separate (inspect l r n) (inspect l′ r′ n′) (end v) = end v , end v , returned v
-  separate (inspect l r n) (inspect l′ r′ n′) (fork f a b) =
-    joinFork f (separate l l′ a) (separate r r′ b)
-  separate (inspect l r n) (inspect l′ r′ n′) (ask k w y d) = joinAsk k w y (separate n n′ d)
+  separate (inspect l r n) (inspect l′ r′ n′) d with unroll d
+  ... | ending v = end v , end v , returned v
+  ... | branching f a b = joinFork f (separate l l′ a) (separate r r′ b)
+  ... | asking k w y k′ = joinAsk k w y (separate n n′ k′)
 
   unite : ∀ {G} {Γ : Con G} {x A s t} → Meeting Γ x A s t → Doc Γ x A (s ∪ t)
   unite (_ , _ , p) = merge p
@@ -90,11 +125,14 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
     unite (separate s t d) ≡ d
   merge-separate stop t d = refl
   merge-separate (inspect l r n) stop d = refl
-  merge-separate (inspect l r n) (inspect l′ r′ n′) (end v) = refl
-  merge-separate (inspect l r n) (inspect l′ r′ n′) (fork f a b) =
-    cong₂ (fork f) (merge-separate l l′ a) (merge-separate r r′ b)
-  merge-separate (inspect l r n) (inspect l′ r′ n′) (ask k w y d) =
-    cong (ask k w y) (merge-separate n n′ d)
+  merge-separate {Γ = Γ} {x} {A} s@(inspect l r n) t@(inspect l′ r′ n′) d =
+    cong (λ h → unite (separate s t h)) (sym (roll-unroll d)) ∙ at-layer (unroll d) ∙ roll-unroll d
+    where
+    at-layer : (v : Layer Γ x A (l ∪ l′) (r ∪ r′) (n ∪ n′)) →
+      unite (separate s t (roll (s ∪ t) v)) ≡ roll (s ∪ t) v
+    at-layer (ending v) = refl
+    at-layer (branching f a b) = cong₂ (fork f) (merge-separate l l′ a) (merge-separate r r′ b)
+    at-layer (asking q w y k) = cong (ask q w y) (merge-separate n n′ k)
 
   matching : ∀ {G} {Γ : Con G} {x A} (s t : Script) →
     Doc Γ x A (s ∪ t) ≃ Meeting Γ x A s t
