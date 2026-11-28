@@ -108,12 +108,12 @@ End
 
 Definition ninv_def:
   ninv (roots:word8 -> 'r vtree) (c:'r clu) (m:'r sys) v ⇔
-    let n = c.node v; J = MAP SND n.journal; O = c.spool v in
-      n.sent ≤ LENGTH O ∧
+    let n = c.node v; J = MAP SND n.journal; Sp = c.spool v in
+      n.sent ≤ LENGTH Sp ∧
       ((n.cursor ≤ LENGTH J ∧ n.cur = NONE ∧ vat_tree n.cpos ∧
-        mrun (roots v) (TAKE n.cursor J) (TAKE n.sent O) n.cpos) ∨
+        mrun (roots v) (TAKE n.cursor J) (TAKE n.sent Sp) n.cpos) ∨
        (∃b k r0.
-          n.cursor = LENGTH J ∧ n.sent = LENGTH O ∧
+          n.cursor = LENGTH J ∧ n.sent = LENGTH Sp ∧
           m.pos v = Vis (ExtCall «jget», [], b) k ∧ vat_tree (m.pos v) ∧
           LENGTH r0 = 64 ∧ HD r0 ≠ 1w ∧
           ((n.cpos = k (INR r0) ∧ n.cur = NONE) ∨

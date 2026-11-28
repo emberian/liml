@@ -48,11 +48,20 @@ Definition is_restore_def:
     ∀v. v ≠ usr ⇒ mrun (roots v) (recs G (J v)) (G v) (r.pos v)
 End
 
+Theorem restore_pos:
+  ∀roots J G r v.
+    is_restore roots J G (r:'r sys) ∧ v ≠ usr ⇒
+    mrun (roots v) (recs G (J v)) (G v) (r.pos v)
+Proof
+  simp[is_restore_def]
+QED
+
 Theorem is_restore_unique:
   is_restore roots J G a ∧ is_restore roots J G (b:'r sys) ⇒ a = b
 Proof
-  rw[is_restore_def, theorem "sys_component_equality", FUN_EQ_THM] >>
-  Cases_on `x = usr` >> gvs[] >> metis_tac[mrun_det]
+  rw[is_restore_def, sys_component_equality] >>
+  simp[FUN_EQ_THM] >> gen_tac >> rename1 `a.pos w = b.pos w` >>
+  Cases_on `w = usr` >> gvs[] >> metis_tac[mrun_det]
 QED
 
 Theorem is_restore_exists:
@@ -84,12 +93,24 @@ Proof
   rw[] >> gvs[]
 QED
 
+Theorem prefix_el[local]:
+  l1 ≼ l2 ∧ n < LENGTH l1 ⇒ EL n l1 = EL n l2
+Proof
+  rw[IS_PREFIX_APPEND] >> simp[EL_APPEND1]
+QED
+
+Theorem mem_prefix[local]:
+  a ≼ b ∧ MEM x a ⇒ MEM x b
+Proof
+  rw[IS_PREFIX_APPEND] >> simp[]
+QED
+
 (* inside a consistent cut, records can be read off the cut's own spools *)
 Theorem sub_recs:
   sub J G (s:'r sys) ∧ consistent J G ⇒ recs G (J v) = recs s.out (J v)
 Proof
   rw[sub_def, consistent_def] >> irule recs_ext >> rw[] >>
-  irule is_prefix_el >> simp[] >> res_tac
+  irule prefix_el >> simp[] >> res_tac
 QED
 
 Theorem mstep_recs:
@@ -97,7 +118,46 @@ Theorem mstep_recs:
   recs s2.out ids = recs s.out ids
 Proof
   rw[] >> irule recs_ext >> rw[] >> irule EQ_SYM >>
-  irule is_prefix_el >> simp[] >> metis_tac[mstep_mono]
+  irule prefix_el >> simp[] >> metis_tac[mstep_mono]
+QED
+
+val upd = combinTheory.APPLY_UPDATE_THM;
+
+(* a cut that contains the last step: which log holds it *)
+Theorem sub_out_snoc:
+  sub J G s2 ∧ ¬sub J G (s:'r sys) ∧ s2.hist = s.hist ∧
+  s2.out = (v =+ s.out v ++ [x]) s.out ⇒
+  G v = s.out v ++ [x] ∧ (∀w. J w ≼ s.hist w) ∧ (∀w. w ≠ v ⇒ G w ≼ s.out w)
+Proof
+  strip_tac >>
+  `∀w. J w ≼ s.hist w` by metis_tac[sub_def] >>
+  `G v ≼ s.out v ++ [x]` by
+    (`G v ≼ s2.out v` by metis_tac[sub_def] >>
+     gvs[combinTheory.APPLY_UPDATE_THM]) >>
+  `∀w. w ≠ v ⇒ G w ≼ s.out w` by
+    (rpt strip_tac >> `G w ≼ s2.out w` by metis_tac[sub_def] >>
+     gvs[combinTheory.APPLY_UPDATE_THM]) >>
+  simp[] >> irule prefix_snoc >> simp[] >> strip_tac >>
+  qpat_x_assum `¬sub J G s` mp_tac >> simp[sub_def] >> gen_tac >>
+  rename1 `G w ≼ s.out w` >> Cases_on `w = v` >> gvs[]
+QED
+
+Theorem sub_hist_snoc:
+  sub J G s2 ∧ ¬sub J G (s:'r sys) ∧ s2.out = s.out ∧
+  s2.hist = (v =+ s.hist v ++ [e]) s.hist ⇒
+  J v = s.hist v ++ [e] ∧ (∀w. G w ≼ s.out w) ∧ (∀w. w ≠ v ⇒ J w ≼ s.hist w)
+Proof
+  strip_tac >>
+  `∀w. G w ≼ s.out w` by metis_tac[sub_def] >>
+  `J v ≼ s.hist v ++ [e]` by
+    (`J v ≼ s2.hist v` by metis_tac[sub_def] >>
+     gvs[combinTheory.APPLY_UPDATE_THM]) >>
+  `∀w. w ≠ v ⇒ J w ≼ s.hist w` by
+    (rpt strip_tac >> `J w ≼ s2.hist w` by metis_tac[sub_def] >>
+     gvs[combinTheory.APPLY_UPDATE_THM]) >>
+  simp[] >> irule prefix_snoc >> simp[] >> strip_tac >>
+  qpat_x_assum `¬sub J G s` mp_tac >> simp[sub_def] >> gen_tac >>
+  rename1 `J w ≼ s.hist w` >> Cases_on `w = v` >> gvs[]
 QED
 
 (* ---------- removing the last event of a run from a cut ---------- *)
@@ -114,34 +174,25 @@ Theorem peel_inj:
        ∀r'. is_restore roots J G' r' ⇒
             ∃r. mstep (Inj m) r' r ∧ is_restore roots J G r
 Proof
-  simp[mstep_cases] >> strip_tac >> gvs[] >>
-  `G usr = s.out usr ++ [m] ∧ ∀v. J v ≼ s.hist v ∧ (v ≠ usr ⇒ G v ≼ s.out v)` by
-    (gvs[sub_def, combinTheory.APPLY_UPDATE_THM] >>
-     conj_asm2_tac
-     >- (irule prefix_snoc >> conj_tac
-         >- (first_x_assum (qspec_then `usr` mp_tac) >> simp[]) >>
-         strip_tac >> qpat_x_assum `¬_` mp_tac >> simp[] >> gen_tac >>
-         Cases_on `v = usr` >> gvs[]) >>
-     gen_tac >> first_x_assum (qspec_then `v` mp_tac) >> rw[]) >>
+  strip_tac >>
+  qpat_x_assum `mstep _ _ _` (strip_assume_tac o SRULE [mstep_cases]) >>
+  `s2.hist = s.hist ∧ s2.out = (usr =+ s.out usr ++ [m]) s.out` by simp[] >>
+  drule_all sub_out_snoc >> strip_tac >>
+  qpat_x_assum `s2 = _` SUBST_ALL_TAC >>
   qexists_tac `(usr =+ s.out usr) G` >>
   `∀v u i. MEM (u,i) (J v) ⇒ i < LENGTH (s.out u)` by
-    (rw[] >> `MEM (u,i) (s.hist v)` by metis_tac[rich_listTheory.MEM_IS_PREFIX, IS_PREFIX_APPEND, MEM_APPEND] >>
+    (rw[] >> `MEM (u,i) (s.hist v)` by metis_tac[mem_prefix] >>
      gvs[minv_def] >> res_tac) >>
   `∀v. recs ((usr =+ s.out usr) G) (J v) = recs G (J v)` by
-    (rw[] >> irule recs_ext >> rw[combinTheory.APPLY_UPDATE_THM] >>
-     res_tac >> simp[EL_APPEND1]) >>
+    (rw[] >> irule recs_ext >> rw[upd] >> res_tac >> simp[EL_APPEND1]) >>
   rpt conj_tac
-  >- (rw[sub_def, combinTheory.APPLY_UPDATE_THM])
-  >- (gvs[local_def, combinTheory.APPLY_UPDATE_THM])
-  >- (rw[consistent_def, combinTheory.APPLY_UPDATE_THM] >> gvs[consistent_def] >> res_tac)
+  >- (rw[sub_def, upd] >> rw[] >> gvs[])
+  >- (gvs[local_def] >> rw[upd] >> gvs[])
+  >- (rw[consistent_def, upd] >> metis_tac[consistent_def])
   >- gvs[local_def, minv_def]
-  >- simp[combinTheory.APPLY_UPDATE_THM]
-  >- (
-    rw[is_restore_def] >>
-    simp[theorem "sys_component_equality", combinTheory.APPLY_UPDATE_THM] >>
-    conj_tac
-    >- (rw[FUN_EQ_THM, combinTheory.APPLY_UPDATE_THM] >> rw[] >> gvs[]) >>
-    rw[] >> first_x_assum drule >> gvs[combinTheory.APPLY_UPDATE_THM])
+  >- simp[upd]
+  >- (rw[is_restore_def] >> simp[mstep_cases, is_restore_def, upd] >>
+      rw[] >> first_x_assum drule >> simp[upd])
 QED
 
 Theorem peel_emt:
@@ -152,58 +203,51 @@ Theorem peel_emt:
        ∀r'. is_restore roots J G' r' ⇒
             ∃r. mstep (Emt v) r' r ∧ is_restore roots J G r
 Proof
-  simp[mstep_cases] >> strip_tac >> gvs[] >>
-  `G v = s.out v ++ [x] ∧ ∀w. J w ≼ s.hist w ∧ (w ≠ v ⇒ G w ≼ s.out w)` by
-    (gvs[sub_def, combinTheory.APPLY_UPDATE_THM] >>
-     conj_asm2_tac
-     >- (irule prefix_snoc >> conj_tac
-         >- (first_x_assum (qspec_then `v` mp_tac) >> simp[]) >>
-         strip_tac >> qpat_x_assum `¬_` mp_tac >> simp[] >> gen_tac >>
-         Cases_on `v' = v` >> gvs[]) >>
-     gen_tac >> first_x_assum (qspec_then `w` mp_tac) >> rw[]) >>
+  strip_tac >>
+  qpat_x_assum `mstep _ _ _` (strip_assume_tac o SRULE [mstep_cases]) >>
+  `s2.hist = s.hist ∧ s2.out = (v =+ s.out v ++ [x]) s.out` by simp[] >>
+  drule_all sub_out_snoc >> strip_tac >>
+  qpat_x_assum `s2 = _` SUBST_ALL_TAC >>
   `∀w u i. MEM (u,i) (J w) ⇒ i < LENGTH (s.out u)` by
-    (rw[] >> `MEM (u,i) (s.hist w)` by
-       metis_tac[IS_PREFIX_APPEND, MEM_APPEND] >>
+    (rw[] >> `MEM (u,i) (s.hist w)` by metis_tac[mem_prefix] >>
      gvs[minv_def] >> res_tac) >>
-  `∀w. recs G (J w) = recs s.out (J w)` by
-    (gen_tac >> irule recs_ext >> rw[] >>
-     Cases_on `u = v` >> gvs[]
+  `∀w u i. MEM (u,i) (J w) ⇒ EL i (G u) = EL i (s.out u)` by
+    (rw[] >> Cases_on `u = v` >> gvs[]
      >- (res_tac >> simp[EL_APPEND1]) >>
-     irule is_prefix_el >> gvs[consistent_def] >> res_tac >> simp[]) >>
+     irule prefix_el >> metis_tac[consistent_def]) >>
+  `∀w. recs G (J w) = recs s.out (J w)` by
+    (gen_tac >> irule recs_ext >> metis_tac[]) >>
+  `mrun (roots v) (recs s.out (s.hist v)) (s.out v) (s.pos v)` by
+    gvs[minv_def] >>
   `J v = s.hist v` by
     (`∃t. mrun (roots v) (recs s.out (J v)) (s.out v ++ [x]) t` by
        (gvs[local_def] >> metis_tac[]) >>
-     `mrun (roots v) (recs s.out (s.hist v)) (s.out v) (s.pos v)` by
-       gvs[minv_def] >>
-     drule mrun_cmp >> disch_then drule >>
-     impl_tac >- simp[recs_prefix] >>
-     strip_tac
-     >- (imp_res_tac IS_PREFIX_LENGTH >> gvs[] >>
-         metis_tac[IS_PREFIX_LENGTH_ANTI, LESS_EQUAL_ANTISYM]) >>
-     imp_res_tac IS_PREFIX_LENGTH >> gvs[]) >>
+     `recs s.out (J v) ≼ recs s.out (s.hist v)` by
+       (irule recs_prefix >> simp[]) >>
+     `LENGTH (J v) ≤ LENGTH (s.hist v)` by metis_tac[IS_PREFIX_LENGTH] >>
+     qspecl_then [`roots v`,`recs s.out (s.hist v)`,`s.out v`,`s.pos v`]
+       mp_tac mrun_cmp >>
+     impl_tac >- first_assum ACCEPT_TAC >>
+     disch_then (qspecl_then [`recs s.out (J v)`,`s.out v ++ [x]`,`t`] mp_tac) >>
+     impl_tac >- simp[] >>
+     strip_tac >> imp_res_tac IS_PREFIX_LENGTH >> gvs[] >>
+     irule (iffLR IS_PREFIX_LENGTH_ANTI) >> simp[]) >>
   qexists_tac `(v =+ s.out v) G` >>
   `∀w. recs ((v =+ s.out v) G) (J w) = recs s.out (J w)` by
-    (gen_tac >> irule recs_ext >> rw[combinTheory.APPLY_UPDATE_THM] >>
-     irule is_prefix_el >> gvs[consistent_def] >> res_tac >> simp[]) >>
+    (gen_tac >> irule recs_ext >> rw[upd] >> metis_tac[]) >>
   rpt conj_tac
-  >- (rw[sub_def, combinTheory.APPLY_UPDATE_THM])
-  >- (gvs[local_def, combinTheory.APPLY_UPDATE_THM] >> rw[] >> gvs[minv_def] >>
-      metis_tac[])
-  >- (rw[consistent_def, combinTheory.APPLY_UPDATE_THM] >> gvs[consistent_def] >>
-      res_tac)
+  >- (rw[sub_def, upd] >> rw[] >> gvs[])
+  >- (gvs[local_def] >> rw[upd] >> gvs[] >> metis_tac[])
+  >- (rw[consistent_def, upd] >> metis_tac[consistent_def])
   >- simp[]
-  >- simp[combinTheory.APPLY_UPDATE_THM]
+  >- simp[upd]
   >- (
-    rw[is_restore_def] >>
-    `r'.pos v = s.pos v` by
-      (irule mrun_det >> gvs[minv_def, combinTheory.APPLY_UPDATE_THM] >>
-       first_x_assum (qspec_then `v` mp_tac) >> simp[] >> metis_tac[]) >>
-    simp[is_restore_def, combinTheory.APPLY_UPDATE_THM] >>
-    conj_tac
-    >- (rw[FUN_EQ_THM, combinTheory.APPLY_UPDATE_THM] >> rw[] >> gvs[]) >>
-    rw[] >> gvs[]
-    >- (irule mrun_emit_snoc >> gvs[minv_def] >> metis_tac[]) >>
-    first_x_assum drule >> gvs[combinTheory.APPLY_UPDATE_THM])
+    rw[is_restore_def] >> gvs[upd] >>
+    `r'.pos v = s.pos v` by metis_tac[mrun_det] >>
+    simp[mstep_cases, is_restore_def, upd] >>
+    rw[] >> gvs[] >>
+    TRY (irule mrun_emit_snoc >> metis_tac[] >> NO_TAC) >>
+    first_x_assum drule >> simp[])
 QED
 
 Theorem peel_dlv:
@@ -214,103 +258,115 @@ Theorem peel_dlv:
        ∀r'. is_restore roots J' G r' ⇒
             ∃r. mstep (Dlv v u i) r' r ∧ is_restore roots J G r
 Proof
-  simp[mstep_cases] >> strip_tac >> gvs[] >>
-  qabbrev_tac `v = dest (EL i (s.out u))` >>
-  `J v = s.hist v ++ [(u,i)] ∧ ∀w. G w ≼ s.out w ∧ (w ≠ v ⇒ J w ≼ s.hist w)` by
-    (gvs[sub_def, combinTheory.APPLY_UPDATE_THM] >>
-     conj_asm2_tac
-     >- (irule prefix_snoc >> conj_tac
-         >- (first_x_assum (qspec_then `v` mp_tac) >> simp[]) >>
-         strip_tac >> qpat_x_assum `¬_` mp_tac >> simp[] >> gen_tac >>
-         Cases_on `v' = v` >> gvs[]) >>
-     gen_tac >> first_x_assum (qspec_then `w` mp_tac) >> rw[]) >>
+  strip_tac >>
+  qpat_x_assum `mstep _ _ _` (strip_assume_tac o SRULE [mstep_cases]) >>
+  `s2.out = s.out ∧ s2.hist = (v =+ s.hist v ++ [(u,i)]) s.hist` by simp[] >>
+  drule_all sub_hist_snoc >> strip_tac >>
+  qpat_x_assum `s2 = _` SUBST_ALL_TAC >>
+  `∀w u i. MEM (u,i) (J w) ⇒ EL i (G u) = EL i (s.out u)` by
+    (rw[] >> irule prefix_el >> metis_tac[consistent_def]) >>
   `∀w. recs G (J w) = recs s.out (J w)` by
-    (gen_tac >> irule recs_ext >> rw[] >>
-     irule is_prefix_el >> gvs[consistent_def] >> res_tac >> simp[]) >>
+    (gen_tac >> irule recs_ext >> metis_tac[]) >>
+  `mrun (roots v) (recs s.out (s.hist v)) (s.out v) (s.pos v)` by
+    gvs[minv_def] >>
   `G v = s.out v` by
     (`∃t. mrun (roots v) (recs s.out (s.hist v ++ [(u,i)])) (G v) t` by
        (gvs[local_def] >> metis_tac[]) >>
-     `mrun (roots v) (recs s.out (s.hist v)) (s.out v) (s.pos v)` by
-       gvs[minv_def] >>
-     drule mrun_cmp >> disch_then drule >>
-     impl_tac >- (simp[] >> disj1_tac >> irule recs_prefix >> simp[]) >>
-     strip_tac
-     >- metis_tac[IS_PREFIX_ANTISYM] >>
-     imp_res_tac IS_PREFIX_LENGTH >> gvs[]) >>
+     qspecl_then [`roots v`,`recs s.out (s.hist v)`,`s.out v`,`s.pos v`]
+       mp_tac mrun_cmp >>
+     impl_tac >- first_assum ACCEPT_TAC >>
+     disch_then (qspecl_then [`recs s.out (s.hist v ++ [(u,i)])`,`G v`,`t`] mp_tac) >>
+     impl_tac >- simp[recs_snoc] >>
+     strip_tac >- metis_tac[IS_PREFIX_ANTISYM] >>
+     imp_res_tac IS_PREFIX_LENGTH >> gvs[recs_snoc]) >>
   qexists_tac `(v =+ s.hist v) J` >>
+  `∀w a j. MEM (a,j) (((v =+ s.hist v) J) w) ⇒ MEM (a,j) (J w)` by
+    (rw[upd] >> gvs[]) >>
   `∀w. recs G (((v =+ s.hist v) J) w) = recs s.out (((v =+ s.hist v) J) w)` by
-    (gen_tac >> irule recs_ext >> rw[combinTheory.APPLY_UPDATE_THM] >>
-     irule is_prefix_el >> gvs[consistent_def] >> res_tac >> gvs[]) >>
+    (gen_tac >> irule recs_ext >> metis_tac[]) >>
   rpt conj_tac
-  >- (rw[sub_def, combinTheory.APPLY_UPDATE_THM])
-  >- (gvs[local_def, combinTheory.APPLY_UPDATE_THM] >> rw[] >> gvs[minv_def] >>
-      metis_tac[])
-  >- (rw[consistent_def, combinTheory.APPLY_UPDATE_THM] >> gvs[consistent_def] >>
-      res_tac >> gvs[])
-  >- simp[combinTheory.APPLY_UPDATE_THM]
+  >- (rw[sub_def, upd] >> rw[] >> gvs[])
+  >- (gvs[local_def] >> rw[upd] >> gvs[] >> metis_tac[])
+  >- (rw[consistent_def] >> metis_tac[consistent_def])
+  >- simp[upd]
   >- simp[]
   >- (
-    rw[is_restore_def] >>
-    `r'.pos v = s.pos v` by
-      (irule mrun_det >> gvs[minv_def, combinTheory.APPLY_UPDATE_THM] >>
-       first_x_assum (qspec_then `v` mp_tac) >> simp[] >> metis_tac[]) >>
-    simp[is_restore_def, combinTheory.APPLY_UPDATE_THM] >>
-    `i < LENGTH (r'.out u) ∧ EL i (r'.out u) = EL i (s.out u)` by
-      (gvs[consistent_def] >>
-       `i < LENGTH (r'.out u)` by (first_x_assum irule >> qexists_tac `v` >> simp[]) >>
-       simp[] >> irule is_prefix_el >> simp[]) >>
-    simp[] >> rpt conj_tac
-    >- (rw[combinTheory.APPLY_UPDATE_THM] >> strip_tac >>
-        `MEM (u,i) (s.hist w)` by metis_tac[IS_PREFIX_APPEND, MEM_APPEND] >>
-        metis_tac[])
-    >- (rw[FUN_EQ_THM, combinTheory.APPLY_UPDATE_THM] >> rw[] >> gvs[]) >>
-    rw[] >> gvs[]
-    >- (simp[recs_snoc] >> irule mrun_jget_snoc >> gvs[minv_def] >> metis_tac[]) >>
-    first_x_assum drule >> gvs[combinTheory.APPLY_UPDATE_THM])
+    rpt strip_tac >>
+    `v ≠ usr` by metis_tac[] >>
+    qspecl_then [`roots`,`(v =+ s.hist v) J`,`G`,`r'`,`v`] mp_tac restore_pos >>
+    simp[upd] >> strip_tac >>
+    `r'.pos v = s.pos v` by metis_tac[mrun_det] >>
+    `r'.hist = (v =+ s.hist v) J ∧ r'.out = G ∧ r'.pos usr = roots usr` by
+      metis_tac[is_restore_def] >>
+    `i < LENGTH (G u) ∧ EL i (G u) = EL i (s.out u)` by
+      (`MEM (u,i) (J v)` by simp[] >> metis_tac[consistent_def]) >>
+    `∀w. ¬MEM (u,i) (if v = w then s.hist w else J w)` by
+      (rw[] >> metis_tac[mem_prefix]) >>
+    `∀w. w ≠ usr ∧ w ≠ v ⇒ mrun (roots w) (recs s.out (J w)) (G w) (r'.pos w)` by
+      (rpt strip_tac >>
+       qspecl_then [`roots`,`(v =+ s.hist v) J`,`G`,`r'`,`w`] mp_tac restore_pos >>
+       simp[upd]) >>
+    `mrun (roots v) (recs s.out (J v)) (G v)
+       (k (INR (rec_of u i (EL i (s.out u)))))` by
+      (simp[recs_snoc] >> irule mrun_jget_snoc >> metis_tac[]) >>
+    `(v =+ s.hist v ++ [(u,i)]) J = J` by
+      (rw[FUN_EQ_THM, upd] >> rw[] >> gvs[]) >>
+    simp[mstep_cases, is_restore_def, upd, PULL_EXISTS] >>
+    qexistsl_tac [`b`,`k`] >> gvs[upd] >> rw[] >> gvs[])
 QED
 
 (* ---------- the cut theorems ---------- *)
 
-(* A local consistent cut of a reachable state restores to a reachable
-   state, and the state the cut was taken from is reachable from it. *)
-Theorem cut_reachable:
-  ∀s. reach roots (s:'r sys) ⇒
+Theorem cut_reachable_gen[local]:
+  ∀a s. (λa (b:'r sys). ∃l. mstep l a b)꙳ a s ⇒
+    a = minit roots ⇒
+    minv roots s ∧
     ∀J G r.
       sub J G s ∧ local roots J G ∧ consistent J G ∧ is_restore roots J G r ⇒
-      reach roots r ∧ msteps r s
+      (λa b. ∃l. mstep l a b)꙳ (minit roots) r ∧
+      (λa b. ∃l. mstep l a b)꙳ r s
 Proof
-  simp[reach_def, msteps_def] >>
   ho_match_mp_tac RTC_INDUCT_RIGHT1 >> conj_tac
   >- (
-    rpt gen_tac >> strip_tac >>
+    rpt gen_tac >> strip_tac >> simp[minv_init] >> rpt gen_tac >> strip_tac >>
+    gvs[] >>
     `J = (minit roots).hist ∧ G = (minit roots).out` by
-      (gvs[sub_def, minit_def, FUN_EQ_THM]) >>
+      gvs[sub_def, minit_def, FUN_EQ_THM] >>
     `is_restore roots J G (minit roots)` by
       (gvs[] >> irule capture_restore >> simp[minv_init]) >>
     `r = minit roots` by metis_tac[is_restore_unique] >> simp[]) >>
-  rpt gen_tac >> strip_tac >> rpt gen_tac >> strip_tac >>
-  rename1 `mstep l s s2` >>
-  Cases_on `sub J G s`
+  rpt gen_tac >> strip_tac >> strip_tac >> gvs[] >>
+  conj_asm1_tac >- metis_tac[minv_step] >>
+  rpt gen_tac >> strip_tac >>
+  Cases_on `sub J G a'`
   >- (first_x_assum drule_all >> strip_tac >> simp[] >>
       irule (CONJUNCT2 (SPEC_ALL RTC_RULES_RIGHT1)) >> metis_tac[]) >>
-  `minv roots s` by (irule reach_minv >> simp[reach_def, msteps_def]) >>
-  `∃J' G'. sub J' G' s ∧ local roots J' G' ∧ consistent J' G' ∧
-           J' (vat_of l) = s.hist (vat_of l) ∧ G' (vat_of l) = s.out (vat_of l) ∧
+  `∃J' G'. sub J' G' a' ∧ local roots J' G' ∧ consistent J' G' ∧
+           J' (vat_of l) = a'.hist (vat_of l) ∧ G' (vat_of l) = a'.out (vat_of l) ∧
            ∀r'. is_restore roots J' G' r' ⇒
                 ∃r. mstep l r' r ∧ is_restore roots J G r` by
     (Cases_on `l` >> simp[vat_of_def]
      >- (drule_all peel_inj >> strip_tac >> qexistsl_tac [`J`,`G'`] >> simp[])
      >- (drule_all peel_emt >> strip_tac >> qexistsl_tac [`J`,`G'`] >> simp[])
      >- (drule_all peel_dlv >> strip_tac >> qexistsl_tac [`J'`,`G`] >> simp[])) >>
-  drule is_restore_exists >> strip_tac >>
-  rename1 `is_restore roots J' G' r1` >>
-  first_x_assum drule >> strip_tac >>
-  `r' = r` by metis_tac[is_restore_unique] >> gvs[] >>
+  `∃r1. is_restore roots J' G' r1` by metis_tac[is_restore_exists] >>
+  `∃r0. mstep l r1 r0 ∧ is_restore roots J G r0` by metis_tac[] >>
+  `r0 = r` by metis_tac[is_restore_unique] >> gvs[] >>
   first_x_assum (qspecl_then [`J'`,`G'`,`r1`] mp_tac) >> simp[] >> strip_tac >>
   conj_tac
   >- (irule (CONJUNCT2 (SPEC_ALL RTC_RULES_RIGHT1)) >> metis_tac[]) >>
   irule (SRULE [msteps_def] msteps_slide) >>
-  qexistsl_tac [`r1`,`l`,`s`] >> gvs[is_restore_def]
+  qexistsl_tac [`r1`,`l`,`a'`] >> gvs[is_restore_def]
+QED
+
+(* A local consistent cut of a reachable state restores to a reachable
+   state, and the state the cut was taken from is reachable from it. *)
+Theorem cut_reachable:
+  reach roots (s:'r sys) ∧
+  sub J G s ∧ local roots J G ∧ consistent J G ∧ is_restore roots J G r ⇒
+  reach roots r ∧ msteps r s
+Proof
+  rw[reach_def, msteps_def] >> metis_tac[cut_reachable_gen]
 QED
 
 (* The restore of a cut that is not consistent is not a state of the system:
