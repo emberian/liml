@@ -7,10 +7,13 @@ A session exposes one demand or return per step, including outstanding remote ca
 from dataclasses import dataclass, field
 
 from .interaction_net import InteractionNet, host_admission
+from . import scoped_family_session
+from .scoped_family_session import FamilyWait
 from .operation_program import (
-    OperationProgram, OperationAnswer, OperationCall, OperationCursor, OperationReturn,
-    decode_value, encode_value, freeze_value, value_type,
+    FamilyAnswer, OperationProgram, OperationAnswer, OperationCall, OperationCursor, OperationReturn,
+    decode_value, encode_value, freeze_value, reply_type, value_type,
 )
+from .scoped_family import carrier_type, family_words, is_family, plain_type_words, read_family
 from .vat import Refused
 
 
@@ -21,11 +24,7 @@ def _nat(x):
 
 
 def _type_words(t):
-    if t == "Nat":
-        return (0,)
-    if t == "Bool":
-        return (1,)
-    return (2, *_type_words(t[1]), *_type_words(t[2]))
+    return family_words(t) if is_family(t) else plain_type_words(t)
 
 
 def _pair(x, y):
@@ -54,6 +53,10 @@ class Operation:
     serial: int
     argument: object
     result: object
+
+    def __post_init__(self):
+        object.__setattr__(self, "argument", value_type(self.argument))
+        object.__setattr__(self, "result", reply_type(self.result))
 
     @property
     def method(self):
@@ -84,12 +87,14 @@ def decode_export(words):
         except StopIteration as error:
             raise Refused("incomplete scoped export") from error
 
-    def typ():
+    def typ(reply=False):
         tag = word()
         if tag in (0, 1):
             return ("Nat", "Bool")[tag]
         if tag == 2:
             return ("Pair", typ(), typ())
+        if tag == 3 and reply:
+            return read_family(word, typ)
         raise Refused("invalid type in scoped export")
 
     tag = word()
@@ -99,7 +104,7 @@ def decode_export(words):
         tag = word()
     if tag != 1:
         raise Refused("unknown scoped export")
-    op = Operation(Address(word(), word()), word(), typ(), typ())
+    op = Operation(Address(word(), word()), word(), typ(), typ(reply=True))
     end = object()
     if next(data, end) is not end:
         raise Refused("trailing words in scoped export")
@@ -139,6 +144,11 @@ class CallReceipt:
 
 
 @dataclass(frozen=True)
+class FamilyCallReceipt(CallReceipt):
+    proof: scoped_family_session.FamilyProof
+
+
+@dataclass(frozen=True)
 class Completion:
     value: object
     rows: tuple
@@ -157,9 +167,12 @@ class _Handler:
 class OperationFabric:
     """Separate vats share an ordered word-event fabric and a trusted name allocator."""
 
-    def __init__(self, kernel, *, authorize, admission=host_admission, permit=lambda route: True):
+    def __init__(self, kernel, *, authorize, admission=host_admission, permit=lambda route: True,
+                 family_facts=lambda invocation: (), family_checked=lambda required, present: None):
         self.kernel = kernel
         self.authorize = authorize
+        self.family_facts = family_facts
+        self.family_checked = family_checked
         self.net = InteractionNet(permit, origin="operation-fabric", admission=admission)
         self.vats = {}
         self.declarations = set()
@@ -231,13 +244,20 @@ class OperationFabric:
         if sender.fabric is not self or receiver.fabric is not self or any(r not in sender.evidence for r in rows):
             raise Refused("the sending vat does not hold this evidence")
         for row in rows:
-            bound = self._history[row].binding
-            self._grant("evidence", sender.address, receiver.address, bound.operation, bound)
+            self._relay_grant(sender.address, receiver.address, row)
         sent = self._deliver(sender.address, receiver.address, "evidence", _row_packet((), rows))
         admitted = _read_rows(sent.words, 0)
         receiver.evidence.update(admitted)
         receiver.imports.append(sent)
         return admitted
+
+    def _relay_grant(self, sender, receiver, row):
+        receipt = self._history[row]
+        bound = receipt.binding
+        self._grant("evidence", sender, receiver, bound.operation, bound)
+        if isinstance(receipt, FamilyCallReceipt) and receipt.proof.family != bound.operation.result:
+            current = scoped_family_session.edition_binding(bound, receipt.proof.family)
+            self._grant("evidence", sender, receiver, current.operation, current)
 
 
 class OperationVat:
@@ -247,14 +267,19 @@ class OperationVat:
         self.evaluations = []
         self._declarations = self._epoch = self._next_call = 0
 
-    def _check_environment(self, code, values, operations):
-        if set(values) != set(code.input_types) or set(operations) != set(code.operation_types):
-            raise Refused("source input or operation environment has the wrong domains")
+    def _check_operations(self, code, operations):
+        if set(operations) != set(code.operation_types):
+            raise Refused("source operation environment has the wrong domain")
         for k, binding in operations.items():
             if not isinstance(binding, Binding) or binding not in self.known:
                 raise Refused("a lexical operation lacks an imported binding")
             if code.operation_types[k] != (binding.operation.argument, binding.operation.result):
                 raise Refused("a lexical operation disagrees with its parameter/reply type")
+
+    def _check_environment(self, code, values, operations):
+        if set(values) != set(code.input_types):
+            raise Refused("source input environment has the wrong domain")
+        self._check_operations(code, operations)
         for k, value in values.items():
             encode_value(code.input_types[k], value)
 
@@ -308,7 +333,7 @@ class OperationVat:
                 binding_name = node["bind"]
                 if not isinstance(binding_name, str) or not binding_name:
                     raise Refused("a declaration needs a lexical name")
-                op = Operation(self.address, self._declarations, value_type(node["argument"]), value_type(node["reply"]))
+                op = Operation(self.address, self._declarations, node["argument"], node["reply"])
                 self.fabric._grant("declare", self.address, self.address, op)
                 self._declarations += 1
                 self.fabric.declarations.add(op)
@@ -322,18 +347,14 @@ class OperationVat:
                     raise Refused("an installed handler needs a lexical name")
                 self.fabric._live(op)
                 code = OperationProgram.from_source(node["handler"])
-                if code.input_types.get(arg) != op.argument or code.result_type != op.result:
+                if code.input_types.get(arg) != op.argument or code.result_type != carrier_type(op.result):
                     raise Refused("handler argument or result disagrees with the declaration")
                 links = {k: names[k] for k in code.operation_types if k in names}
                 captured = {k: values[k] for k in code.input_types if k != arg and k in values}
                 if set(code.input_types) - {arg} != set(captured):
                     raise Refused("the installed handler needs all lexical value captures")
                 captured = {k: freeze_value(code.input_types[k], v) for k, v in captured.items()}
-                if (set(links) != set(code.operation_types) or
-                        any(not isinstance(b, Binding) or b not in self.known
-                            or code.operation_types[k] != (b.operation.argument, b.operation.result)
-                            for k, b in links.items())):
-                    raise Refused("handler's captured operation is absent or has a different type")
+                self._check_operations(code, links)
                 bound = Binding(op, self.address, self._epoch)
                 self.fabric._grant("install", op.issuer, self.address, op, bound)
                 self._epoch += 1
@@ -357,7 +378,8 @@ class OperationVat:
     def execute(self, program, **environment):
         session = self.start(program, **environment)
         while session.done is None:
-            session.step()
+            if isinstance(session.step(), FamilyWait):
+                raise Refused("a dependent return needs witnesses; use a resumable session")
         return session.done
 
 
@@ -371,6 +393,8 @@ class _Frame:
     via: Invocation | None = None
     answers: list = field(default_factory=list)
     children: list = field(default_factory=list)
+    parked: FamilyWait | None = None
+    alias: str | None = None
 
 
 class Session:
@@ -399,7 +423,9 @@ class Session:
         self._cursors[key] = frame, count, state
         return state.call if isinstance(state, OperationCursor) else state
 
-    def step(self):
+    def step(self, edition=None):
+        if edition is not None and (self.done is not None or self.frames[-1].parked is None):
+            raise Refused("selecting a new edition requires a parked family return")
         if self.done is not None:
             return self.done
         frame = self.frames[-1]
@@ -420,8 +446,7 @@ class Session:
                         _pair(binding.provider.branch, binding.epoch), op.method, encoded_arg)
             inherited = tuple(self.journal)
             for row in inherited:
-                old = fabric._history[row].binding
-                fabric._grant("evidence", vat.address, binding.provider, old.operation, old)
+                fabric._relay_grant(vat.address, binding.provider, row)
             # Reserve the addressed occurrence only once the evidence can be sent.
             vat._next_call += 1
             out = fabric._deliver(vat.address, binding.provider, "call", _row_packet(question, inherited))
@@ -430,7 +455,8 @@ class Session:
             provider = fabric.vats[binding.provider]
             admitted = _read_rows(out.words, 7)
             provider.evidence.update(admitted)
-            self.frames.append(_Frame(provider, handler.code, inputs, handler.operations, admitted, via))
+            self.frames.append(_Frame(provider, handler.code, inputs, handler.operations, admitted, via,
+                                      alias=observation.operation))
             return via
         if not isinstance(observation, OperationReturn):
             raise Refused("unknown resident observation")
@@ -445,18 +471,38 @@ class Session:
         row = (*via.question, encode_value(op.result, observation.value))
         nested = tuple(self.journal[len(frame.initial):])
         for old_row in nested:
-            old = fabric._history[old_row].binding
-            fabric._grant("evidence", vat.address, parent.vat.address, old.operation, old)
-        home = fabric._deliver(vat.address, parent.vat.address, "return", _row_packet(row, nested))
+            fabric._relay_grant(vat.address, parent.vat.address, old_row)
+        packet = _row_packet(row, nested)
+        family = is_family(op.result)
+        if family:
+            if not fabric.kernel.admits(via.question, row):
+                raise Refused("the candidate family result differs from the saved request")
+            checked = scoped_family_session.judge(fabric, via, frame.parked, edition, row, tuple(self.journal))
+            if isinstance(checked, FamilyWait):
+                frame.parked = checked
+                return checked
+            current, assessment = checked
+            packet += (len(assessment.proof), *assessment.proof)
+        home = fabric._deliver(vat.address, parent.vat.address, "return", packet)
         row = tuple(home.words[:8])
-        enclosed = _read_rows(home.words, 8)
+        end = 9 + 8 * home.words[8]
+        enclosed = _read_rows(home.words[:end] if family else home.words, 8)
         if not fabric.kernel.admits(via.question, row):
             raise Refused("the resident returned an answer outside the saved request")
         fabric._resolve(via.binding)
-        receipt = CallReceipt(via, row, home, tuple(frame.children))
+        value = decode_value(op.result, row[-1])
+        rows = (*enclosed, row)
+        if family:
+            proof = scoped_family_session.receive(fabric, via, frame.alias, current, row, tuple(self.journal), enclosed,
+                                                  assessment, home.words[end:])
+            receipt = FamilyCallReceipt(via, row, home, tuple(frame.children), proof)
+            answer = FamilyAnswer(value, rows, proof)
+        else:
+            receipt = CallReceipt(via, row, home, tuple(frame.children))
+            answer = OperationAnswer(value, rows)
         parent.children.append(receipt)
         self.journal.append(row)
-        parent.answers.append(OperationAnswer(decode_value(op.result, row[-1]), (*enclosed, row)))
+        parent.answers.append(answer)
         self.frames.pop()
         del self._cursors[id(frame)]
         fabric._history[row] = receipt
