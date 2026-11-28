@@ -17,7 +17,9 @@ def _state(store, branch):
 
 
 def witness_guard(store, row):
-    from . import clock_port, clock_section
+    from . import clock_port, clock_section, section_repair
+    if "shared_route" in row:
+        section_repair.require(store, row)
     if "clock_choice" in row:
         clock_port.require_obligation(store, row)
     if "section_route" in row:
@@ -27,12 +29,14 @@ def witness_guard(store, row):
 def _cut_reader(store, graph, rows, prepared):
     from functools import partial
     from . import clock_port, clock_section, environment_fiber_store, environment_history, environment_knowledge
-    from . import environment_observation, environment_questions, observation_arena, section_view
+    from . import environment_observation, environment_questions, generative_vat, observation_arena, section_repair, section_view
     # Each method family shares its replay cache across aliases in this evaluation.
     bindings = {
         "clock_port": partial(clock_port.bind, store, graph, cache={}),
         "clock_section": partial(clock_section.bind, store, graph, cache={}),
         "section_view": partial(section_view.bind, store, graph, cache={}),
+        "section_repair": partial(section_repair.bind, store, graph, cache={}),
+        "generative": partial(generative_vat.bind, store, graph, cache={}),
         "family": partial(environment_fiber_store.bind, store, graph, cut_reader=_cut_reader, cache={}),
         "historical": partial(environment_history.bind, store, graph, cache={}),
         "knowledge": partial(environment_knowledge.bind, store, graph),
@@ -52,10 +56,15 @@ def _cut_reader(store, graph, rows, prepared):
             methods[name] = method
             continue
         if isinstance(row, dict):
-            fields(row, ["query", "argument", "root", "claim"], ["ask", "carry", "row_maps", "clock_choice", "section_route"])
+            fields(row, ["query", "argument", "root", "claim"], ["ask", "carry", "row_maps", "clock_choice", "section_route", "shared_route"])
             address = graph.address(row["query"], row["argument"])
             if address[0] not in graph.leaves or graph.signatures[address[0]][1] != "Nat":
                 raise Refused("a Candle primitive query must return the chosen natural witness")
+            if "shared_route" in row:
+                fields(row["shared_route"], ["world", "root"])
+                if graph.signatures[address[0]][0] != clock_port.PAIR:
+                    raise Refused("a shared route requires a quoted receiving class")
+                debts[address] = row
             if "clock_choice" in row:
                 fields(row["clock_choice"], ["world", "root"])
                 if graph.signatures[address[0]][0] != clock_port.PAIR:
@@ -185,11 +194,13 @@ def _candidate(store, req, old, *, prepared=None):
 def confirm_cut(store, state):
     # Most evidence names immutable roots. Survey game methods also cite a
     # mutable owner ticket, which must survive until this result is committed.
-    from . import clock_port, clock_section, observation_arena, section_view
+    from . import clock_port, clock_section, generative_vat, observation_arena, section_repair, section_view
     observation_arena.check_consumed(store, state, {"survey_game": observation_arena.KIND,
                                                    "clock_port": clock_port.KIND, "clock_choice": clock_port.KIND,
-                                                   "clock_section": clock_section.KIND, "section_route": clock_section.KIND})
+                                                   "clock_section": clock_section.KIND, "section_route": clock_section.KIND,
+                                                   "shared_route": section_repair.KIND, "section_repair": section_repair.KIND})
     section_view.check_consumed(store, state)
+    generative_vat.confirm_cut(store, state)
 
 
 def seal(store, state, root):

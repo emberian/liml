@@ -69,6 +69,9 @@ class Store:
             raise
 
     def close(self):
+        worker = getattr(self, "_section_view_worker", None)
+        if worker is not None:
+            worker.close()
         self.db.close()
 
     @contextmanager
@@ -531,6 +534,9 @@ class Store:
     def turn(self, req):
         if not isinstance(req, dict) or not isinstance(req.get("op"), str):
             raise ValueError("expected a request object")
+        from . import generative_vat
+        if req["op"] in generative_vat.OPS:
+            return generative_vat.handle(self, req)
         if req["op"].endswith("-environment-query") or req["op"] == "publish-environment-witness":
             from . import environment_store
             return environment_store.handle(self, req)
@@ -547,6 +553,9 @@ class Store:
         if req["op"] in ("export-clock-section", "install-clock-section", "align-clock-section"):
             from . import clock_section_transfer
             return clock_section_transfer.handle(self, req)
+        if req["op"] == "publish-section-repair":
+            from . import section_repair
+            return section_repair.publish(self, req)
         if req["op"] == "publish-section-view":
             from . import section_view
             return section_view.publish(self, req)

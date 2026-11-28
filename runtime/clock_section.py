@@ -144,20 +144,26 @@ def basis(proof):
     return int(digest({k: v for k, v in proof.items() if k not in ("route", "hops")}), 16)
 
 
+def selected_class(section, position):
+    if nat(position) >= len(section["labels"]):
+        raise Refused("route endpoint is outside the rooted clock")
+    rep = section["labels"][position]
+    return next(row for row in section["classes"] if row["representative"] == rep)
+
+
+def basis_rows(section, cell, seed):
+    return [(i, row) for i, row in enumerate(cell["rows"]) if basis(section["proofs"][row[2]]) == seed]
+
+
 def route_obligation(previous, current, old_position, address):
     """Price only the available itineraries of the actual archived source proof."""
     pos, handle = sequence(address, "receiving route request", 2)
     token, seed = (nat(v) for v in sequence(handle, "saved proof handle", 2))
-    def cell(section, at):
-        if nat(at) >= len(section["labels"]):
-            raise Refused("route endpoint is outside the rooted clock")
-        rep = section["labels"][at]
-        return next(row for row in section["classes"] if row["representative"] == rep)
-    past, future = cell(previous, old_position), cell(current, pos)
+    past, future = selected_class(previous, old_position), selected_class(current, pos)
     original = next((ref for _, _, ref in past["rows"] if int(ref, 16) == token), None)
     if original is None or basis(previous["proofs"][original]) != seed:
         raise Refused("the original section did not expose the named proof and origin")
-    eligible = [ref for _, _, ref in future["rows"] if basis(current["proofs"][ref]) == seed]
+    eligible = [row[2] for _, row in basis_rows(current, future, seed)]
     if not eligible or original in eligible:
         raise Refused("the current section has no outstanding route selection for that proof")
     key = digest(["choose-clock-route/1", digest(previous), digest(current), old_position, address, eligible])
@@ -208,8 +214,7 @@ def bind(store, graph, row, cache):
             answer = (True, ordinal) if ordinal is not None else (False, 0)
         elif method == "reroute":
             seed, choice = arg[1]
-            candidates = [(i, int(ref, 16)) for i, (_, _, ref) in enumerate(c["rows"])
-                          if basis(item["proofs"][ref]) == seed]
+            candidates = [(i, int(row[2], 16)) for i, row in basis_rows(item, c, seed)]
             answer = (True, candidates[choice]) if choice < len(candidates) else (False, (0, 0))
         else:
             n = arg[1][0] if method in ("step", "step-world") else arg[1]
