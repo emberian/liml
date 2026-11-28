@@ -1,5 +1,6 @@
 """Replay the field turns accepted by this custodian at their recorded cuts."""
 from calculus.check import check
+from calculus.framed_future import certified_field
 from calculus.notation import fields, nat
 from . import field_provenance, field_store, growing_requests, json_words, observed_run
 from .capsule_store import first_event, packed
@@ -108,19 +109,33 @@ def audit(store, branch, state, req):
 def future(store, req):
     """Check an archived forecast or author one at an open, journaled revision."""
     cut = growing_requests.current_cut(store)
-    if "archive" in req:
+    if "archive" in req and "branch" not in req and "revision" not in req:
         fields(req, ["op", "archive"])
         outcome = check(dict(req, facts=cut["facts"]), kernel=store.kernel)
         return dict(outcome, cut_version=cut["version"])
-    fields(req, ["op", "branch", "revision", "arity", "slots", "certificate"])
+    donor = "archive" in req
+    inputs = ["archive"] if donor else ["arity", "slots", "certificate"]
+    fields(req, ["op", "branch", "revision", *inputs])
     branch, revision = nat(req["branch"]), nat(req["revision"])
+    pin = dict(world=store.world, branch=branch, revision=revision)
     state = store.state(decimal_text(branch))
     if state.get("kind") != "fields":
         raise ValueError("framed futures require a field branch")
     _, archive = replay(store, decimal_text(branch), state, at_revision=revision)
     if archive is None:
         raise ValueError("the branch has no open field checkpoint at that revision")
-    claim = {k: req[k] for k in ("op", "arity", "slots", "certificate")}
-    outcome = check(dict(claim, facts=cut["facts"], field=archive), kernel=store.kernel)
-    return dict(outcome, cut_version=cut["version"],
-                pin=dict(world=store.world, branch=branch, revision=revision))
+    claim = {k: req[k] for k in ["op", *inputs]}
+    if not donor:
+        claim["field"] = archive
+    outcome = check(dict(claim, facts=cut["facts"]), kernel=store.kernel)
+    if donor and outcome["status"] != "malformed":
+        actual = certified_field(outcome["archive"])
+        if actual != archive:
+            offset = next((i for i, (a, b) in enumerate(zip(archive, actual)) if a != b),
+                          min(len(archive), len(actual)))
+            mismatch = dict(offset=offset, expected_length=len(archive), actual_length=len(actual),
+                            expected=archive[offset] if offset < len(archive) else None,
+                            actual=actual[offset] if offset < len(actual) else None)
+            return dict(op=req["op"], backend=outcome["backend"], status="frame-mismatch", accepted=False,
+                        archive=outcome["archive"], mismatch=mismatch, cut_version=cut["version"], pin=pin)
+    return dict(outcome, cut_version=cut["version"], pin=pin)

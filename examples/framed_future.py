@@ -33,6 +33,33 @@ def claim(branch, certificate):
             "slots": [{"var": 0}], "certificate": certificate}
 
 
+def overlapping_histories(mesh, conversion):
+    # At revisions 0 and 2 the visible question is Nat. Feeding back the
+    # archive's first two words makes the shorter archive an exact suffix.
+    schema = {"return": {"type": "Nat", "term": {"lit": 0}}}
+    for _ in range(3):
+        schema = {"read": {"type": "Nat", "then": schema}}
+    branch = 50
+    opening = mesh.invoke(SENDER, {"op": "start-fields", "branch": branch, "conversion": conversion,
+                                   "schema": schema})
+    before = opening["archive"]
+    request = {"op": "verify-framed-future", "branch": branch, "arity": 0, "slots": [],
+               "certificate": {"uniform": {"seed": [], "branches": []}}}
+    question = {"event": {"field": "Nat"}, "unpaid": []}
+    expect(mesh.invoke(SENDER, dict(request, revision=0)), "uniform", descriptor=question)
+    for revision, value in enumerate(before[:2]):
+        after = mesh.invoke(SENDER, {"op": "supply-field", "branch": branch,
+                                     "revision": revision, "value": value})["archive"]
+    if len(after) != len(before) + 2 or after[-len(before):] != before:
+        raise ValueError("the two prefixes should have strictly overlapping encodings")
+    newer = expect(mesh.invoke(SENDER, dict(request, revision=2)), "uniform", descriptor=question)
+    donor = {"op": "verify-framed-future", "branch": branch, "archive": newer["archive"]}
+    expect(mesh.invoke(SENDER, dict(donor, revision=2)), "uniform", descriptor=question)
+    refused = expect(mesh.invoke(SENDER, dict(donor, revision=0)), "frame-mismatch", mismatch={
+        "offset": 1, "expected": 0, "actual": 2, "expected_length": len(before), "actual_length": len(after)})
+    return {"question": question["event"], "revisions": [0, 2], "mismatch": refused["mismatch"]}
+
+
 def capture(directory):
     directory.mkdir(parents=True, exist_ok=True)
     if any((directory / f"{w}.sqlite").exists() for w in (SENDER, RECEIVER)):
@@ -104,7 +131,9 @@ def capture(directory):
             expect(mesh.invoke(RECEIVER, portable), "conversion-blocked", cause=blocked["cause"], archive=blocked["archive"])
             donor = expect(mesh.invoke(SENDER, portable), row["certificate"], cut_version=1)
             row["source_during_revocation"] = donor["status"]
-    return {"sensor": {"issuer": RECEIVER, "root": 81, "value": measurement["value"]}, "histories": outputs}
+        overlap = overlapping_histories(mesh, conversion)
+    return {"sensor": {"issuer": RECEIVER, "root": 81, "value": measurement["value"]},
+            "histories": outputs, "overlapping_histories": overlap}
 
 
 def resume(directory):

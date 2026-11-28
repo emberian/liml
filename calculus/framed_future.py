@@ -24,3 +24,10 @@ def framed_future_verdict(packet, reply):
         return dict(accepted=False, status="conversion-blocked", cause=cause,
                     archive=packet[2 + 3 * packet[1]:])
     return future_verdict(packet, reply)
+
+
+def certified_field(archive):
+    """Read the field suffix after opcode 38 has certified the archive's framing."""
+    proof_size_at = 3 + archive[2]
+    field_at = proof_size_at + 1 + archive[proof_size_at]
+    return archive[field_at:]
