@@ -32,7 +32,7 @@ data Reply (A : Type) : Type where
   ok : A → Reply A
   blocked : Issue → Reply A
 
-private
+module ReplayAlgebra where
   mapReply : ∀ {A B} → (A → B) → (Issue → Issue) → Reply A → Reply B
   mapReply f _ (ok x) = ok (f x)
   mapReply _ e (blocked why) = blocked (e why)
@@ -104,6 +104,8 @@ private
     (f : (q : Σ[ b ∈ Bool ] (enabled b ≡ true)) → A (fst q)) →
     handler {enabled} {A} (λ h → f (false , h)) (λ h → f (true , h)) ≡ f
   handler-η f = funExt λ { (false , h) → refl ; (true , h) → refl }
+
+open ReplayAlgebra
 
 module At (Addr Cut Subject : Type) (live : Cut → Addr → Subject → Bool → Bool) where
   sig = Model.boolean Addr
