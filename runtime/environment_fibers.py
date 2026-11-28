@@ -16,17 +16,22 @@ from .environment_queries import LeafAnswer
 from .vat import Refused
 
 
+def _manifest(cases):
+    manifest = {}
+    for label, alternatives in cases.items():
+        proofs = tuple(sorted(nat(p) for p in alternatives))
+        if len(set(proofs)) != len(proofs):
+            raise Refused("duplicate proof in a case")
+        manifest[nat(label)] = proofs
+    return manifest
+
+
 class ProofFamily:
     """An immutable finite fiber of actual proofs at each observer case."""
 
     def __init__(self, environment, cases, offers, *, max_stage):
         nat(max_stage)
-        manifest = {}
-        for label, alternatives in cases.items():
-            proofs = tuple(sorted(nat(p) for p in alternatives))
-            if len(set(proofs)) != len(proofs):
-                raise Refused("duplicate proof in a case")
-            manifest[nat(label)] = proofs
+        manifest = _manifest(cases)
         required = {proof for proofs in manifest.values() for proof in proofs}
         if required != set(offers) or any(type(p) is not int for p in offers):
             raise Refused("each listed proof needs its own receiving interpretation")
@@ -55,11 +60,35 @@ class ProofFamily:
                 if body["kind"] == "query-derivation/1":
                     pending.append(body["conclusion"])
                     pending.extend(body["premises"])
+        self._install(environment.source_id, manifest, statements, judgments)
+
+    def _install(self, source, manifest, statements, judgments):
+        self.source = source
         self.cases = MappingProxyType(manifest)
         self.statements = MappingProxyType(statements)
         self._judgments = MappingProxyType(judgments)
-        self.reference = int(digest({"kind": "environment-proof-family/1", "source": environment.source_id,
+        self.reference = int(digest({"kind": "environment-proof-family/1", "source": source,
                                      "cases": sorted(manifest.items())}), 16)
+
+    def with_cases(self, cases):
+        """Classify a subset of these already checked alternatives at an owner-chosen cut."""
+        manifest = _manifest(cases)
+        roots = {p for proofs in manifest.values() for p in proofs}
+        if not roots <= self.statements.keys():
+            raise Refused("case names a proof outside the receiving admission")
+        judgments, todo = {}, list(roots)
+        while todo:
+            ref = todo.pop()
+            if ref in judgments:
+                continue
+            judgments[ref] = self._judgments[ref]
+            row = self.resolve(ref)
+            if row["kind"] == "query-derivation/1":
+                todo.append(row["conclusion"])
+                todo.extend(row["premises"])
+        view = ProofFamily.__new__(ProofFamily)
+        view._install(self.source, manifest, {p: self.statements[p] for p in roots}, judgments)
+        return view
 
     def resolve(self, reference):
         if nat(reference) not in self._judgments:
