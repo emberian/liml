@@ -452,8 +452,8 @@ class InteractionNet:
                     value = not value
         self._emit(name, value)
 
-    def advance(self):
-        """Apply one FIFO batch, emitting patches and leaving new messages pending."""
+    def advance(self, *, delivered=None):
+        """Apply one FIFO batch. Optionally collect its admitted reactions in order."""
         batch, self._queue = self._queue, []
         self.turn += 1
         for i, event in enumerate(batch):
@@ -499,6 +499,8 @@ class InteractionNet:
                         self._emit(r.sink, machine.ticket(self.origin))
                     elif machine is None:
                         self._compute(r.sink, r.slot, occurrence=occurrence)
+                    if delivered is not None:
+                        delivered.append(event)
         patches, self._patches = self._patches, []
         return patches
 
