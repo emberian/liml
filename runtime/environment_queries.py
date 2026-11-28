@@ -206,9 +206,7 @@ class QueryNetwork:
         nodes, reused = {}, {}
         judgments = _Judgments(prior_judgments)
 
-        def visit(address):
-            if address in nodes:
-                return nodes[address]
+        def evaluate_node(address):
             name, argument = address
             if name in self.leaves:
                 answer = read(name, argument)
@@ -222,7 +220,7 @@ class QueryNetwork:
                 node = self._node(address, value, (), (), origin, nodes, judgments)
             elif name in self.citations:
                 child = self.citations[name][0], argument
-                value = self._cited(name, visit(child))
+                value = self._cited(name, (yield child))
                 node = self._node(address, value, [child], (), (), nodes, judgments)
             else:
                 old = previous.get(address)
@@ -232,7 +230,7 @@ class QueryNetwork:
                 while isinstance(cursor, OperationCursor):
                     child = self.address(cursor.call.operation, cursor.call.argument)
                     calls.append(child)
-                    supplied = visit(child)
+                    supplied = yield child
                     if supplied.value is None:
                         break
                     if (old is not None and prefix + 1 < len(old.cursors)
@@ -246,10 +244,23 @@ class QueryNetwork:
                 value = None if isinstance(cursor, OperationCursor) else cursor.value
                 node = self._node(address, value, calls, cursors, (), nodes, judgments)
                 reused[address] = prefix
-            nodes[address] = node
             return node
 
-        visit(root)
+        # Definitions can be deep. Each suspended generator owns precisely
+        # one call frame and asks for its next dependency on demand.
+        stack = [(root, evaluate_node(root))]
+        supplied = None
+        while stack:
+            address, frame = stack[-1]
+            try:
+                child = frame.send(supplied)
+            except StopIteration as returned:
+                supplied = nodes[address] = returned.value
+                stack.pop()
+            else:
+                supplied = nodes.get(child)
+                if supplied is None:
+                    stack.append((child, evaluate_node(child)))
         return QueryImage(self, root, nodes, reused, judgments.current)
 
     def open(self, archive):

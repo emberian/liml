@@ -532,8 +532,14 @@ class Store:
     def turn(self, req):
         if not isinstance(req, dict) or not isinstance(req.get("op"), str):
             raise ValueError("expected a request object")
+        if req["op"].endswith("-environment-query"):
+            from . import environment_store
+            return environment_store.handle(self, req)
         if req["op"] == "fork-scoped-client":
             return scoped_store.fork_client(self, req)
+        if req["op"] == "publish-scoped-map-audit":
+            from . import scoped_map_audit
+            return scoped_map_audit.publish(self, req)
         if req["op"] == "step-scoped":
             return scoped_store.step(self, req)
         if req["op"] == "deliver-scoped-ground":
