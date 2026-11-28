@@ -22,6 +22,12 @@ How many readings are enough? Fix an old reply and discard every channel undefin
 
 An undefined readout can distinguish two candidates from the program's point of view. Only an actual numerical report can be submitted. A suggested channel has at least one possible report that leaves a nonempty, strictly smaller candidate set. Some candidates may have no defined reading on that channel. [Discriminator laws](hol/dependentCoordinateFiberScript.sml)
 
+## What a saved continuation can recover
+
+Consider two histories in which request 7 returned a callback value and request 8 later returned 99. The pushed warrant, current cut and entire latest receipt agree. A continuation can still branch on the earlier callback. In the checked example its value can be any natural number. The authored readout `DCPField 4 10` recovers it from the preceding named receipt. For a continuation that looks up that value in a partial table, the public view suffices exactly when all retained values give the same lookup result, including an absent entry. [Executable two-hop histories and readouts](hol/coordinateHistoryProgramsScript.sml)
+
+For any finite roster, the observer can be compiled into a program over the receiver’s view exactly when histories with equal visible documents agree on its result. When one view combines histories with *m* different results, a sender-side program can supply a local number and a receiver-side program can use it to reconstruct the result. Exactly *m* different numbers are necessary and sufficient in that fiber, provided the sender’s document determines the view and the result. These are guarantees for observing the saved computation. Resuming the full typed request through opcode 34 additionally requires a unique old reply and the current evidence for its return. [Observer compiler](hol/dependentCoordinateDescentScript.sml) · [Minimum authored discriminator](hol/dependentCoordinateRepairScript.sml)
+
 ## Who vouches for a measurement
 
 For channel `c`, sealed image `I` and observed number `v`, the receiver's fact table must contain `(4 + c, coordinate_key(I), v)`. A trusted custodian decides which instrument statements to admit. The readout program maps possible old replies to instrument values. The live fact supplies evidence of which value the instrument actually reported. Programs and history supplied by the chart's author do not themselves mint that evidence.
