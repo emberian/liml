@@ -2,18 +2,20 @@
 module InteractionFeedbackInstant where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Foundations.HLevels using (isSetRetract; isSetΠ; isPropΠ; isContrΠ; isContrRetract; isOfHLevelRespectEquiv)
+open import Cubical.Foundations.HLevels using (isSetRetract; isSet→; isSetΠ; isPropΠ; isContrΠ; isContrRetract; isOfHLevelRespectEquiv)
 open import Cubical.Foundations.Equiv.Base using (_≃_)
-open import Cubical.Foundations.Equiv using (invEquiv; propBiimpl→Equiv)
+open import Cubical.Foundations.Equiv using (invEq; invEquiv; propBiimpl→Equiv)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
-open import Cubical.Data.Bool using (Bool; true; false; not; true≢false; false≢true; isSetBool; _≟_)
+open import Cubical.Data.Bool using (Bool; true; false; not; _or_; true≢false; false≢true; isSetBool; _≟_)
 open import Cubical.Data.List.Base using (List; []; _∷_; length)
 open import Cubical.Data.List.Properties using (discreteList)
 open import Cubical.Data.Nat.Base using (ℕ; zero; suc)
-open import Cubical.Relation.Nullary using (Dec; Discrete; Discrete→isSet; yes; no)
+open import Cubical.Relation.Nullary using (Dec; Stable; StableΠ; Dec→Stable; isPropDec; Discrete; Discrete→isSet; yes; no)
 open import Cubical.Data.Sigma.Properties using (Σ≡Prop)
 open import Cubical.Data.Unit.Base using (Unit; tt)
 open import Cubical.Data.Empty.Base using (⊥) renaming (rec to absurd)
+open import Cubical.Data.Empty.Properties using (isProp⊥)
+open import Cubical.HITs.PropositionalTruncation as PT using (∥_∥₁; ∣_∣₁; squash₁)
 import LiteralOmniscience as Omni
 open import ResidentProtocol using (Signature)
 open import InteractionMachine using (Live; Wire; offer; react; attach; publish; route; rewire)
@@ -228,3 +230,87 @@ module GlobalDecision where
   solver→WLPO decide seq with decide (at-depth seq)
   ... | yes s = yes (solution→zeros seq s)
   ... | no reject = no (λ vanishes → reject (zeros→solution seq vanishes))
+
+  -- A depth is bad if some word of exactly that length fails its local check.
+  badAt : (List Bool → Bool) → ℕ → Bool
+  badAt b zero = b []
+  badAt b (suc n) = badAt (λ h → b (false ∷ h)) n or badAt (λ h → b (true ∷ h)) n
+
+  clearLevels : {b : List Bool → Bool} → (∀ h → b h ≡ false) → ∀ n → badAt b n ≡ false
+  clearLevels all zero = all []
+  clearLevels all (suc n) = cong₂ _or_ (clearLevels (λ h → all (false ∷ h)) n)
+                                      (clearLevels (λ h → all (true ∷ h)) n)
+
+  orLeft : ∀ a b → a or b ≡ false → a ≡ false
+  orLeft false _ p = refl
+  orLeft true  _ p = p
+
+  orRight : ∀ a b → a or b ≡ false → b ≡ false
+  orRight false _ p = p
+  orRight true  _ p = absurd (true≢false p)
+
+  atWord : (b : List Bool → Bool) (h : List Bool) → badAt b (length h) ≡ false → b h ≡ false
+  atWord b [] p = p
+  atWord b (false ∷ h) p = atWord (λ t → b (false ∷ t)) h (orLeft _ _ p)
+  atWord b (true  ∷ h) p = atWord (λ t → b (true  ∷ t)) h (orRight _ _ p)
+
+  -- The local checks carry witnesses; choosing a passing word reconstructs
+  -- its witness directly even when a fiber has multiple inhabitants.
+  private
+    bad : ∀ {ℓ} {A : Type ℓ} → Dec A → Bool
+    bad (yes _) = false
+    bad (no _)  = true
+
+    recover : ∀ {ℓ} {A : Type ℓ} (d : Dec A) → bad d ≡ false → A
+    recover (yes x) _ = x
+    recover (no _) p = absurd (true≢false p)
+
+    certify : ∀ {ℓ} {A : Type ℓ} (d : Dec A) → A → bad d ≡ false
+    certify (yes _) _ = refl
+    certify (no n) x = absurd (n x)
+
+  decHistoryΠ : ∀ {ℓ} {A : List Bool → Type ℓ} → Omni.SequenceWLPO →
+    ((h : List Bool) → Dec (A h)) → Dec ((h : List Bool) → A h)
+  decHistoryΠ omn d with omn (badAt (λ h → bad (d h)))
+  ... | yes p = yes λ h → recover (d h) (atWord _ h (funExt⁻ p (length h)))
+  ... | no np = no λ s → np (funExt (clearLevels (λ h → certify (d h) (s h))))
+
+  decLocal : (f : Bool → Bool) → Dec (Fixed f)
+  decLocal f with classifyFixed f
+  ... | noFixed none  = no none
+  ... | oneFixed one  = yes (fst one)
+  ... | bothFixed two = yes (invEq two false)
+
+  WLPO→solver : Omni.SequenceWLPO → (f : Gate) → Dec (Solution f)
+  WLPO→solver omn f with decHistoryΠ omn (λ h → decLocal (f h))
+  ... | yes section = yes (assemble section)
+  ... | no reject = no (λ s → reject (localize s))
+
+  -- Canonical local choices extract a solution even from double negation.
+  -- The result need not agree with a particular solution inside a truncation.
+  stable : (f : Gate) → Stable (Solution f)
+  stable f nn = assemble (StableΠ (λ h → Dec→Stable (decLocal (f h)))
+                                  (λ reject → nn (λ s → reject (localize s))))
+
+  choose : {f : Gate} → ∥ Solution f ∥₁ → Solution f
+  choose {f} t = stable f (λ reject → PT.rec isProp⊥ reject t)
+
+  -- Testing mere solvability is proposition-valued. This gives an actual
+  -- equivalence of principles even when the original gate has many solutions.
+  Verdict = (f : Gate) → Dec ∥ Solution f ∥₁
+
+  decide-from-verdict : Verdict → (f : Gate) → Dec (Solution f)
+  decide-from-verdict test f with test f
+  ... | yes t = yes (choose t)
+  ... | no reject = no (λ s → reject ∣ s ∣₁)
+
+  verdict-from-WLPO : Omni.SequenceWLPO → Verdict
+  verdict-from-WLPO omn f with WLPO→solver omn f
+  ... | yes s = yes ∣ s ∣₁
+  ... | no reject = no (PT.rec isProp⊥ reject)
+
+  solvability≃WLPO : Verdict ≃ Omni.SequenceWLPO
+  solvability≃WLPO = propBiimpl→Equiv
+    (isPropΠ λ _ → isPropDec squash₁)
+    (isPropΠ λ p → isPropDec (isSet→ isSetBool p Omni.all-false))
+    (λ test → solver→WLPO (decide-from-verdict test)) verdict-from-WLPO
