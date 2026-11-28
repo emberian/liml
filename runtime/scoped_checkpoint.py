@@ -178,3 +178,23 @@ def advance(kernel, image, replay_policy, live_policy):
     turn = _step(fabric, session)
     successor = dict(image, turns=[*image["turns"], turn])
     return successor, _copy(turn)
+
+
+def edit_client(kernel, image, program, replay_policy):
+    """Install a different waiting caller over the exact same issued events.
+
+    The setup and source of every installed operation, including the active
+    method, stay pinned. The client may change its body at its original
+    interface. Replay compares the whole public traffic, open calls and grants.
+    """
+    _restore(kernel, image, replay_policy)
+    current = image["source"]["client"]
+    old = OperationProgram.from_source(current["program"])
+    new = OperationProgram.from_source(program)
+    if (old.input_types != new.input_types or old.operation_types != new.operation_types
+            or old.result_type != new.result_type):
+        raise Refused("the edited client changes its declared interface")
+    client = dict(current, program=new.source())
+    edited = dict(image, source=dict(image["source"], client=client))
+    _restore(kernel, edited, replay_policy)
+    return edited
