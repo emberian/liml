@@ -56,3 +56,11 @@ Hard items still open, in programme order. A milestone counts only if it closes 
 ## T4. Theorems as values across vats
 
 11. Not started. Needs item 7 (Candle's REPL uses Eval) and item 10.
+
+## The display
+
+12. `hol/display`, `hol/displayProg`, `hol/displayc`, `display/`: the compositor vat. What is proved and what
+    is open is root `OPEN.md` item O21. Proof-level notes: `display_vat_frame` goes through
+    `host_prog_mrun`; the resume theorem is `vat_tree_resume` at `display_prog` with `display_prog_safe`
+    from the inferencer. `hol/net/interactionNetScript.sml` is a link to `hol/interactionNetScript.sml` so
+    that `deep/` builds it without building `hol/`.

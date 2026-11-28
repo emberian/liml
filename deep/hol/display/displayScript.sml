@@ -1633,3 +1633,51 @@ Proof
     gvs[inv_def, same_screen_def, wf_compose]) >>
   gvs[inv_def]
 QED
+
+(* An input event is delivered to at most one resident: the display does
+   not broadcast.  (What that resident then does, such as asking for a
+   rewire, is its own turn, taken by drain.) *)
+Theorem event_one_delivery:
+  LENGTH (SND (handle_event st ev)) ≤ 1
+Proof
+  Cases_on `ev` >> simp[handle_event_def, route_def] >>
+  rpt (CASE_TAC >> simp[])
+QED
+
+(* ... and handling the event itself steps no resident and creates or
+   changes no wire (peer, epoch, cursor, value): every surface afterwards
+   is a surface from before with the same wire.  Only a resident's reply,
+   admitted by the wire, or a rewire can do that. *)
+Definition same_wires_def:
+  same_wires (sc : surface list) sc' ⇔
+    ∀t'. MEM t' sc' ⇒ ∃t. MEM t sc ∧ t.sid = t'.sid ∧ t.wire = t'.wire
+End
+
+Theorem same_wires_refl[simp]:
+  same_wires sc sc
+Proof
+  rw[same_wires_def] >> metis_tac[]
+QED
+
+Theorem same_wires_move_s:
+  same_wires sc (move_s i x y sc)
+Proof
+  rw[same_wires_def, move_s_def, MEM_MAP] >> qexists_tac `s` >> rw[]
+QED
+
+Theorem same_wires_raise_s:
+  same_wires sc (raise_s i stamp sc)
+Proof
+  rw[same_wires_def, raise_s_def] >> Cases_on `find_s i sc` >> gvs[] >>
+  TRY (imp_res_tac find_s_MEM >> qexists_tac `x` >> simp[] >> NO_TAC) >>
+  gvs[MEM_FILTER] >> metis_tac[]
+QED
+
+Theorem event_keeps_residents:
+  handle_event st ev = (st',dl) ⇒
+  st'.res = st.res ∧ same_wires st.scene st'.scene
+Proof
+  Cases_on `ev` >> rw[handle_event_def] >>
+  gvs[AllCaseEqs(), set_scene_def, same_wires_move_s, same_wires_raise_s] >>
+  TRY (PairCases_on `d`) >> gvs[same_wires_move_s, same_wires_raise_s]
+QED

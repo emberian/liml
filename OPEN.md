@@ -236,11 +236,40 @@ machine of O9.
 ## O21. A display in verified code
 Status: open
 
-Nothing in the tree draws from verified code. Closing this means a compositor as a resident of the one vat
-with theorems about the bytes it emits: after any sequence of events the frame equals drawing every
-resident's state from scratch; a click reaches the top-most resident whose region contains the point and
-changes no other resident's state; a withdrawn route delivers nothing afterwards. The same statements about
-a pure HOL model alone do not close it.
+Narrowed. `deep/display` runs: a compositor as a resident of the one vat (`display_prog`, compiled in the
+logic for x64 and arm8), with clicks, keys, a click that rewires a surface to another resident, revocation,
+moving and raising, and kill and resume across machines (`deep/display/README.md`). Proved about that
+program (`display_vat_frame`, `display_arm8_x64_resume` and the theorems of `deep/hol/display`): after any
+journal the frame is the painter's composition of the scene; a press reaches exactly the unrevoked peer of
+the surface visible at that cell; redraw by damage equals full redraw; an update from before a rewire is
+refused for ever; a revoked resident is sent nothing and is not stepped.
+
+Still open, hardest first:
+
+1. **Residents are inside the compositor.** The four residents are data in the compositor's state
+   (`res_step`). The message formats for residents in other vats exist (`enc_ev`, record kinds 2 and 4) and
+   deliveries to an unknown id are emitted, but nothing is proved or run with a second vat. Closing it means
+   the display is the panel of `deep/screenshot`'s board, and a capture at a consistent cut restores screen
+   and routing (O20).
+2. **The frame is the wires, not the residents.** `compose` draws each wire's last admitted view. "The frame
+   equals drawing every resident's state from scratch" needs: every surface whose peer is an unrevoked
+   built-in resident shows `res_view` of that resident's state at the end of a turn. Not proved; it is false
+   while a resident is revoked, which is the intended meaning of revocation.
+3. **Culling.** Every surface is composited and no resident is asked for a view except at attach (kind 5).
+   Wanted: only residents with a visible cell are asked, with a theorem that the frame is the same.
+   `damage` already gives the rectangles; `visible` gives the predicate.
+4. **The board is not the worker's.** The wire is `interactionNet`'s `icell`, admitted by `ireceive` and
+   reinstalled by `iinstall` directly. It is not `ws_step`, so the worker's `wire_*` theorems and its
+   snapshot do not cover it; `rewired_route_never_reappears` and `revoked_stays_silent` are proved here
+   instead. One board, not two (O17).
+5. **The terminal is a model.** `screen_follows` is about a grid applying cell writes. That the bytes of
+   `render_op` make a terminal do those writes is trusted. A byte-level terminal model with
+   `term (render ops) = FOLDL put` would move the trust to three escape sequences.
+6. **Only a terminal.** No framebuffer, image file or browser canvas. Cells are a glyph and a colour.
+7. **Views are one row per update message** (60 payload bytes), and a pointer event is one message of 8
+   bytes. Larger views need chunking or a wider record.
+8. Fuel: `drain` makes at most 64 deliveries per input event and leaves the rest pending. No theorem says
+   the pending queue empties.
 
 ## O22. Outputs exactly once
 Status: open
