@@ -548,6 +548,11 @@ class Store:
             if req["op"] == "publish-scoped-observation":
                 return scoped_observation.publish(self, req)
             return scoped_observation.verify_publication(self, req)
+        if req["op"] in ("publish-scoped-observation-join", "verify-scoped-observation-join"):
+            from . import scoped_observation_join
+            if req["op"] == "publish-scoped-observation-join":
+                return scoped_observation_join.publish(self, req)
+            return scoped_observation_join.verify_publication(self, req)
         if req["op"] == "step-scoped":
             return scoped_store.step(self, req)
         if req["op"] == "deliver-scoped-ground":

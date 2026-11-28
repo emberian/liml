@@ -48,21 +48,34 @@ def _origin(records, identity):
     raise Refused('the addressed proof receipt is unavailable at the observation cut')
 
 
+def _recorded(store, root, kind, registration):
+    prior = store.one('SELECT content FROM roots WHERE id=?', root)
+    if prior is not None and (prior.get('kind') != kind or prior.get('registration') != registration):
+        raise Refused('immutable root already has a different publication')
+    return prior
+
+
+def _state_at(store, branch, ticket):
+    state = store.state(branch)
+    if state.get('kind') != 'scoped' or packed(scoped_store.ticket(store, branch, state)) != packed(ticket):
+        raise Refused('stale or foreign scoped observation ticket')
+    return state
+
+
+def _record(store, branch, root, req, publication):
+    store.db.execute('INSERT INTO roots VALUES (?,?)', (root, packed(publication)))
+    store.db.execute('INSERT INTO scoped_observation_roots VALUES (?,?,?,?)',
+                     (branch, digest(req['ticket']), root, digest(publication)))
+    store.event(branch, op=req['op'], root=req['root'], registration=publication['registration'])
+
+
 def publish(store, req):
     fields(req, REQUEST)
     branch, root = decimal_text(nat(req['branch'])), decimal_text(nat(req['root']))
     registration = digest(req)
 
-    def previous():
-        prior = store.one('SELECT content FROM roots WHERE id=?', root)
-        if prior is not None and (prior.get('kind') != 'scoped-observation' or prior['registration'] != registration):
-            raise Refused('immutable root already has a different publication')
-        return prior
-
     def snapshot():
-        state = store.state(branch)
-        if state.get('kind') != 'scoped' or packed(scoped_store.ticket(store, branch, state)) != packed(req['ticket']):
-            raise Refused('stale or foreign scoped observation ticket')
+        state = _state_at(store, branch, req['ticket'])
         target = ground._subject(store, branch, state, req['fact'])
         rule = ground.rule_for(state['live_policy'], req['fact'][:2])
         record = _origin(origins.eligible(store, branch, state, req['fact'], rule['provider']), req['origin'])
@@ -72,7 +85,7 @@ def publish(store, req):
         return state, item, record
 
     with store.transaction(read=True):
-        prior = previous()
+        prior = _recorded(store, root, 'scoped-observation', registration)
         if prior is not None:
             return prior
         state, item, record = snapshot()
@@ -83,33 +96,38 @@ def publish(store, req):
     common.verify(**record['claim'], witness=item['fact'][2], certificate=record['proof'])
     certificate = observed_fiber.prove(_scope(item), old, new)
     with store.transaction():
-        prior = previous()
+        prior = _recorded(store, root, 'scoped-observation', registration)
         if prior is not None:
             return prior
         _, current, _ = snapshot()
         if packed(current) != packed(item):
             raise Refused('the receiving observation subject changed during publication')
         publication = dict(item, registration=registration, old_pairs=old, new_pairs=new, certificate=certificate)
-        store.db.execute('INSERT INTO roots VALUES (?,?)', (root, packed(publication)))
-        store.db.execute('INSERT INTO scoped_observation_roots VALUES (?,?,?,?)',
-                         (branch, digest(req['ticket']), root, digest(publication)))
-        store.event(branch, op=req['op'], root=req['root'], registration=registration)
+        _record(store, branch, root, req, publication)
     return publication
 
 
-def _verify_admitted(kernel, item, archive):
-    """The caller has opened an immutable seal in its local publication or import ledger."""
-    fields(item, (*SUBJECT, 'registration', 'old_pairs', 'new_pairs', 'certificate'))
+def require_anchor(item, archive):
     issuer = fields(item['issuer'], ('world', 'root'))
     world, root = nat(issuer['world']), nat(issuer['root'])
     ticket, image, lineage = item['ticket'], archive['image'], archive.get('lineage', [])
     scoped_lineage._ticket(ticket, lineage)
-    if (item['kind'] != 'scoped-observation' or ticket['world'] != world or archive['world'] != world
+    if (ticket['world'] != world or archive['world'] != world
             or archive['branch'] != ticket['branch'] or archive['revision'] != ticket['revision']
             or ticket['origin'] != archive['parent'] or ticket['image'] != digest(image)):
         raise Refused('observation does not name this independently opened parked image')
     if [root, digest(item)] not in archive.get('observations', []):
         raise Refused('the supplied observation was not published in this independent seal')
+
+
+def _verify_admitted(kernel, item, archive, *, verified_receipts=None):
+    """The caller has opened an immutable seal in its local publication or import ledger."""
+    fields(item, (*SUBJECT, 'registration', 'old_pairs', 'new_pairs', 'certificate'))
+    if item['kind'] != 'scoped-observation':
+        raise Refused('expected a scalar scoped observation')
+    require_anchor(item, archive)
+    ticket, image, lineage = item['ticket'], archive['image'], archive.get('lineage', [])
+    world, root = item['issuer']['world'], item['issuer']['root']
     request = {k: item[k] for k in REQUEST if k not in ('op', 'branch', 'root')}
     if digest(dict(request, op='publish-scoped-observation', root=root, branch=ticket['branch'])) != item['registration']:
         raise Refused('observation differs from its registered request')
@@ -138,15 +156,22 @@ def _verify_admitted(kernel, item, archive):
     old, new = _graphs(kernel, item, record, image)
     if packed([old, new]) != packed([item['old_pairs'], item['new_pairs']]):
         raise Refused('stored readings differ from resident execution at the archived cuts')
-    common.verify(**record['claim'], witness=fact[2], certificate=record['proof'])
+    if verified_receipts is None or item['origin'] not in verified_receipts:
+        common.verify(**record['claim'], witness=fact[2], certificate=record['proof'])
+        if verified_receipts is not None:
+            verified_receipts.add(item['origin'])
     return observed_fiber.verify(_scope(item), old, new, item['certificate'])
 
 
-def verify_publication(store, req):
-    fields(req, ('op', 'observation', 'seal'))
-    address = fields(req['seal'], ('world', 'branch', 'root'))
+def open_seal(store, address):
+    fields(address, ('world', 'branch', 'root'))
     with store.transaction(read=True):
         archive = origins._publication(store, scoped_store.pin(address))
         if archive is None:
             raise Refused('verification needs a locally published or independently imported scoped seal')
-    return _verify_admitted(store.kernel, req['observation'], archive)
+    return archive
+
+
+def verify_publication(store, req):
+    fields(req, ('op', 'observation', 'seal'))
+    return _verify_admitted(store.kernel, req['observation'], open_seal(store, req['seal']))
