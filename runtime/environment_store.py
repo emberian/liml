@@ -62,7 +62,7 @@ def _previous(req, state):
 
 
 def handle(store, req):
-    branch = decimal_text(nat(req["branch"]))
+    branch = decimal_text(nat(req.get("branch")))
     op = req["op"]
     if op in ("start-environment-query", "renew-environment-query"):
         if op == "start-environment-query":
@@ -121,4 +121,8 @@ def handle(store, req):
         else:
             raise Refused("unknown environment query operation")
     graph = QueryNetwork.from_source(store.kernel, archive["source"])
-    return graph.open(archive).resolve(req["reference"])
+    result = graph.open(archive).resolve(req["reference"])
+    with store.transaction(read=True):
+        if packed(_state(store, branch)["ticket"]) != packed(req["ticket"]):
+            raise Refused("environment query cut changed while reopening its evidence")
+    return result

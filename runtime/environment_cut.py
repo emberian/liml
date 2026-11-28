@@ -19,7 +19,8 @@ class TableQueryCut:
         selected = {}
         for (name, arg), target in pins.items():
             key = network.address(name, arg)
-            if name not in network.leaves or len(target) != 3 or any(type(n) is not int or n < 0 for n in target):
+            if (name not in network.leaves or not isinstance(target, (tuple, list)) or len(target) != 3
+                    or any(type(n) is not int or n < 0 for n in target)):
                 raise Refused("a query pin requires a primitive and a vat, table root and method")
             selected[key] = tuple(target)
         self.pins = MappingProxyType(selected)
