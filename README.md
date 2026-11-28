@@ -91,6 +91,14 @@ HOL4 has theorems about epochs, revocation and custody (`replaced_route_never_re
 - **Candle.** `candle/` holds two HOL Light scripts with eleven small lemmas and Python that generates goals for a Candle process. According to `candle/README.md` they were checked once on another machine. No HOL4 theorem from this repository is checked by Candle, and no theorem is a value inside a running program. This audit did not run Candle.
 - **A language.** There are 23 datatypes of terms, expressions or programs in the live tree ([LANGUAGES](LANGUAGES)). The metatheory above is spread over five of them. No typed language with functions is compiled to a worker.
 
+## Work in progress on other branches
+
+Two branches start on items in [OPEN.md](OPEN.md). Neither is merged, and neither was rebuilt or reviewed for this page; the descriptions below are taken from the branches' own documents.
+
+**`real/state-in-the-worker`** (O5 and O6, for one worker). One long-lived worker per graph holds the slot bindings, cursors, grants and custody heads that `runtime/interaction_net.py` holds here. Its documents state: a theorem that any sequence of calls computes the fold of the HOL step functions (`ws_threading`); a whole-program specification over standard input and output with the parser and loop inside the verified program (`main_whole_prog_spec`); and CakeML's `compile_correct` applied to machine code produced by the compiler evaluated inside HOL, for x64 and ARMv8 (`liveState_x64_replies`, `liveState_arm8_replies`). `tests/always_accept.py` there runs `reactive_view` and `membrane_interaction` against a build in which every check accepts, and both outputs change. Its `worker/README.md` lists what stays trusted: the loader and machine-configuration hypotheses, the C FFI, that replies are interleaved with requests, and that nothing is journalled. The other eleven workers are unchanged.
+
+**`deep/resume-by-replay`** (O8 and O9, starting over). A separate tree `deep/` that defines no language of its own and works over upstream CakeML's semantics. Its `deep/OPEN.md` states: resume by replay for programs without `Eval` is proved from upstream's interaction-tree compiler theorem (`resume_by_replay`), and the file itself says this follows from a short lemma about residuals and is not a new compiler result; a small vat program with a journal satisfies a crash-refinement theorem at the source level (`vat_prog_crash_refinement`); the binary comes from the compiler evaluated in HOL. A demonstration kills that program on one machine and resumes it on two others from its journal. Listed there as open: the link from the source-level theorem to the machine, type safety of the vat program, running out of memory, outputs repeated on replay, and `Eval`.
+
 ## Layout
 
 | Path | Contents |

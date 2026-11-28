@@ -1,0 +1,28 @@
+Baseline: commit 1392cbf4cfdfa61f9c8bfe0ad5f578970c80437d, cubical/ (928 modules), Agda 2.8.0, cubical v0.9.
+A module is listed only after failing alone, serially, with its dependencies already checked (exit 42 both in the
+4-worker pass and in the serial re-run).
+
+OWN FAILURES (2)
+GenerativeAnnotatedArchive
+  cubical/GenerativeAnnotatedArchive.agda:65.21-36: error: [NotInScope]
+  Not in scope: Trace.C.warrant   (when scope checking Trace.C.warrant)
+GenerativeRequestArchiveAlignment
+  cubical/GenerativeRequestArchiveAlignment.agda:41.76-99: error: [UnequalTerms]
+  AuthoredNormalizationPath.Model.route Key Ticket U.key Applied.Left.ρ i  !=  hcomp (doubleComp-faces (λ _ → PureLambdaDenotation.Model.eval Key Ticket U.key (GenerativeRequestAlignment.Model.Run.ρ ...
+  (full term in the box log logs/agda-serial/GenerativeRequestArchiveAlignment.log, line 2880 on)
+
+INHERITED FAILURES (3): the first error is in an imported module
+GenerativeAnnotatedClock            <- GenerativeAnnotatedArchive.agda:65.21-36 [NotInScope] Trace.C.warrant
+GenerativeWireArchive               <- GenerativeAnnotatedArchive.agda:65.21-36 [NotInScope] Trace.C.warrant
+GenerativeCheckedDispatchTransport  <- GenerativeRequestArchiveAlignment.agda:41.76-99 [UnequalTerms]
+
+KILLED AT CAP (module eventually passed)
+PurePresentation: reached through Resident.agda it was OOM-killed at the 40G cap (attempt 1) and at the 56G cap
+  (attempt 2), both runs with no GHC heap limit. Alone, 56G cap, +RTS -M50G: exit 0, 676.6 s, peak RSS 51,993,292 kB,
+  GHC maximum residency 32,840,885,864 bytes. Not tried: a heap limit below 50G.
+
+None of the 5 failing modules is in the import closure of Resident.agda (Resident.agda: exit 0).
+
+UNMODIFIED cubical/check.sh (= make cubical), warm tree, 40G cap: exit 42 after 3:08, peak RSS 1,282,728 kB.
+It stops in batch LimlCheck34 (of 116) on GenerativeAnnotatedArchive.agda:65.21-36 [NotInScope] Trace.C.warrant,
+so it never reaches the later batches or its final Resident.agda step.

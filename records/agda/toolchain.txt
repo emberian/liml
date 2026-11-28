@@ -1,0 +1,28 @@
+date            2026-11-28 (15:20-16:38 UTC)
+box             bb2 = dregg-build2, user build, Debian 13 x86-64 (Linux 6.12.107+deb13-cloud-amd64), 32 cores, 122 GB RAM
+lane dir        /srv/lanes/liml-clean  (tools/, src/, logs/)
+repo            https://github.com/emberian/liml, detached at 1392cbf4cfdfa61f9c8bfe0ad5f578970c80437d
+agda            "Agda version 2.8.0", official prebuilt static binary (GHC 9.8.2, optimise-heavily):
+                https://github.com/agda/agda/releases/download/v2.8.0/Agda-v2.8.0-linux.tar.xz
+                sha256 824081b8dcbe431289a50ac6bd83e451f390c51c3884ac7a8c4a5c0df2632faf
+                data dir written by `agda --setup`, used via Agda_datadir=/srv/lanes/liml-clean/tools/agda-data
+cubical         https://github.com/agda/cubical tag v0.9, commit b150186d2544e7efeddd31e5d14a8b9ecbb100f7,
+                library name cubical-0.9 (cubical.agda-lib)
+command         agda --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9
+                -i cubical cubical/<Module>.agda      (cwd = src/, each run under /usr/bin/time -v)
+containment     SWARM_MEM_MAX=<cap> SWARM_BUILD_TAG=liml-agda swarm-build <cmd>  (systemd scope, MemoryMax, no swap)
+caps used       Resident.agda attempt 1: 40G, OOM-killed in PurePresentation (scope memory peak 40G, 12m30s CPU)
+                Resident.agda attempt 2: 56G, OOM-killed in PurePresentation (scope memory peak 56G, 8m14s CPU)
+                PurePresentation.agda alone: 56G with +RTS -M50G -s: pass, peak RSS 51,993,292 kB, 11m17s
+                Resident.agda attempt 4: 40G, pass, peak RSS 5,128,352 kB, 17m38s (PurePresentation.agdai cached)
+                other 926 modules: 4 workers, 12G each, by dependency level (a level starts when the previous is done);
+                the 5 that failed were re-run serially at 12G
+                check.sh unmodified: 40G
+only the PurePresentation run had RTS options; every other run used the binary's defaults.
+
+--- branch follow-up, same clone, same toolchain, 2026-11-28 16:40-16:59 UTC ---
+repo            origin/clean/truthful detached at 3f8387f2e3540905b20e091a3ea3b0484309ddb3
+caps used       unmodified cubical/check.sh: 56G (warm; peak RSS 3,421,736 kB), no RTS options
+                330 live + 667 attic modules: 4 workers, 12G each, by dependency level; 5 attic failures re-run serially at 12G
+attic command   agda <same library flags> -i cubical -i attic/cubical attic/cubical/<Module>.agda
+warm state      .agdai files from the 1392cbf run were reused; 597 of them were moved with their sources into attic/cubical/

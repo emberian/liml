@@ -1,0 +1,120 @@
+## resident-attempt1-journal.txt
+Nov 28 15:20:26 dregg-build2 systemd[4188]: Started swarm-liml-agda-3597059.scope - /usr/bin/time -v /srv/lanes/liml-clean/tools/agda/agda --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9 -i cubical cubical/Resident.agda .
+Nov 28 15:32:51 dregg-build2 systemd[4188]: swarm-liml-agda-3597059.scope: A process of this unit has been killed by the OOM killer.
+Nov 28 15:32:54 dregg-build2 systemd[4188]: swarm-liml-agda-3597059.scope: Failed with result 'oom-kill'.
+Nov 28 15:32:54 dregg-build2 systemd[4188]: swarm-liml-agda-3597059.scope: Consumed 12min 30.585s CPU time, 40G memory peak.
+## resident-attempt2-journal.txt
+Nov 28 15:33:57 dregg-build2 systemd[4188]: Started swarm-liml-agda-3676100.scope - /usr/bin/time -v /srv/lanes/liml-clean/tools/agda/agda --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9 -i cubical cubical/Resident.agda .
+Nov 28 15:42:06 dregg-build2 systemd[4188]: swarm-liml-agda-3676100.scope: A process of this unit has been killed by the OOM killer.
+Nov 28 15:42:10 dregg-build2 systemd[4188]: swarm-liml-agda-3676100.scope: Failed with result 'oom-kill'.
+Nov 28 15:42:10 dregg-build2 systemd[4188]: swarm-liml-agda-3676100.scope: Consumed 8min 13.928s CPU time, 56G memory peak.
+## attempt 3 (PurePresentation alone, 56G cap, +RTS -M50G -s)
+start 2026-11-28T15:42:51Z
+swarm-build: swarm-liml-agda-3692654 cap=56G :: /usr/bin/time -v /srv/lanes/liml-clean/tools/agda/agda +RTS -M50G -s -RTS --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9 -i cubical cubical/PurePresentation.agda
+ 813,012,789,688 bytes allocated in the heap
+ 212,146,323,400 bytes copied during GC
+  32,840,885,864 bytes maximum residency (40 sample(s))
+      78,682,520 bytes maximum slop
+           50738 MiB total memory in use (1 MiB lost due to fragmentation)
+
+                                     Tot time (elapsed)  Avg pause  Max pause
+  Gen  0     195171 colls,     0 par   158.987s  159.343s     0.0008s    0.0270s
+  Gen  1        40 colls,     0 par   213.797s  213.821s     5.3455s    87.4339s
+
+  TASKS: 4 (1 bound, 3 peak workers (3 total), using -N1)
+
+  SPARKS: 0 (0 converted, 0 overflowed, 0 dud, 0 GC'd, 0 fizzled)
+
+  INIT    time    0.001s  (  0.001s elapsed)
+  MUT     time  301.911s  (299.532s elapsed)
+  GC      time  372.783s  (373.164s elapsed)
+  EXIT    time    0.002s  (  0.001s elapsed)
+  Total   time  674.697s  (672.697s elapsed)
+
+  Alloc rate    2,692,890,704 bytes per MUT second
+
+  Productivity  44.7% of total user, 44.5% of total elapsed
+
+	Command being timed: "/srv/lanes/liml-clean/tools/agda/agda +RTS -M50G -s -RTS --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9 -i cubical cubical/PurePresentation.agda"
+	User time (seconds): 647.46
+	System time (seconds): 31.18
+	Percent of CPU this job got: 100%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 11:16.64
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 51993292
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 27
+	Minor (reclaiming a frame) page faults: 12832316
+	Voluntary context switches: 47098
+	Involuntary context switches: 1872
+	Swaps: 0
+	File system inputs: 21984
+	File system outputs: 10192
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+exit=0
+end 2026-11-28T15:54:08Z
+## attempt 4 (Resident.agda, 40G cap, PurePresentation cached): time -v tail
+	Command being timed: "/srv/lanes/liml-clean/tools/agda/agda --no-default-libraries --library-file=/srv/lanes/liml-clean/tools/libraries --library=cubical-0.9 -i cubical cubical/Resident.agda"
+	User time (seconds): 1035.55
+	System time (seconds): 16.63
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 17:37.97
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 5128352
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 5282806
+	Voluntary context switches: 103850
+	Involuntary context switches: 5746
+	Swaps: 0
+	File system inputs: 59472
+	File system outputs: 316968
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+exit=0
+end 2026-11-28T16:12:02Z
+start 2026-11-28T15:54:24Z
+exit=0
+end 2026-11-28T16:12:02Z
+## unmodified cubical/check.sh on warm tree, 40G cap
+	Command being timed: "sh cubical/check.sh"
+	User time (seconds): 165.64
+	System time (seconds): 23.35
+	Percent of CPU this job got: 100%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:07.89
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1282728
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 8708103
+	Voluntary context switches: 33764
+	Involuntary context switches: 1801
+	Swaps: 0
+	File system inputs: 8
+	File system outputs: 37552
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 42
+exit=42
+end 2026-11-28T16:38:34Z
+start 2026-11-28T16:35:26Z
+exit=42
+end 2026-11-28T16:38:34Z

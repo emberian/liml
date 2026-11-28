@@ -1,0 +1,33 @@
+Branch clean/truthful at 3f8387f2e3540905b20e091a3ea3b0484309ddb3 (330 modules in cubical/, 667 in attic/cubical/),
+same clone and toolchain as the 1392cbf baseline, 2026-11-28 16:40-16:59 UTC.
+
+LIVE TREE (cubical/)
+unmodified cubical/check.sh (= make cubical), 56G cap: exit 0, 3:10.79 wall, peak RSS 3,421,736 kB, 42 batches + Resident.
+  WARM run: it type-checked 7 modules (GenerativeCompactHistory, GenerativeGuardedCertificate,
+  GenerativeGuardedCertificateWords, GenerativeGuardedPatch, GenerativeGuardedPatchCheck, GenerativeGuardedQueryService,
+  Resident) and loaded every other module from the .agdai files written at 1392cbf (Agda accepts an interface only if the
+  source hash matches). PurePresentation was not re-checked. A cold run of check.sh was NOT made; at 1392cbf the cold
+  PurePresentation check was OOM-killed at 40G and 56G without a GHC heap limit, and check.sh sets none.
+per module, 330 of 330 exit 0 (Resident.agda alone: 28.5 s, 2,631,064 kB). No failures.
+
+ATTIC (attic/cubical/), agda <library flags> -i cubical -i attic/cubical attic/cubical/<M>.agda
+662 of 667 exit 0. 5 exit 42 in the 4-worker pass and again alone, serially:
+
+OWN FAILURES (2)
+GenerativeAnnotatedArchive
+  attic/cubical/GenerativeAnnotatedArchive.agda:65.21-36: error: [NotInScope]  Not in scope: Trace.C.warrant
+GenerativeRequestArchiveAlignment
+  attic/cubical/GenerativeRequestArchiveAlignment.agda:41.76-99: error: [UnequalTerms]
+  AuthoredNormalizationPath.Model.route Key Ticket U.key Applied.Left.ρ i  !=  hcomp (doubleComp-faces ...
+
+INHERITED FAILURES (3)
+GenerativeAnnotatedClock            <- GenerativeAnnotatedArchive.agda:65.21-36 [NotInScope]
+GenerativeWireArchive               <- GenerativeAnnotatedArchive.agda:65.21-36 [NotInScope]
+GenerativeCheckedDispatchTransport  <- GenerativeRequestArchiveAlignment.agda:41.76-99 [UnequalTerms]
+
+These are the same 5 modules, with the same errors, that failed at 1392cbf. All 5 are in the attic; none is in the live
+tree, and no live module imports an attic module.
+
+Interface reuse: 597 .agdai files of moved modules were moved from cubical/ to attic/cubical/ before the run. Agda
+reused them: 76 of the 667 attic modules were type-checked afresh in the pass, the rest loaded from the moved interfaces.
+cubical/Transfer.agdai and cubical/GenerativeResident.agdai (sources deleted on the branch) were left in place.
