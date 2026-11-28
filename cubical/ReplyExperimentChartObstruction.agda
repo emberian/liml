@@ -2,15 +2,19 @@
 module ReplyExperimentChartObstruction where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Foundations.Equiv using (_≃_; fiber; _∙ₑ_; invEquiv; invEq; secEq)
+open import Cubical.Foundations.Equiv using (_≃_; fiber; _∙ₑ_; invEquiv; invEq; secEq; retEq; equivΠCod)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
+open import Cubical.Foundations.HLevels using (isContrRetract; isOfHLevelPath)
+open import Cubical.Data.Unit.Properties using (isContr→Iso2)
 open import Cubical.Foundations.Function using (2-Constant; 3-Constant)
 open import Cubical.Data.Empty.Base using (⊥; rec)
 open import Cubical.Data.Int using (ℤ; pos; 0≢1-ℤ)
+open import Agda.Builtin.Nat using (_==_)
+open import Cubical.Data.Bool.Base using (true; false; _and_)
 open import Cubical.Data.List.Base using ([]; _∷_)
 open import Cubical.Data.Nat.Base using (ℕ)
 open import Cubical.Data.Nat.Properties using (discreteℕ)
-open import Cubical.Data.Sigma using (_×_; Σ-cong-equiv-fst; fiberProjEquiv)
+open import Cubical.Data.Sigma using (_×_; Σ-cong-equiv-fst; fiberProjEquiv; Σ-contractSnd)
 open import Cubical.Data.Sum.Base using (inl; inr)
 open import Cubical.Relation.Nullary.Base using (yes; no)
 import Cubical.HITs.S1.Base as Circle
@@ -22,6 +26,7 @@ import ReplyExperimentChartSyntax as Syntax
 import ReplyExperimentChartPlays as Plays
 open import ReplyUniverse using (Words; registers)
 open import ReplyUniverseTyping using (Formed)
+import ReplyUniverseGrowth as G
 import ReplyUniverseCut as Cut
 import ReplyUniverseProjection as Projection
 import ReplyExperimentChartExample as Example
@@ -215,3 +220,80 @@ module ReceiptSeams where
 
   zero≠one : glued (pos 0) ≡ glued (pos 1) → ⊥
   zero≠one p = 0≢1-ℤ (distinguish {pos 0} {pos 1} p)
+
+-- For fixed constant local forecasts, every reachable diagonal execution
+-- can observe a based loop. The function space enforces naturality in
+-- paths of executions, even when the ground evidence has higher identity.
+module OverlapReads {u v} (U : Cover.Point → Type u) {V : Type v} (base : V) where
+  private module F = FixedLocals (λ x → U x → V)
+  local-pair : F.Locals
+  local-pair = (λ _ _ → base) , λ _ _ → base
+  Relative = fiber F.restrictions local-pair
+  DiagonalExecutions = Σ[ n ∈ ℕ ] U (n , n)
+
+  private
+    read-path : ∀ {x y} (q : x ≡ y) →
+      PathP (λ i → U (q i) → V) (λ _ → base) (λ _ → base) ≃ (U y → base ≡ base)
+    read-path {x} = J (λ y q → PathP (λ i → U (q i) → V) (λ _ → base) (λ _ → base) ≃ (U y → base ≡ base))
+      (isoToEquiv (iso (λ p u i → p i u) (λ f i u → f u i) (λ _ → refl) (λ _ → refl)))
+
+  abstract
+    classify : Relative ≃ (DiagonalExecutions → base ≡ base)
+    classify = F.relative local-pair ∙ₑ equivΠCod (λ n → read-path (Push.seamPath n))
+      ∙ₑ isoToEquiv (iso (λ h z → h (fst z) (snd z)) (λ k x u → k (x , u)) (λ _ → refl) (λ _ → refl))
+
+  vacant : (DiagonalExecutions → ⊥) → isContr Relative
+  vacant void = isContrRetract (classify .fst) (invEq classify) (retEq classify)
+    ((λ z → rec (void z)) , λ f → funExt λ z → rec (void z))
+
+  one : isContr DiagonalExecutions → Relative ≃ (base ≡ base)
+  one center = classify ∙ₑ isoToEquiv (isContr→Iso2 center)
+
+module Before = OverlapReads (λ x → Example.Prior.Future (Plays.words (Cover.encode x))) Circle.base
+module After = OverlapReads Example.FutureAt Circle.base
+
+before-contractible : isContr Before.Relative
+before-contractible = Before.vacant (λ { (n , u) → Example.prior-no-overlap n u })
+
+after-integers : After.Relative ≃ ℤ
+after-integers = After.one Example.diagonal-center ∙ₑ isoToEquiv Circle.ΩS¹Isoℤ
+
+-- This restriction follows the actual growth map on completed plays.
+-- Evaluating on a promoted play pulls the receiving seam back to the old
+-- cut. The prior relative section also specifies both local readbacks.
+module Change {u u′ v} {U : Cover.Point → Type u} {U′ : Cover.Point → Type u′}
+  {V : Type v} (base : V) (carry : (x : Cover.Point) → U x → U′ x) where
+  private
+    module O = OverlapReads U base
+    module N = OverlapReads U′ base
+
+  map-diagonal : O.DiagonalExecutions → N.DiagonalExecutions
+  map-diagonal (n , h) = n , carry (n , n) h
+
+  read-old : N.Relative → O.Relative
+  read-old g = invEq O.classify (λ z → N.classify .fst g (map-diagonal z))
+
+  computes : (g : N.Relative) (z : O.DiagonalExecutions) →
+    O.classify .fst (read-old g) z ≡ N.classify .fst g (map-diagonal z)
+  computes g z = funExt⁻ (secEq O.classify _) z
+
+private
+  grant : ∀ r k v → Projection.Allowed Projection.Swap.fs r k v → Example.Facts r k v
+  grant r k v h with (r == 13) and (k == 50) and (v == 47)
+  ... | true = refl
+  ... | false with (r == 13) and (k == 63) and (v == 1)
+  ...   | true = refl
+  ...   | false = h
+
+  module Growth = G.Along grant
+  module Promotion = Growth.Executions Projection.formation Projection.Swap.row Projection.swap-rows Example.env
+
+carry-reply : (x : Cover.Point) → Example.Prior.Future (Plays.words (Cover.encode x)) → Example.FutureAt x
+carry-reply x (rest , p , h) = rest , Promotion.promote p , Promotion.keep-words p ∙ h
+
+module Recut = Change Circle.base carry-reply
+
+-- Even after we fix the *particular* old gluing and its identification
+-- with the restriction, the exact space of new choices is one integer.
+new-obligation : (old : Before.Relative) → fiber Recut.read-old old ≃ ℤ
+new-obligation old = Σ-contractSnd (λ g → isOfHLevelPath 0 before-contractible _ old) ∙ₑ after-integers

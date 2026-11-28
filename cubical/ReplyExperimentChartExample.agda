@@ -2,14 +2,18 @@
 module ReplyExperimentChartExample where
 
 open import Cubical.Foundations.Prelude
+open import Cubical.Foundations.Equiv using (invEquiv)
+open import Cubical.Foundations.HLevels using (isOfHLevelRespectEquiv)
 open import Agda.Builtin.Nat using (_==_)
 open import Cubical.Data.Bool.Base using (Bool; false; true; _and_; _or_)
-open import Cubical.Data.Bool.Properties using (false≢true)
+open import Cubical.Data.Bool.Properties using (false≢true; isSetBool)
 open import Cubical.Data.Empty.Base using (⊥; rec)
 open import Cubical.Data.List.Base using ([]; _∷_)
 open import Cubical.Data.Nat.Base using (ℕ; zero; suc; _+_)
 open import Cubical.Data.Nat.Order using (_<_; <-asym; ¬m<m; ≤-refl)
 open import Cubical.Data.Sigma.Base using (_×_)
+open import Cubical.Data.Sigma.Properties using (Σ≡Prop)
+open import Cubical.Data.Sum.Base using (_⊎_; inl; inr)
 open import Cubical.Data.Unit.Base using (tt*)
 import Cubical.Data.Fin.Recursive.Base as Fin
 import ReplyUniverse as U
@@ -172,3 +176,37 @@ no-extension g l r = ¬m<m {m = 47} (subst (47 <_) (sym clash) ≤-refl)
   where
   clash : 47 ≡ 48
   clash = sym (l (47 , 0) diagFuture) ∙ r (0 , 47) diagFuture
+
+private
+  alternatives : (s t : Bool) → (s or t) ≡ true → (s ≡ true) ⊎ (t ≡ true)
+  alternatives false t h = inr h
+  alternatives true t h = inl refl
+
+  second : (s t : Bool) → (s and t) ≡ true → t ≡ true
+  second false t h = rec (false≢true h)
+  second true t h = h
+
+  diagonal-grant : (n : ℕ) → Facts 13 (n + 3) n → n ≡ 47
+  diagonal-grant n h with alternatives (((n + 3) == 50) and (n == 47)) _ h
+  ... | inl at47 = equal-nat n 47 (second ((n + 3) == 50) (n == 47) at47)
+  ... | inr later with alternatives (((n + 3) == 63) and (n == 1)) _ later
+  ...   | inl at1 = rec (false≢true (subst (λ v → Facts 13 (v + 3) v) (equal-nat n 1 (second _ _ at1)) h))
+  ...   | inr old = rec (false≢true (subst (λ v → Facts 13 (v + 3) v) (equal-nat n 88 (second-match _ _ old)) h))
+
+  Closed : ℕ → ℕ → Type
+  Closed a b = Σ[ rest ∈ U.Words ] E.F.Complete RP.receiver RP.Swap.row (a ∷ b ∷ rest)
+
+  -- The terminal instruction consumes no further fields. In the only
+  -- remaining case the sole non-unit evidence is the selected ground fact.
+  one-closed : (a b : ℕ) → isProp (Closed a b)
+  one-closed a b ([] , c) ([] , d) i = [] , tt* , tt* , (tt* , tt* , tt*) , fact-path i , (tt* , tt* , tt*) , tt*
+    where fact-path = isSetBool _ _ (snd (snd (snd c)) .fst) (snd (snd (snd d)) .fst)
+  one-closed a b ((_ ∷ _) , c) d = rec (lower (snd (snd (snd (snd c)))))
+  one-closed a b ([] , c) ((_ ∷ _) , d) = rec (lower (snd (snd (snd (snd d)))))
+
+one-future : (x : C.Point) → isProp (FutureAt x)
+one-future (a , b) = isOfHLevelRespectEquiv 1 (invEquiv (E.executable (a ∷ b ∷ []))) (one-closed a b)
+
+diagonal-center : isContr (Σ[ n ∈ ℕ ] FutureAt (n , n))
+diagonal-center .fst = 47 , diagFuture
+diagonal-center .snd (n , u) = Σ≡Prop (λ v → one-future (v , v)) (sym (diagonal-grant n (certify (n , n) u)))

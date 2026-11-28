@@ -9,7 +9,8 @@ open import Cubical.Foundations.Univalence using (pathToEquiv)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Data.Nat.Base using (ℕ)
 open import Cubical.Data.Nat.Properties using (isSetℕ)
-open import Cubical.Data.List.Base using (_++_)
+open import Cubical.Data.List.Base using (List; []; _∷_; _++_)
+import Cubical.Data.Fin.Recursive.Base as Fin
 open import Cubical.Data.List.Properties using (isOfHLevelList)
 open import Cubical.Data.Unit.Base using (Unit*; tt*)
 open import Cubical.Data.Sigma using (_×_; Σ≡Prop; Σ-cong-equiv-snd; ≃-×)
@@ -38,6 +39,24 @@ arrive-twice : ∀ {a b c} (r : Itinerary a b) (s : Itinerary b c) (x : C.Values
 arrive-twice home s x = refl
 arrive-twice (hop t r) s x = arrive-twice r s (C.act t x)
 
+-- The host can keep every intermediate row, even if substituting the
+-- experiment removes a term from its final numerical expression.
+trail : ∀ {a b} → Itinerary a b → C.Values a → List Words
+trail home x = E.words x ∷ []
+trail (hop t r) x = E.words x ∷ trail r (C.act t x)
+
+-- Keep the junction exactly once when splicing two retained histories.
+splice : List Words → List Words → List Words
+splice [] ys = ys
+splice (x ∷ []) ys = ys
+splice (x ∷ y ∷ xs) ys = x ∷ splice (y ∷ xs) ys
+
+trail-append : ∀ {a b c} (r : Itinerary a b) (s : Itinerary b c) (x : C.Values a) →
+  trail (r ▷ s) x ≡ splice (trail r x) (trail s (arrive r x))
+trail-append home s x = refl
+trail-append (hop t home) s x = refl
+trail-append (hop t (hop u r)) s x = cong (E.words x ∷_) (trail-append (hop u r) s (C.act t x))
+
 flatten : ∀ {a b} → Itinerary a b → C.Chart a b
 flatten {a} home = C.identity a
 flatten (hop t r) = C.compose t (flatten r)
@@ -45,6 +64,15 @@ flatten (hop t r) = C.compose t (flatten r)
 same-values : ∀ {a b} (r : Itinerary a b) (x : C.Values a) → C.act (flatten r) x ≡ arrive r x
 same-values home x = C.act-id x
 same-values (hop t r) x = C.act-compose t (flatten r) x ∙ same-values r (C.act t x)
+
+-- Shared projection with HOL4 fec_discarded_coordinate. The first stage
+-- certifies (8,13,21) and adds zero, the second drops that coordinate.
+discarded : Itinerary 1 1
+discarded = hop (C.var Fin.zero C.∷ C.check 8 13 21 0 C.∷ C.[])
+              (hop (C.var Fin.zero C.∷ C.[]) home)
+
+discarded-trace : (n : ℕ) → trail discarded (n C.∷ C.[]) ≡ (n ∷ []) ∷ (n ∷ 0 ∷ []) ∷ (n ∷ []) ∷ []
+discarded-trace n = refl
 
 module At {e} (Facts : ℕ → ℕ → ℕ → Type e) {Γ p} (d : Formed Γ p) (vs : Words)
           (env : Cut.At.C.Env Facts Γ (registers vs)) (past : Words) where
@@ -60,6 +88,10 @@ module At {e} (Facts : ℕ → ℕ → ℕ → Type e) {Γ p} (d : Formed Γ p) 
   authorize-flat : ∀ {a b} (r : Itinerary a b) → Supports r → A.Debt (flatten r)
   authorize-flat {a} home _ = A.identity-ok a
   authorize-flat (hop t r) (dt , ds) = A.composite-ok t (flatten r) (dt , authorize-flat r ds)
+
+  discarded-authorization : Supports discarded ≃ Facts 8 13 21
+  discarded-authorization = isoToEquiv (iso (λ z → fst (fst (snd (fst z))))
+      (λ h → (tt* , (h , tt*) , tt*) , (tt* , tt*) , tt*) (λ _ → refl) (λ _ → refl))
 
   split-support : ∀ {a b c} (r : Itinerary a b) (s : Itinerary b c) →
     Supports (r ▷ s) ≃ (Supports r × Supports s)
