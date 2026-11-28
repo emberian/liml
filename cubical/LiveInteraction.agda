@@ -4,6 +4,8 @@ module LiveInteraction where
 open import InteractionMachine public
 import InteractionSocket
 import InteractionArchive
+import InteractionCompilation
+import InteractionOccurrenceLive
 import InteractionLocality
 import InteractionDerivative
 import InteractionDerivativeCache
@@ -14,6 +16,8 @@ import InteractionFeedbackAsync
 
 module Socket = InteractionSocket.Socket
 module Portable = InteractionArchive.Portable
+module Compilation = InteractionCompilation
+module Occurrences = InteractionOccurrenceLive
 module Separate = InteractionLocality.Split
 module Edits = InteractionDerivative
 module Caches = InteractionDerivativeCache

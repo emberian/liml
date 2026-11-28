@@ -64,6 +64,7 @@ test-hol-programs:
 
 test: kernel test-hol-programs
 	$(PYTHON) -B -m unittest discover -s tests -v
+	$(PYTHON) -B -m unittest cake.interactionNetChecks
 	$(PYTHON) -B cluster/test_cluster.py -v
 
 proof:
