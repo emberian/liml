@@ -4,6 +4,8 @@ Run `python3 examples/reactive_view.py --interactive`. Try `click rail` twice, `
 
 ## Signals, events, and effects
 
+A scoped operation waiting for proof can publish its dependent reply family as a signal. A resident subscriber ranks the actual missing sites and sends an addressed edit back through the graph. The receiving vat checks the chosen site and may ask its pinned proof donor. [Scoped interactions](SCOPED-INTERACTIONS.md)
+
 Every endpoint declares a payload kind and a delivery mode. Text, naturals, booleans, natural-word vectors, provider names and route handles are distinct kinds. Connections require the complete signature to match.
 
 | Process | Input | Output and timing |

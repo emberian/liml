@@ -1,0 +1,42 @@
+# Observing a parked operation
+
+A resident can inspect the eight-word return of a scoped operation, read the nested calls that led to it, and choose which proof another vat should supply. The owner publishes the parked call as a signal. A subscriber sends a choice back as an event. The call stays suspended while the owner verifies a donor's answer.
+
+Run `python3 -B examples/scoped_interaction.py` with the project's native workers and Candle environment. Two branches display the same return value, 88. On the child, adopting a later edition exposes case 52, which asks for a witness of `Ground(32,8)` with value 89. A resident reads the child’s offer, selects that case, and routes the question to a third vat. Revoking the receiving rule prevents installation of the first answer. After a fresh issue and successful verification, the child uses its stored evidence to resume with both other vats offline. The parent completes independently. [Runnable example](examples/scoped_interaction.py)
+
+## The offer and the three edits
+
+`reopen-scoped` accepts `"residual":true`. The vat replays the captured invocation under its replay policy. At a family wait it returns the historic claims together with the unique required triples and today's missing triples, in first-use order. A locally verified donor payment applies to this parked edition. Selecting a later edition reopens the judgment using the receiver's standing grants. Two labelled cases may request one physical fact and still authorize different actions. A paid wait has an empty missing list. Spending its continuation takes a further turn.
+
+| Edit | Owner action |
+| --- | --- |
+| `RequestSite(case_id)` | Look up the case in the owner's current wait, check the grant for that site, resolve the pinned donor rule for every participating case, and send the exact outstanding question. A later `receive_scoped_ground` verifies the returned Candle proof. |
+| `AdoptEdition(name)` | Resolve the receiver's advertised name to the complete program. The new edition must strictly extend the original carrier and case sequence. Step the parked branch under that edition. |
+| `Resume()` | Retry the pending turn against the owner's current evidence. Missing evidence yields a waiting judgment. |
+
+The edit carries the complete published offer. It binds the world, branch, authority, image, complete family program, return row, nested journal, active sites, current grounds projection and applicable edition catalog. Before dispatch the owner requires agreement with its latest published offer and a fresh replayed reading. An edit from a sibling or from another visit to an identical screen can therefore be rejected. The graph checks routing and cursor admission, the action gate checks the specific selection, and the store compares its current ticket before changing the branch. [Control protocol](runtime/scoped_interaction_protocol.py) · [Owner adapter](runtime/scoped_interaction.py)
+
+## Authoring a subscriber
+
+```python
+ui = ScopedInteraction(mesh, net, owner, branch, name="survey",
+                       editions=[(edition_name, grown_family)], authorize=receiver_gate)
+policy = request_policy({"eq": [{"param": "site"}, 52]}, priority={"param": "index"})
+clerk = ScopedSubscriber.attach(net, "proof-clerk", ui.view, policy)
+ui.bind(clerk.output)
+
+ui.refresh()                 # Replay the owner and publish its current offer.
+ui.advance()                 # Admit the signal at the clerk.
+clerk.react(kernel)          # Run the authored program and enqueue its selection.
+deliveries = ui.advance()    # Receiver checks the addressed command.
+```
+
+The policy returns a pair consisting of eligibility and numeric priority. It can read the argument, result, active-case index, site, root, question, witness, active count and missing count. The actual return row followed by its reached journal is available as evidence. The subscriber ranks eligible sites by priority, then by original case order, and emits one request per distinct missing fact. Further `next_site=True` turns can request the remaining ranked facts. Capturing the subscriber and its graph together retains the program and which requests it has emitted. A rejected request can be retried explicitly through the owner interface. [Policy and subscriber](runtime/scoped_interaction_observer.py)
+
+Multiple scoped inlets on one graph share `advance_scoped(*inlets)`. It preserves the order of admitted events and uses each inlet's action grant. The embedding drives refresh and reaction at turn boundaries. Store reads, graph admission and the subsequent owner transaction are distinct operations. An authority change in between can refuse a previously offered action.
+
+## How a change of cut affects the observation
+
+Fix the parked row, journal and edition. Let `required` be the first occurrences of all reached ground triples. If the receiver withdraws a batch of facts and then supplies another batch, retain each member of `required` that was previously missing or was withdrawn, except those in the supplied batch. This computes the exact new debt in order, even when labels share a fact. Two updates compose by keeping the later supplies and those earlier supplies that survive the later withdrawal. Two cuts produce the same debt exactly when they agree on membership of every reached ground. [HOL4 residual and composition laws](hol/scopedInteractionResidualScript.sml)
+
+The owner implementation currently checks each distinct required triple with the native ground checker at refresh. For an already reached wait, the translated-worker theorem identifies those calls with the residual update and the verdict obtained by re-running the complete family. The interaction gate connects admitted routes to the address and ground checkers. Python, SQLite and the trusted vat transport handle scheduling, storage, and dispatch. [Native residual theorem](cake/scopedInteractionResidualExecutionScript.sml) · [Gate and translated workers](cake/scopedInteractionGateExecutionScript.sml)
