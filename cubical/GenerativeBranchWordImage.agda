@@ -37,7 +37,10 @@ words = 2 ∷ 5 ∷ 24 ∷ 6 ∷ 23 ∷ 6 ∷
   2 ∷ 5 ∷ 22 ∷ 6 ∷ 21 ∷ 6 ∷
   3 ∷ 5 ∷ 23 ∷ 6 ∷ 21 ∷ 6 ∷ []
 
-written : Wire.send (A.archive Branch.source) ≡ words
+authored : List ℕ
+authored = Wire.send (A.archive Branch.source)
+
+written : authored ≡ words
 written = refl
 
 check : Dec (Wire.Accepted R.cut words)

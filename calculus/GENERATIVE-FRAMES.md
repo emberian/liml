@@ -98,6 +98,30 @@ python3 -m calculus.generative_frame quote-roster grown-offer.json --replies 9 9
 
 A successful report starts with `[5,count]`, followed by five words per missing fact. Each row gives the port, key, ticket, a candidate reply that needs the fact, and the reason. Reason 0 identifies a lexical ticket, 1 the transported issue warrant, 2 a remote arriving reply and 3 its transport home. Here ticket 9 needs its remote grant. Ticket 10 needs its remote grant and the grant for ticket 11 back at home. Supplying all three allows either candidate to resume from the same saved offer. An empty candidate list yields `[5,0]` after the worker checks the offer. [Proofs and scope of the executable model](GENERATIVE-SEMANTICS.md)
 
+## Read a reply before deciding whether to ask again
+
+The branch program takes an ordinary reply, reads its warrant through an installed method, then either returns or issues a second ordinary request. Both branches reach physical cut 0. Their remaining interactions differ.
+
+```sh
+python3 -m calculus.generative_branch export cubical/GenerativeBranchWordImage.agda authored -o branch.json
+python3 -m calculus.generative_branch open branch.json calculus/examples/generative-branch-cut.json -o ask.json
+python3 -m calculus.generative_branch reply ask.json 1 -o read-true.json
+python3 -m calculus.generative_branch read read-true.json --grant 0 0 1
+```
+
+The last command returns `[8,0,1,0,0]`. Fork from the same ordinary request and supply a different independent reply:
+
+```sh
+python3 -m calculus.generative_branch reply ask.json 0 -o read-false.json
+python3 -m calculus.generative_branch read read-false.json --grant 0 0 0 -o second-ask.json
+python3 -m calculus.generative_branch history-debts second-ask.json --grant 0 0 1
+python3 -m calculus.generative_branch reply second-ask.json 1 --grant 0 0 0
+```
+
+The debt quote `[9,1,0,0,0]` asks for the one missing grant `(physical 0, key 0, warrant 0)`. This was the read that selected the branch. After paying it, the independent second reply yields `[8,0,0,0,1]`. Supplying only `--grant 0 0 1` on that same reply returns `[2]`; the earlier read has lost its authority. The `read` command supplies unit and consults the current grants. The method computes its branch using the previously delivered warrant.
+
+An ordinary offer begins with tag 6, a method-read offer with 7, and a terminal result with 8. The next four words give the physical cut, logical key, raw unit token (0) and warrant. A pending offer also contains the original cut, declarations, completed events and source. Subsequent commands can use just the offer and current grants on a machine with the native worker. `history-debts` covers completed reads; a newly pending read is charged when consumed. The quoted facts also allow the CLI to rederive the saved status header before displaying the quote. [Checked source archive](../cubical/GenerativeBranchWordImage.agda) · [Native replay and transfer](../cake/generativeDemandExecutionScript.sml)
+
 ## Source format
 
 | Field | Meaning |
