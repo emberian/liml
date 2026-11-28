@@ -23,6 +23,8 @@ Opening a checkpoint after any successfully transported prefix gives the same re
 
 Suppose three protocols receive the same historical question through three different flights. A transport that reads the first run's data can be followed by a transport that reads the last run's data. In that case an authored `then` program reproduces the second leg's outcome, including its final grounding obligations and any failure. More generally, a fused program must reproduce the two-stage computation at each field. The intermediate context can carry genuine information: in a checked one-field example, changing only its ground root changes both the final number and the proof demanded for it, while both endpoint contexts stay fixed. Retaining the middle checkpoint makes that information available to the second leg. [Composition theorem and obstruction](hol/fieldRegraftCompositionScript.sml)
 
+At the worker boundary, the middle run must actually yield an open field checkpoint with the mapped prefix. Under the same scope conditions, a direct regraft to the last run then returns exactly the same words as resuming through that checkpoint, at every final cut. This includes denials after an evidence revocation, ordered missing facts and the complete new checkpoint on success. [Full service composition](cake/fieldRegraftFusionScript.sml)
+
 ## What survives
 
 The worker rechecks the old open checkpoint against its historical cut. At the new cut, it checks the destination flight, every translated field and the next observable question or result. A copied number at a new ground address owes a new ground fact. A fact shared between old and new manifests is usable while it remains live. Merely appearing in the old receipt confers no current authority.
