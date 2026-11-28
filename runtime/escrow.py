@@ -92,21 +92,22 @@ def reserve(store, req):
     origin = fs.history(store, terms["history"])
     if not any(e["id"] == terms["anchor"] and e["group"] == terms["group"] for e in origin["events"]):
         raise ValueError("escrow anchor is outside its origin group")
-    grant = fs.grant(store, branch, key)
-    if not grant["active"] or fs.target(store, key) is not None:
+    epoch, _ = fs.grant(store, branch, key)
+    if fs.refusal(store, branch, key, epoch, 0)[0] is not None:
         raise ValueError("escrow requires an active grant on a fresh target")
     funds = balance(store, payer)
     if funds < ceiling:
         raise ValueError("insufficient free funds for escrow")
-    offer = dict(terms, epoch=grant["epoch"], status="open", accepted=None)
+    offer = dict(terms, epoch=epoch, status="open", accepted=None)
     store.db.execute("INSERT INTO escrow_offers VALUES (?,?)", (str(key), json.dumps(offer)))
     set_balance(store, payer, funds - ceiling)
-    store.event(str(branch), op="escrow-reserved", key=key, ceiling=ceiling, epoch=grant["epoch"])
+    store.event(str(branch), op="escrow-reserved", key=key, ceiling=ceiling, epoch=epoch)
     return offer
 
 
 def live_grant(store, offer):
-    return fs.grant(store, offer["branch"], offer["key"]) == {"active": True, "epoch": offer["epoch"]}
+    """Ask the worker whether the grant the offer was reserved under can still write its fresh target."""
+    return fs.refusal(store, offer["branch"], offer["key"], offer["epoch"], 0)[0] is None
 
 
 def candidate(store, branch, state, offer):
@@ -121,9 +122,10 @@ def candidate(store, branch, state, offer):
     i = value["witness"]
     if type(i) is not int or i not in proposal.get("holes", []):
         return None
-    if (proposal["key"] != offer["key"] or int(branch) != offer["branch"] or proposal["version"] != 0 or
-            fs.target(store, offer["key"]) is not None or
-            proposal["token"] != [store.world, int(branch), offer["key"], offer["epoch"]] or not live_grant(store, offer)):
+    # Two questions to the worker: is the reservation's grant still able to write a fresh
+    # target, and would this proposal's own token and base version be admitted now.
+    if (proposal["key"] != offer["key"] or int(branch) != offer["branch"] or not live_grant(store, offer)
+            or fs.refusal(store, branch, offer["key"], proposal["token"][3], proposal["version"])[0] is not None):
         return None
     current = proposal["current"]
     if (proposal["historical"]["history"] != offer["history"] or current["group"] != offer["group"] or

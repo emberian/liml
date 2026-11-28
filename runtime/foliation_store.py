@@ -13,20 +13,12 @@ own addressed slots and never introduce a lexical source binder.
 """
 import json
 
-if __package__:
-    from . import foliation
-    from .history_extension import check_extension, is_descendant
-else:
-    import foliation
-    from history_extension import check_extension, is_descendant
+from . import foliation, json_words
+from .history_extension import check_extension, is_descendant
 
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS write_grants (
-  actor TEXT NOT NULL, key TEXT NOT NULL, policy TEXT NOT NULL, PRIMARY KEY(actor,key)
-);
-CREATE TABLE IF NOT EXISTS guarded_targets (key TEXT PRIMARY KEY, record TEXT NOT NULL);
-"""
+# The worker's reasons for refusing a guarded write. Every other reply lets the caller go on.
+REFUSALS = {2: "revoked", 3: "version"}
 
 
 def natural(n):
@@ -90,23 +82,60 @@ def publish_history(store, request):
     return True
 
 
+def version(store, key):
+    return store.live.read("object_read", natural(key))[0]
+
+
 def target(store, key):
-    return store.one("SELECT record FROM guarded_targets WHERE key=?", str(natural(key)))
+    """The record the worker holds at this key, with the worker's version of it."""
+    current, words = store.live.read("object_read", natural(key))
+    if not words:
+        return None
+    return dict(json_words.loads(bytes(words).decode("utf-8")), version=current)
+
+
+def law(store, actor, key):
+    return store.live.name("grant", int(actor), natural(key))
 
 
 def grant(store, actor, key):
-    return store.one("SELECT policy FROM write_grants WHERE actor=? AND key=?", str(actor), str(key)) or {
-        "epoch": 0, "active": False}
+    """The law epoch and granted bit the worker reports. Only the worker says whether it permits a write."""
+    return store.live.read("law_read", law(store, actor, key))
 
 
 def change_grant(store, request):
     actor, key = natural(request["branch"]), natural(request["key"])
-    policy = grant(store, actor, key)
-    updated = {"epoch": policy["epoch"] + 1, "active": request["op"] == "grant"}
-    store.db.execute("INSERT OR REPLACE INTO write_grants VALUES (?,?,?)",
-                     (str(actor), str(key), json.dumps(updated)))
+    epoch, active = store.live.change("law", law(store, actor, key), request["op"] == "grant")
+    updated = {"epoch": epoch, "active": active}
     store.event(str(actor), op=request["op"], key=key, **updated)
     return updated
+
+
+def guarded(store, actor, key, epoch, expected, record=None):
+    """One guarded write under the token [world, actor, key, epoch] against version `expected`.
+
+    Without a record this is a probe: the worker answers 4 when the grant and the
+    version pass, and writes nothing. With a record it answers 0 and stores it.
+    Return the worker's (code, version).
+    """
+    from .capsule_store import packed
+    words = () if record is None else packed(record).encode("utf-8")
+    return store.live.change("regraft", law(store, actor, key), store.world, int(actor), key, epoch,
+                             expected, record is not None, words)
+
+
+def refusal(store, actor, key, epoch, expected):
+    """Probe a guarded write. Return (the worker's reason or None, the target's version)."""
+    code, observed = guarded(store, actor, key, epoch, expected)
+    return REFUSALS.get(code), observed
+
+
+def write(store, actor, key, epoch, expected, record):
+    """Store a record whose probe passed in this transaction. Return it with its new version."""
+    code, written = guarded(store, actor, key, epoch, expected, record)
+    if code != 0:
+        raise RuntimeError(f"the worker answered {code} to a guarded write it had admitted")
+    return dict(record, version=written)
 
 
 def update_evidence(store, view, state, bits=None):
@@ -152,16 +181,16 @@ def stage(store, branch, state, step):
         raise ValueError("branch already has an open proposal")
     root, key = step["history"], step["key"]
     dag = history(store, root)
-    policy = grant(store, branch, key)
-    if not policy["active"]:
-        return {"op": "refused", "reason": "revoked"}
+    epoch, _ = grant(store, branch, key)
+    base = version(store, key)
+    reason, _ = refusal(store, branch, key, epoch, base)
+    if reason is not None:
+        return {"op": "refused", "reason": reason}
     ranks = [[e["id"], e["time"]] for e in dag["events"]]
     cut = foliation.clock_cut(store.kernel, step["level"], ranks, dag["edges"])
     view = observe(store, root, step["level"], step["group"], step["quantifier"],
                    step["view"], ranks, cut, dag, state)
-    current = target(store, key)
-    token = [store.world, int(branch), key, policy["epoch"]]
-    base = current["version"] if current else 0
+    token = [store.world, int(branch), key, epoch]
     captures = [state["rows"][index] for index in step["cite"]]
     proposal = dict(historical=view, current=view, key=key,
                     version=base, token=token, citations=captures, editors=[])
@@ -228,14 +257,18 @@ def regraft(store, branch, state, step=None, *, check_authority_only=False):
     proposal = proposal_of(state)
     current = proposal["current"]
     key = proposal["key"]
-    obj = target(store, key)
-    version = obj["version"] if obj else 0
-    policy = grant(store, branch, key)
-    current_token = [store.world, int(branch), key, policy["epoch"]]
-    code, bits = foliation.regraft_decision(store.kernel, proposal["token"], current_token,
-                                      policy["active"], proposal["version"], version,
-                                      current["quantifier"], current["demands"],
-                                      state["rows"] + state.get("evidence", []))
+    token = proposal["token"]
+    identity = [store.world, int(branch), key]
+    # The kernel answers 1 for a token captured by another world, branch or key
+    # (a fork carries its parent's), else 0 or 4 for the evidence. The worker
+    # then decides the grant epoch and the version for this branch and key.
+    code, bits = foliation.regraft_evidence(store.kernel, token, identity, current["quantifier"],
+                                            current["demands"], state["rows"] + state.get("evidence", []))
+    observed = version(store, key)
+    if code != 1:
+        probe, observed = guarded(store, branch, key, token[3], proposal["version"])
+        if probe in REFUSALS:
+            code = probe
     if check_authority_only and code in (0, 4):
         return None
     current = update_evidence(store, current, state, bits)
@@ -262,8 +295,8 @@ def regraft(store, branch, state, step=None, *, check_authority_only=False):
         claim = {name: current[name] for name in
                  ("history", "level", "view", "group", "quantifier", "ranks", "members", "demands")}
         value = query_result["value"] if query is not None else step.get("value", proposal["value"])
-        record = dict(key=key, value=value, version=version + 1, actor=int(branch),
-                      epoch=policy["epoch"], history=current["history"], claim=claim, citations=citations)
+        record = dict(key=key, value=value, actor=int(branch),
+                      epoch=token[3], history=current["history"], claim=claim, citations=citations)
         proof_refs = proposal.get("witness_citations", []) + step.get("witness_citations", [])
         if proof_refs:
             record["witness_citations"] = proof_refs
@@ -274,9 +307,7 @@ def regraft(store, branch, state, step=None, *, check_authority_only=False):
                 from .environment_store import seal
                 record["query"] = query_result["evidence"]
                 seal(store, query, record["query"]["seal"])
-            from .capsule_store import packed
-            store.db.execute("INSERT OR REPLACE INTO guarded_targets VALUES (?,?)", (str(key), packed(record)))
-            result = {"op": "regraft", "target": record}
+            result = {"op": "regraft", "target": write(store, branch, key, token[3], proposal["version"], record)}
             state["pc"] += 1
         else:
             result = dict(op="refused", reason=reason, key=key)
@@ -285,12 +316,12 @@ def regraft(store, branch, state, step=None, *, check_authority_only=False):
         result = dict(query_result, key=key)
         state["conflict"] = result
     else:
-        reason = {1: "identity", 2: "revoked", 3: "version"}[code]
-        result = dict(op="refused", reason=reason, key=key)
+        result = dict(op="refused", reason="identity" if code == 1 else REFUSALS[code], key=key)
         state["conflict"] = result
     proposal["outcome"] = result
-    store.event(branch, **result, checked=current_token, active=policy["active"],
-                captured=proposal["token"], base=proposal["version"], observed=version)
+    epoch, active = grant(store, branch, key)
+    store.event(branch, **result, checked=[*identity, epoch], active=active,
+                captured=token, base=proposal["version"], observed=observed)
     store.save(branch, state)
     return result
 

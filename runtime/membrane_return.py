@@ -1,11 +1,13 @@
-"""Stage and compare-and-swap a returned membrane at its originating custodian.
+"""Stage a returned membrane at its originating custodian and ask the worker to commit it.
 
 An opening may restrict enactment to one transferable remote writer. The
-origin records each consumed generation so retries recover its decision.
+store's worker holds that writer and its generation as the custody of one
+endpoint, and holds the grant and the protected target. This module sends the
+requests and keeps the receipts that answer an exact retry.
 """
 
 from calculus.notation import fields, nat
-from . import escrow, foliation, foliation_store, json_words
+from . import escrow, foliation_store, json_words
 from .capsule_store import packed
 from .language import decimal_integer, decimal_text
 
@@ -15,11 +17,14 @@ CREATE TABLE IF NOT EXISTS membrane_returns (
   branch TEXT NOT NULL, root TEXT NOT NULL, opening TEXT NOT NULL, receipt TEXT,
   PRIMARY KEY(branch,root)
 );
-CREATE TABLE IF NOT EXISTS membrane_writer_claims (
-  branch TEXT NOT NULL, root TEXT NOT NULL, generation TEXT NOT NULL, holder TEXT NOT NULL, transfer TEXT,
+CREATE TABLE IF NOT EXISTS membrane_writer_transfers (
+  branch TEXT NOT NULL, root TEXT NOT NULL, generation TEXT NOT NULL, transfer TEXT NOT NULL,
   PRIMARY KEY(branch,root,generation)
 );
 """
+
+# The session of an endpoint whose return is open. The empty session closes it.
+OPEN = [1]
 
 
 def _source(store, branch, root):
@@ -50,10 +55,12 @@ def _holder(store, value):
     return holder
 
 
-def _issue(store, address, holder, generation):
-    store.db.execute("INSERT INTO membrane_writer_claims(branch,root,generation,holder) VALUES (?,?,?,?)",
-                     (*address, decimal_text(generation), packed(holder)))
-    return dict(holder, generation=generation)
+def _endpoint(store, branch, root):
+    return store.live.name("membrane-writer", decimal_integer(branch), root)
+
+
+def _writer(store, holder):
+    return store.live.name("holder", holder["world"], holder["branch"])
 
 
 def open_return(store, branch, req):
@@ -70,69 +77,51 @@ def open_return(store, branch, req):
             raise ValueError("this source already staged different initial writer terms")
         return dict(existing, duplicate=True)
 
-    policy = foliation_store.grant(store, branch, key)
-    reason = _encumbrance(store, branch, key)
-    if not policy["active"] or reason is not None:
-        return dict(op=req["op"], status="refused", reason=reason or "revoked", source=source, key=key)
-    head = foliation_store.target(store, key)
+    epoch, _ = foliation_store.grant(store, branch, key)
+    version = foliation_store.version(store, key)
+    reason = _encumbrance(store, branch, key) or foliation_store.refusal(store, branch, key, epoch, version)[0]
+    if reason is not None:
+        return dict(op=req["op"], status="refused", reason=reason, source=source, key=key)
     opening = dict(op=req["op"], status="opened", source=source, key=key,
-                   epoch=policy["epoch"], version=head["version"] if head else 0, duplicate=False)
+                   epoch=epoch, version=version, duplicate=False)
     if holder:
-        opening["writer"] = _issue(store, (branch, decimal_text(root)), holder, 0)
+        endpoint = _endpoint(store, branch, root)
+        if not store.live.change("claim", endpoint, _writer(store, holder), OPEN):
+            raise ValueError("this source already has a writer")
+        opening["writer"] = dict(holder, generation=store.live.read("owner_read", endpoint)[1])
     store.db.execute("INSERT INTO membrane_returns(branch,root,opening) VALUES (?,?,?)",
                      (branch, decimal_text(root), packed(opening)))
     store.event(branch, **opening)
     return opening
 
 
-def _authority_refusal(store, branch, opening, metadata):
-    key = opening["key"]
-    head = foliation_store.target(store, key)
-    version = head["version"] if head is not None else 0
-    policy = foliation_store.grant(store, branch, key)
-    actor = decimal_integer(branch)
-    captured = [store.world, actor, key, opening["epoch"]]
-    live = [store.world, actor, key, policy["epoch"]]
-    code, _ = foliation.regraft_decision(store.kernel, captured, live, policy["active"],
-                                         opening["version"], version, "all", [], [])
-    if code != 0:
-        reason = {1: "identity", 2: "revoked", 3: "version"}[code]
-        return dict(metadata, status="conflict" if code == 3 else "refused", reason=reason,
-                    epoch=policy["epoch"], expected=opening["version"], observed=version)
-    reason = _encumbrance(store, branch, key)
-    if reason is not None:
-        return dict(metadata, status="refused", reason=reason)
+def _refused(store, branch, opening, metadata, reason, observed):
+    epoch, _ = foliation_store.grant(store, branch, opening["key"])
+    return dict(metadata, status="conflict" if reason == "version" else "refused", reason=reason,
+                epoch=epoch, expected=opening["version"], observed=observed)
+
+
+def _saved_transfer(store, address, generation, candidate, successor):
+    """The receipt of this exact move, when it was already made."""
+    row = store.db.execute("SELECT transfer FROM membrane_writer_transfers "
+                           "WHERE branch=? AND root=? AND generation=?",
+                           (*address, decimal_text(generation))).fetchone()
+    if row is None or successor is None:
+        return None
+    saved = json_words.loads(row[0])
+    if saved["candidate"] == candidate and {k: saved["writer"][k] for k in ("world", "branch")} == successor:
+        return dict(saved, duplicate=True)
     return None
 
 
-def _claim(store, address, generation, candidate, successor):
-    """An unconsumed generation names one holder; an exact move can be replayed."""
-    row = store.db.execute("SELECT holder,transfer FROM membrane_writer_claims "
-                           "WHERE branch=? AND root=? AND generation=?",
-                           (*address, decimal_text(generation))).fetchone()
-    if row is None:
-        return None, None
-    if row[1] is None:
-        return json_words.loads(row[0]), None
-    saved = json_words.loads(row[1])
-    if (successor is not None and saved["candidate"] == candidate
-            and saved["writer"] == dict(successor, generation=generation + 1)):
-        return None, dict(saved, duplicate=True)
-    return None, None
-
-
-def _move_writer(store, address, opening, metadata, writer, successor, generation):
-    branch, root = address
-    refused = _authority_refusal(store, branch, opening, metadata)
-    if refused is not None:
-        return refused
-    next_writer = _issue(store, address, successor, generation + 1)
-    moved = dict(metadata, status="delegated", generation=generation, previous=writer,
-                 writer=next_writer, duplicate=False)
-    store.db.execute("UPDATE membrane_writer_claims SET transfer=? WHERE branch=? AND root=? AND generation=?",
-                     (packed(moved), branch, root, decimal_text(generation)))
-    store.event(branch, **moved)
-    return moved
+def _turn(store, endpoint, metadata, presenter, generation, request, argument):
+    """Send one custody turn. Return (the new generation, None) or (None, the refusal)."""
+    spent = store.live.change(request, endpoint, _writer(store, presenter), generation, argument)
+    if spent is not None:
+        return spent, None
+    # The worker refused. Its head says which word of the turn was wrong.
+    held = store.live.read("owner_read", endpoint)[1]
+    return None, dict(metadata, status="refused", reason="writer" if held == generation else "stale-writer")
 
 
 def accept_return(store, branch, req):
@@ -155,24 +144,24 @@ def accept_return(store, branch, req):
     opening = json_words.loads(saved[0])
     key = opening["key"]
     metadata = dict(op=req["op"], source=source["source"], candidate=candidate, key=key)
-    writer = None
     if "writer" in opening:
         if generation is None:
             return dict(metadata, status="refused", reason="writer-required")
-        writer, replay = _claim(store, address, generation, candidate, successor)
+        replay = _saved_transfer(store, address, generation, candidate, successor)
         if replay is not None:
             return replay
     elif generation is not None or successor is not None:
         return dict(metadata, status="refused", reason="unclaimed")
-    if saved[1] is not None:
-        receipt = json_words.loads(saved[1])
-        if not successor and receipt["candidate"] == candidate and receipt.get("generation") == generation:
-            return dict(receipt, duplicate=True)
+    receipt = None if saved[1] is None else json_words.loads(saved[1])
+    if (receipt is not None and not successor and receipt["candidate"] == candidate
+            and receipt.get("generation") == generation):
+        return dict(receipt, duplicate=True)
+    # The worker decides whether the opening's grant epoch and target version still stand.
+    reason, observed = foliation_store.refusal(store, branch, key, opening["epoch"], opening["version"])
+    if reason is not None and receipt is not None:
         return dict(op=req["op"], status="conflict", reason="already-committed",
                     source=source["source"], candidate=candidate, winner=receipt["candidate"])
 
-    if generation is not None and writer is None:
-        return dict(metadata, status="refused", reason="stale-writer")
     image = membrane_store.imported_image(store, world, candidate_root)
     if image is None:
         raise ValueError("membrane return candidate has no admitted publication at this origin")
@@ -180,12 +169,25 @@ def accept_return(store, branch, req):
             or packed(image["source"]) != packed(source["source"])
             or packed(image["original"]) != packed(source)):
         raise ValueError("returned membrane differs from its original publication or residual program")
-
-    if writer is not None and writer != {"world": world, "branch": image["branch"]}:
-        return dict(metadata, status="refused", reason="writer")
+    presenter = dict(world=world, branch=image["branch"])
+    endpoint = _endpoint(store, branch, root) if "writer" in opening else None
 
     if successor is not None:
-        return _move_writer(store, address, opening, metadata, writer, successor, generation)
+        if reason is not None:
+            return _refused(store, branch, opening, metadata, reason, observed)
+        reason = _encumbrance(store, branch, key)
+        if reason is not None:
+            return dict(metadata, status="refused", reason=reason)
+        moved, refused = _turn(store, endpoint, metadata, presenter, generation, "delegate",
+                               _writer(store, successor))
+        if refused is not None:
+            return refused
+        transfer = dict(metadata, status="delegated", generation=generation, previous=presenter,
+                        writer=dict(successor, generation=moved), duplicate=False)
+        store.db.execute("INSERT INTO membrane_writer_transfers VALUES (?,?,?,?)",
+                         (*address, decimal_text(generation), packed(transfer)))
+        store.event(branch, **transfer)
+        return transfer
 
     ready = membrane_store.verify_image(store, image)
     if ready["status"] != "ready":
@@ -196,18 +198,24 @@ def accept_return(store, branch, req):
         return dict(metadata, status="conflict", reason="proposed-version",
                     expected=opening["version"], proposed=ready["version"])
     value = nat(ready["value"])
-    refused = _authority_refusal(store, branch, opening, metadata)
-    if refused is not None:
-        return refused
+    if reason is not None:
+        return _refused(store, branch, opening, metadata, reason, observed)
+    reason = _encumbrance(store, branch, key)
+    if reason is not None:
+        return dict(metadata, status="refused", reason=reason)
 
-    target = dict(kind="membrane-return", key=key, version=opening["version"] + 1, value=value,
-                  actor=decimal_integer(branch), epoch=opening["epoch"], source=source["source"], candidate=candidate,
+    target = dict(kind="membrane-return", key=key, value=value, actor=decimal_integer(branch),
+                  epoch=opening["epoch"], source=source["source"], candidate=candidate,
                   citations=ready["citations"])
-    receipt = dict(metadata, status="committed", target=target, duplicate=False)
-    if writer is not None:
-        target["writer"] = dict(writer, generation=generation)
-        receipt.update(generation=generation, closed_generation=generation + 1)
-    store.db.execute("INSERT OR REPLACE INTO guarded_targets VALUES (?,?)", (decimal_text(key), packed(target)))
+    receipt = dict(metadata, status="committed", duplicate=False)
+    if endpoint is not None:
+        # Closing the endpoint spends the writer's generation. No later turn is accepted.
+        closed, refused = _turn(store, endpoint, metadata, presenter, generation, "advance", [])
+        if refused is not None:
+            return refused
+        target["writer"] = dict(presenter, generation=generation)
+        receipt.update(generation=generation, closed_generation=closed)
+    receipt["target"] = foliation_store.write(store, branch, key, opening["epoch"], opening["version"], target)
     store.db.execute("UPDATE membrane_returns SET receipt=? WHERE branch=? AND root=?", (packed(receipt), *address))
     store.event(branch, **receipt)
     return receipt

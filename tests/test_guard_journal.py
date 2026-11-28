@@ -16,6 +16,7 @@ from test_resident_store import ask, concurrent_requests
 
 
 def stop_between_decision_and_commit(db, world, branch):
+    from runtime import foliation_store
     from runtime.language import NativeKernel
     from runtime.resident import Store
 
@@ -31,8 +32,7 @@ def stop_between_decision_and_commit(db, world, branch):
     class CrashBeforeCheckpoint(Store):
         def save(self, name, state):
             if state["proposal"]["outcome"]["op"] == "regraft":
-                assert self.one("SELECT record FROM guarded_targets WHERE key=?",
-                                str(state["proposal"]["key"]))["version"] == 1
+                assert foliation_store.target(self, state["proposal"]["key"])["version"] == 1
                 assert self.inspect(name, state)["events"][-1]["op"] == "regraft"
                 os._exit(73)
             raise AssertionError("unexpected checkpoint")

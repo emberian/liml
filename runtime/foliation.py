@@ -58,18 +58,21 @@ def evidence_bits(kernel, demands, rows):
     return [bool(bit) for bit in result[1:]]
 
 
-def regraft_decision(kernel, token, current, active, expected_version, current_version,
-                     quantifier, demands, rows):
-    """Evaluate evidence and current authority together in the owner's transaction."""
-    if not (_nat(expected_version) and _nat(current_version)):
-        raise ValueError("regraft versions must be natural numbers")
-    if type(active) is not bool or quantifier not in ("all", "any"):
-        raise ValueError("regraft requires an active flag and an all/any quantifier")
-    stamps = _flat([token, current], 4)
-    result = kernel.packet([12, int(quantifier == "any"), *stamps, int(active),
-                            expected_version, current_version, len(demands), len(rows),
+def regraft_evidence(kernel, token, identity, quantifier, demands, rows):
+    """Check a captured token's world, branch and key against the live ones, and fold the evidence.
+
+    Return (1, bits) when the token names another world, branch or key, (4, bits)
+    when the quantifier is not met and (0, bits) when it is. The grant epoch, the
+    active bit and the target's version are decided by the store's worker. This
+    packet repeats the token's epoch, sets the active bit and sends equal
+    versions, so the kernel's answer does not depend on them.
+    """
+    if quantifier not in ("all", "any"):
+        raise ValueError("regraft requires an all/any quantifier")
+    stamps = _flat([token, [*identity, token[3]]], 4)
+    result = kernel.packet([12, int(quantifier == "any"), *stamps, 1, 0, 0, len(demands), len(rows),
                             *_flat(demands, 5), *_flat(rows, 8)])
-    if (len(result) != 2 + len(demands) or result[0] != 1 or result[1] not in range(5)
+    if (len(result) != 2 + len(demands) or result[0] != 1 or result[1] not in (0, 1, 4)
             or any(bit not in (0, 1) for bit in result[2:])):
         raise RuntimeError(f"unexpected regraft response {result!r}")
     return result[1], [bool(bit) for bit in result[2:]]

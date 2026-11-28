@@ -81,7 +81,7 @@ class MaintenanceEscrowTests(unittest.TestCase):
             # Force a failure after settle's account writes and before the new target
             # is published. Both owner connections see the same rolled-back transaction.
             with closing(sqlite3.connect(Path(directory) / f"{SHIP}.sqlite", isolation_level=None)) as db:
-                db.execute("""CREATE TRIGGER reject_test_publication BEFORE INSERT ON guarded_targets
+                db.execute("""CREATE TRIGGER reject_test_publication BEFORE INSERT ON worker_image
                               BEGIN SELECT RAISE(ABORT, 'test publication failure'); END""")
                 with self.assertRaisesRegex(ValueError, "test publication failure"):
                     a.advance(SHIP, BRANCH)

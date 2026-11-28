@@ -9,7 +9,7 @@ import sys
 from calculus.check import check as check_judgment
 from calculus.notation import fields as request_fields
 from . import circle_warrants, scoped_ground, scoped_ground_origins, scoped_ground_transport, scoped_strategy_store
-from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
+from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words, live_custodian
 from . import membrane_channels, membrane_program, membrane_return, membrane_store, scoped_store
 from . import coordinate_instruments, coordinate_store, field_audit, field_forecast_donor, field_regraft, field_store, function_store, script_store
 
@@ -50,10 +50,12 @@ class Store:
         self.world = nat(world)
         self.kernel = kernel
         self.db = sqlite3.connect(path, timeout=20, isolation_level=None)
+        # Grants, guarded targets and writer custody are decided by this store's worker.
+        self.live = live_custodian.LiveCustodian(self.db)
         try:
             self.db.execute("PRAGMA synchronous=FULL")
             from . import section_view
-            self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA + escrow.SCHEMA
+            self.db.executescript(SCHEMA + live_custodian.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA + escrow.SCHEMA
                                   + growing_requests.SCHEMA + capsule_evidence.SCHEMA + capsule_store.SCHEMA
                                   + conversion_store.SCHEMA + script_store.SCHEMA + field_store.SCHEMA
                                   + coordinate_store.SCHEMA + function_store.SCHEMA
@@ -72,6 +74,7 @@ class Store:
         worker = getattr(self, "_section_view_worker", None)
         if worker is not None:
             worker.close()
+        self.live.close()
         self.db.close()
 
     @contextmanager
@@ -82,6 +85,7 @@ class Store:
             self.db.commit()
         except BaseException:
             self.db.rollback()
+            self.live.forget()
             raise
 
     def one(self, query, *params):
