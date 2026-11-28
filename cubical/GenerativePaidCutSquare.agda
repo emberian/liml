@@ -6,14 +6,19 @@ open import Cubical.Foundations.Equiv using (invEq)
 import PureLambdaNormal as L
 import GenerativeTelescope as S
 import GenerativeWarrantInterpretation
+import GenerativeWarrants
+import GenerativeEmbedding
+import DependentInterface
+import PureLambdaDenotation
 import GenerativeCutRealization
 
 module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type ℓ) where
-  module M = GenerativeWarrantInterpretation.Model Key Ticket Answers
-  module W = M.W
-  module B = W.B
-  module D = W.D
-  module X = GenerativeCutRealization.Model Key Ticket Answers
+  private module M = GenerativeWarrantInterpretation.Model Key Ticket Answers using (Carries)
+  private module W = GenerativeWarrants.Model Key Ticket Answers using (WEnv; evalW; read-term; read-vars)
+  private module B = GenerativeEmbedding.Model Key Ticket Answers using (El; variables; worlds)
+  private module Iw = DependentInterface.Model Key Ticket using (env)
+  private module D = PureLambdaDenotation.Model Key Ticket using (Env; eval; sound)
+  private module X = GenerativeCutRealization.Model Key Ticket Answers using (Due; pay; run)
 
   Receipt : ∀ {Γ} → S.Tel Γ → Type ℓ
   Receipt {Γ} s = Σ (D.Env Γ) (W.WEnv s)
@@ -48,7 +53,7 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
     where
     selected = invEq (X.pay s δ) due
     w = fst selected
-    p : Path (D.Env _) (B.I.env (B.worlds s) w) δ
+    p : Path (D.Env _) (Iw.env (B.worlds s) w) δ
     p = snd selected
     ν = B.variables V
     before = W.read-term d ν w ◁ written (p i0) (W.read-vars ν w) ▷ sym (W.read-term h ν w)
