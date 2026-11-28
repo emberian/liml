@@ -1,6 +1,11 @@
 import unittest
+from unittest.mock import patch
 
+from cake.replay import native_worker
+from examples.scoped_handoff import OPEN, source
 from runtime import section_attenuation as attenuation, section_view, section_view_native
+from runtime.language import NativeKernel
+from runtime.resident import Store
 from runtime.vat import Refused
 
 
@@ -46,3 +51,54 @@ class NativeAttenuation(unittest.TestCase):
         for req in ({"methods": ["origin"]}, {"portable": True}, {"methods": [True]}):
             with self.subTest(req=req), self.assertRaises(Refused):
                 section_view.rights(req, [0, 2], False)
+
+
+class ReissueCustody(unittest.TestCase):
+    def setUp(self):
+        self.store = Store(":memory:", 10, NativeKernel(native_worker()))
+        self.addCleanup(self.store.close)
+        self.owners = []
+        for branch, root in ((1, 50), (2, 51)):
+            boot = self.store.turn({"op": "start-scoped", "branch": branch, "source": source(),
+                                    "live_policy": OPEN, "replay_policy": OPEN})
+            owner = {"branch": branch, "ticket": boot["ticket"]}
+            self.owners.append(owner)
+            section_view.save(self.store, root, {"owner": owner}, [[8, 3, None, []]])
+        self.rules = [{"name": 10, "from": 8, "reading": True}]
+
+    def issue(self, reissuable):
+        return self.store.turn({"op": "derive-section-view", "root": 52, "parent": 50,
+                                "program": self.rules, "reissuable": reissuable})
+
+    def reissue(self):
+        return self.store.turn({"op": "derive-section-view", "root": 53, "parent": 51, "previous": 52})
+
+    def test_public_rows_confer_no_private_program_reissue_right(self):
+        self.issue(False)
+        with self.assertRaisesRegex(Refused, "reissue"):
+            self.reissue()
+        self.assertIsNone(self.store.one("SELECT content FROM roots WHERE id='53'"))
+
+    def test_complete_current_footprint_skips_execution_and_uses_new_receiver(self):
+        self.issue(True)
+        with patch.object(attenuation, "run", side_effect=AssertionError("recompiled an unchanged image")):
+            result = self.reissue()
+        binding = section_view._current(self.store, 10, result["root"])
+        self.assertEqual(binding["owner"], self.owners[1])
+        self.assertEqual(binding["rows"], [[10, 3, None, []]])
+        self.assertEqual(binding["regraft"]["transport"], "reused")
+
+    def test_revoke_old_author_after_readback_refuses_new_root_atomically(self):
+        self.issue(True)
+        save = section_view.save
+
+        def recut(*args, **kwargs):
+            owner = self.owners[0]
+            self.store.turn({"op": "set-scoped-authority", "branch": owner["branch"],
+                             "ticket": owner["ticket"], "live_policy": OPEN, "replay_policy": OPEN})
+            return save(*args, **kwargs)
+
+        with patch.object(section_view, "save", side_effect=recut), self.assertRaisesRegex(Refused, "changed cut"):
+            self.reissue()
+        self.assertIsNone(self.store.one("SELECT content FROM roots WHERE id='53'"))
+        self.assertIsNone(self.store.one("SELECT binding FROM section_views WHERE root='53'"))
