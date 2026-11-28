@@ -1,11 +1,12 @@
 Theory interactionResidentTranslation
 Ancestors interactionResidentCoreTranslation interactionResidentCodec interactionResidentWords
           interactionResidentParts interactionResidentReplayWire interactionResidentReplay
+          interactionResidentProtocol interactionResidentProtocolCodec
           exportEncoding ml_translator list
 Libs preamble ml_translatorLib
 
-(* Expose precisely one standalone closure for compilation, observation,
-   delivery, stack composition and replay. The host supplies current grants. *)
+(* One worker compiles, observes, steps and replays residents, and checks
+   their finite simulation certificates against the encoded public protocol. *)
 val _ = translation_extends "interactionResidentCoreTranslation";
 val _ = use_full_type_names := false;
 val _ = List.app (ignore o translate) [
@@ -19,7 +20,12 @@ val _ = List.app (ignore o translate) [
   rrt_check_def, rrt_drive_def, rrt_fits_def, rrt_scan_def, rrt_start_def,
   rrt_replay_def, REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] rrt_audit_def,
   rrx_approved_def, rrx_reason_def, rrx_result_def,
-  rrx_replay_words_def, rrx_audit_words_def
+  rrx_replay_words_def, rrx_audit_words_def,
+  rrp_select_def, rrp_arms_def,
+  REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] rrp_edges_def,
+  rrp_row_def, rrp_check_def, REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] rrp_cert_def,
+  rrpc_less_def, rrpc_ordered_def, rrpc_sized_def, rrpc_good_def, rrpc_valid_def,
+  rrpc_get_choice_def, rrpc_get_def, rrpc_get_cert_def, rrx_cert_result_def, rrx_cert_words_def
 ];
 val _ = next_ml_names := ["rrx_wire"];
 val wire_cert = translate rrx_wire_def;
