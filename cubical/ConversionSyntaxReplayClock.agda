@@ -137,6 +137,14 @@ module At (F : Circle.S¹ → Type₀) where
     same-clock Circle.base = refl
     same-clock (Circle.loop i) = refl
 
+  instrument-value : (seed : F Circle.base) → M.val instrument-permit (env seed) ≡ seed
+  instrument-value seed = sym (step p S.var δ ∙ step q (cast p S.var) δ ∙ step r (cast q (cast p S.var)) δ)
+    where
+    δ = env seed
+    p = S.reply-pull (S.gate origin (guard origin)) S.drop
+    q = cong S.reply (S.gate-pull origin (guard origin) S.drop)
+    r = cong (λ z → S.reply (S.gate here z)) (S.gate-pull origin origin S.drop)
+
   visible-turn : (n : ℤ) (seed v : F Circle.base) → Circle.ΩS¹
   visible-turn n seed v = cong (λ q → M.val-key q (env seed , v)) (turn n)
 
@@ -179,10 +187,10 @@ module At (F : Circle.S¹ → Type₀) where
       cong (λ p → subst F p v) (turn-readback n seed v)
 
     trace : (v u : F Circle.base) → events installed (received v u) ≡
-      submit C.instrument Circle.base (M.val instrument-permit (env seed)) ∷
+      submit C.instrument Circle.base seed ∷
       travel Circle.base Circle.base (cong W.observe (W.replay n)) ∷
       submit C.editor Circle.base (subst F (cong W.observe (W.replay n)) v) ∷ []
-    trace v u i = submit C.instrument Circle.base (M.val instrument-permit (env seed)) ∷
+    trace v u i = submit C.instrument Circle.base (instrument-value seed i) ∷
       travel Circle.base Circle.base (turn-readback n seed v i) ∷
       submit C.editor Circle.base (handoff v i) ∷ []
 
@@ -228,7 +236,7 @@ module Changed (seed n : ℤ) where
 
   journal : Clock.E.Grown Circle.base → List Grown.Event
   journal w =
-    Grown.submit C.instrument Circle.base (Grown.M.val instrument-permit (Grown.env (inl seed))) ∷
+    Grown.submit C.instrument Circle.base (inl seed) ∷
     Grown.travel Circle.base Circle.base (cong W.observe (W.replay n)) ∷
     Grown.submit C.editor Circle.base w ∷ []
 
