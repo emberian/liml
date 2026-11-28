@@ -277,6 +277,21 @@ val _ = map translate [
   coordinateReadoutServiceTheory.dck_wire_def
 ];
 
+(* Move each consumed field using the authored resident program at this pair
+   of actual receipt environments. Reconstruct and check the target protocol. *)
+val _ = map translate [
+  fieldRegraftWalkTheory.frw_address_def, fieldRegraftWalkTheory.frw_head_def,
+  fieldRegraftWalkTheory.frw_one_def, fieldRegraftWalkTheory.frw_prefix_def,
+  fieldRegraftWalkTheory.frw_walk_def,
+  fieldRegraftFlightTheory.frg_unpack_def, fieldRegraftFlightTheory.frg_flight_def,
+  fieldRegraftArchiveTheory.frg_issued_def, fieldRegraftArchiveTheory.frg_read_archive_def,
+  fieldRegraftWordsTheory.frg_read_blocks_def, fieldRegraftWordsTheory.frg_parse_def,
+  fieldRegraftWordsTheory.frg_wire_with_def,
+  fieldRegraftServiceTheory.frg_path_def, fieldRegraftServiceTheory.frg_debt_def,
+  fieldRegraftServiceTheory.frg_success_def, fieldRegraftServiceTheory.frg_target_def,
+  fieldRegraftServiceTheory.frg_serve_def, fieldRegraftServiceTheory.frg_wire_def
+];
+
 val _ = next_ml_names := ["vat_wire"];
 val wire_cert = translate vatWireTheory.vat_wire_def;
 (* Keep the machine's total calling convention observable here. A translation
