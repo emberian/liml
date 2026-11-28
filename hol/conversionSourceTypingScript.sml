@@ -1,6 +1,7 @@
 Theory conversionSourceTyping
 Ancestors
-  conversionSourcePhase conversionSourceFrame conversionSourceFrameErasure conversionSource openImage
+  conversionSourcePhase conversionSourceAdmission conversionSourceFrame
+  conversionSourceFrameErasure conversionSource openImage
   list option pair sum
 
 (* A context records one typestate per archived cut. A primitive has
@@ -191,4 +192,40 @@ Theorem cty_unguarded_return_rejected:
     (CSSeq (CSDo (CSPast 0) (SDFIssue g)) (CSDo CSNow (SDFReturn reply)))
 Proof
   simp[cty_source_def,cs_compile_def,cs_lower_def,cty_check_def,cs_at_def,oi_fetch_def,ctp_next_def]
+QED
+
+(* Admission computes the abstract history from an imported image. *)
+Definition cty_admit_def:
+  cty_admit hist p =
+    case ctp_context hist of NONE => F | SOME ctx => cty_source ctx p
+End
+
+Theorem cty_admit_typed:
+  cty_admit hist p ==> ?ctx. LIST_REL ctp_matches ctx hist /\ cty_source ctx p
+Proof
+  Cases_on `ctp_context hist` >> simp[cty_admit_def] >> metis_tac[ctp_context_sound]
+QED
+
+Theorem cty_admit_report:
+  cty_admit st.cs_history p ==>
+  cty_walk (cty_live db) (K T) cty_legal (cs_compile p) st /\
+  (FST (cs_eval sdf_read (cty_live db) p st) = CSOK \/
+   ?ph op. FST (cs_eval sdf_read (cty_live db) p st) = CSPaused ph op)
+Proof metis_tac[cty_admit_typed,cty_dynamic_report]
+QED
+
+Theorem cty_admit_retry:
+  cty_admit st.cs_history p ==>
+  cty_walk (cty_retry db) (K F) cty_legal (cs_compile p) st
+Proof metis_tac[cty_admit_typed,cty_dynamic_retry]
+QED
+
+Theorem cty_admit_native:
+  cty_admit st.cs_history p ==>
+  cty_walk sdf_retry_act (K F) cty_legal (cs_compile p) st
+Proof
+  strip_tac >>
+  drule (Q.INST [`db` |-> `λlive origin op. live.sdf_facts`] cty_admit_retry) >>
+  `cty_retry (λlive origin op. live.sdf_facts) = sdf_retry_act`
+    by simp[cty_retry_def,sdf_retry_act_def,sdf_act_def,FUN_EQ_THM] >> simp[]
 QED
