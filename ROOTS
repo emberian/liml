@@ -1,0 +1,85 @@
+# Roots of the live HOL tree. scripts/reachability.py requires every theory in
+# hol/ and cake/ to be one of these or an ancestor of one. One theory per line.
+
+# 1. Translated into a shipped worker (cake/*.sexp, cake/generated/*.S.gz).
+vatTranslation
+conversionFunctionTranslation
+interactionNetExecution
+interactionResidentTranslation
+generativeDemandTranslation
+chartSafetyTranslation
+presentedClockPartitionExecution
+presentedClockMergeExecution
+clockProofTransformerExecution
+sectionViewService
+circleTransportExecution
+
+# 2. Loaded by the HOL interpreter at run time (calculus/run.sml).
+dynamicVatModel
+dynamicHandoff
+residentDynamics
+
+# 3. Metatheory of a language a shipped worker runs, not used by its translation.
+conversionFunctionExtensional
+
+# 4. State what a shipped worker's closure returns (they import a translation
+#    theory). Listed mechanically at 1392cbf: the maximal such theories. Most are
+#    packet lemmas for one scenario and have not been reviewed one by one.
+capsuleResumeExecution
+circleTransportMemoryWarrant
+circleTransportQueryReceipt
+conversionFunctionExecutionExample
+conversionFunctionPipeline
+coordinateReadoutExecution
+dependentFlightChain
+dependentFrameFusionExample
+dependentProofRepairExecution
+derivedQueryRecursiveExecution
+fieldCheckpointReadoutExample
+framedAdaptiveExecution
+framedAdaptiveMergeExample
+framedExperimentChartExecution
+frontierNativeExecution
+generativeDemandScreen
+holeFutureReissueExample
+interactionDemandExecution
+interactionFieldFlightRun
+interactionFieldIngressAudit
+interactionFieldIngressRun
+interactionFieldIngressTransport
+interactionFieldRegraftExample
+interactionFieldTransaction
+interactionFoliationProgram
+interactionFoliationReceipt
+interactionResidentProtocolAdequacy
+membraneEventExecution
+methodWorkerExecution
+nativeReplyEvidence
+nativeWindingOrigin
+observationPilotExecution
+observerConsumerExecution
+openClockExecution
+presentedClockGraphExecution
+presentedClockPartitionOptimality
+replyExperimentArchiveExample
+replyExperimentMachineCut
+replyProtocolRecutExecution
+requestTransportExecution
+residentChannelObservation
+residentExperimentCapture
+residentExperimentExample
+residentSubscriptionHoles
+scopedControlExecution
+scopedDebtSettlement
+scopedGrantQuotient
+scopedInteractionResidualExecution
+scopedObserverReadout
+scopedRepairAdmission
+scopedStrategyWorker
+scopedTraceExecution
+sectionAttenuationService
+sectionDisclosureNativeSecurity
+sectionRouteCandle
+sectionViewHandoffExecution
+strategyDeployment
+strategyTranslation

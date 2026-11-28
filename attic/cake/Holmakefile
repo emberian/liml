@@ -1,0 +1,7 @@
+ifndef CAKE_SEXP_LIB
+CAKE_SEXP_LIB = $(CAKEMLDIR)/compiler/parsing
+endif
+INCLUDES = ../../hol ../hol ../../cake $(CAKEMLDIR)/translator $(CAKE_SEXP_LIB)
+ifdef POLY
+HOLHEAP = $(CAKEMLDIR)/misc/cakeml-heap
+endif
