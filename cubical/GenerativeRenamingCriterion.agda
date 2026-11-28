@@ -78,3 +78,18 @@ Reflects {Γ = Γ} r = ∀ {a} (s t : L.Term Γ a) → L.rename r s L.≈ L.rena
 criterion : (r : L.Ren Γ Δ) → (Injective r → Reflects r) × (Reflects r → Injective r)
 criterion r .fst h s t = reflect-term r h {s} {t}
 criterion r .snd h v w p = var-injective v w (h (L.var v) (L.var w) (S.eq-path (cong L.var p)))
+
+-- A fresh key-valued reader separates variables of any arity. The
+-- separating environment picks the Boolean observer as that reader.
+query : (v : L.Var Γ a) → L.Term (Γ L.▻ (a L.⇒ L.key)) L.key
+query v = L.app (L.var L.vz) (L.var (L.vs v))
+
+reader-injective : (v w : L.Var Γ a) → query v L.≈ query w → v ≡ w
+reader-injective {a = a} v w e with discreteℕ (varIndex v) (varIndex w)
+... | yes equal = varIndex-inj equal
+... | no distinct = rec (true≢false
+  (sym (same i) ∙ sym (returns a (marks i i)) ∙
+   B.sound e (B.extend (mark i) (observe a)) ∙ returns a (marks i j) ∙ other i j distinct))
+  where
+  i = varIndex v
+  j = varIndex w
