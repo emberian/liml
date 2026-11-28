@@ -37,8 +37,10 @@ Definition board_turn_def:
             cfg = (role = 0w ∧ tag = 1w ∧ (a1 = 1w ∨ a1 = 2w));
             cfs = (cfg ∧ a1 = 1w);
             pub = (role = 1w ∧ tag = 2w);
-            sub = (role = 1w ∧ tag = 3w);
-            poke = (role = 1w ∧ tag = 4w);
+            (* adopted only if none yet or newer than the epoch held *)
+            sub = (role = 1w ∧ tag = 3w ∧ (s.s3 = 0w ∨ w2n a1 > w2n s.s4));
+            (* answered only for the held subscription *)
+            poke = (role = 1w ∧ tag = 4w ∧ a1 = s.s4 ∧ src = s.s3);
             click = (role = 2w ∧ tag = 6w);
             refresh = (role = 2w ∧ tag = 7w);
             (* the admission rule: bound route, current epoch, newer cursor *)

@@ -81,10 +81,33 @@ diff "$out/control.screen" "$out/free.screen" || true
 
 say "REORDERED DELIVERY: the capture restored on B with every vat taking the highest (sender,index) first"
 onB restore high cap; onB start high VAT_ORDER=high; onB tool high settle; onB rest high > /dev/null; onB halt high
-onB tool high screen > "$out/high.screen"
-same "$out/control.screen" "$out/high.screen" "screen, control and reordered restore"
-diff "$out/control.screen" "$out/high.screen" || true
+onB tool high screen > "$out/high.screen"; onB tool high surface > "$out/high.surface"; onB sums high > "$out/high.sums"
+onA tool control surface > "$out/control.surface"
+same "$out/control.sums" "$out/high.sums" "journals, control and reordered restore"
+same "$out/control.screen" "$out/high.screen" "screen with message names, control and reordered restore"
+same "$out/control.surface" "$out/high.surface" "the sequence of things shown, control and reordered restore"
 echo "-- rail's journal in the reordered restore:"; onB tool high journal 2
+echo "-- the whole scenario on A, never captured, highest first from the start:"
+onA fresh chigh; onA start chigh VAT_ORDER=high
+onA first chigh > /dev/null; onA mid chigh > /dev/null; onA sig chigh CONT 2; onA rest chigh > /dev/null; onA halt chigh
+onA tool chigh surface > "$out/chigh.surface"
+same "$out/control.surface" "$out/chigh.surface" "the sequence of things shown, control and highest-first control"
+
+say "KILL INSIDE A TURN on A: the panel exits between the two emits of its first click turn (VAT_DIE_AT=3)"
+onA fresh inturn; onA start1 inturn 1; onA start1 inturn 2; onA start1 inturn 3 VAT_DIE_AT=3
+onA tool inturn inject 1 1 1 10 > /dev/null; onA tool inturn inject 2 1 1 20 > /dev/null; onA tool inturn inject 3 1 2 > /dev/null; onA tool inturn settle
+onA tool inturn inject 1 2 11 > /dev/null; onA tool inturn inject 2 2 21 > /dev/null; onA tool inturn settle
+onA tool inturn inject 3 6 1; onA tool inturn settle 3
+echo "-- the panel's journal and what it sent before it died:"; onA tool inturn journal 3; onA tool inturn spool 3
+onA tool inturn screen
+echo "-- restart the panel:"
+onA gone inturn 3; onA start1 inturn 3; onA tool inturn settle
+onA tool inturn screen
+onA tool inturn inject 3 7 > /dev/null; onA tool inturn settle
+onA mid inturn > /dev/null; onA sig inturn CONT 2; onA rest inturn > /dev/null; onA halt inturn
+onA tool inturn screen > "$out/inturn.screen"; onA sums inturn > "$out/inturn.sums"
+same "$out/control.sums" "$out/inturn.sums" "journals, control and panel killed inside a turn"
+same "$out/control.screen" "$out/inturn.screen" "screen, control and panel killed inside a turn"
 
 say "KILL AND RESTART the panel on A in the middle (kill -9 after the first inputs), deduplication on"
 onA fresh kill; onA start kill; onA first kill > /dev/null

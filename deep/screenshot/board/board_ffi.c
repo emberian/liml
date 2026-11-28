@@ -10,6 +10,9 @@
     VAT_ORDER    low (default) | high: which deliverable message recv takes
                  first, by (sender, index); delivery may be in any order
     VAT_NODEDUP  1: a tooth, see emit
+    VAT_DIE_AT   n: for experiments: the process exits (9) on reaching its
+                 n-th emit, before writing it (odd n: between the two emits
+                 of a turn)
 
   Journal $VAT_DIR/j.<id>: 64-byte records, synced on append.  A torn
   trailing partial record is cut off when the file is opened.
@@ -63,6 +66,7 @@ char **argv;
 static unsigned my_id;
 static const char *dir;
 static int order_high, nodedup;
+static long die_at = -1;
 static int jfd = -1;
 static off_t jread = 0, jsize = 0;
 static unsigned long emitted = 0;     /* emits of this process so far */
@@ -194,6 +198,7 @@ void ffiemit(unsigned char *c, long clen, unsigned char *a, long alen) {
   char tmp[4400], path[4400];
   int fd;
   unsigned long n = emitted++;
+  if (die_at >= 0 && n == (unsigned long)die_at) _exit(9);
   snprintf(tmp, sizeof tmp, "%s/spool/.tmp.%u.%ld", dir, my_id, (long)getpid());
   fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (fd < 0) die("spool temp");
@@ -237,6 +242,7 @@ int main(int local_argc, char **local_argv) {
   if (!(dir = getenv("VAT_DIR"))) { fprintf(stderr, "VAT_DIR not set\n"); return 2; }
   order_high = (e = getenv("VAT_ORDER")) && !strcmp(e, "high");
   nodedup = (e = getenv("VAT_NODEDUP")) && !strcmp(e, "1");
+  if ((e = getenv("VAT_DIE_AT"))) die_at = strtol(e, 0, 10);
   if ((e = getenv("CML_HEAP_SIZE"))) heap = strtoul(e, 0, 10) * sz;
   if ((e = getenv("CML_STACK_SIZE"))) stack = strtoul(e, 0, 10) * sz;
   if (heap < sz || stack < sz) exit(3);

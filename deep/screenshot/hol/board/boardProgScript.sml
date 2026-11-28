@@ -24,9 +24,11 @@
                        st[0] := role; a source also value := v0, revision := 1
     2 PUB(v)       source: value := v, revision + 1;
                    emit1 = to subscriber: DATA(epoch, revision', v)
-    3 SUB(e)       source: subscriber := sender, epoch := e;
+    3 SUB(e)       source, only if it has no subscriber or e > the epoch it
+                   holds: subscriber := sender, epoch := e;
                    emit1 = to sender: DATA(e, revision, value)
-    4 POKE(e)      source: revision + 1;
+    4 POKE(e)      source, only if sender = subscriber and e = the epoch
+                   held: revision + 1;
                    emit1 = to sender: DATA(e, revision', value)
     5 DATA(e,rev,v) panel, admitted iff sender = bound provider and
                    e = epoch and rev > cursor:
@@ -46,6 +48,11 @@
   them at constant indices; emit o1; emit o2; loop.  Exactly two emits of 61
   bytes per turn.  A null emit is 61 zero bytes (addressed to vat 0).
   Bytes 5.. of o1 and 7.. of o2 are never written and stay zero.
+
+  Epochs, revisions and click counts are bytes, compared as numbers 0..255
+  with no wrap-around rule: after a panel's 255th click its epoch wraps to 0
+  and sources refuse its subscriptions; a revision that wraps is refused by
+  the cursor.  Vat id 0 as subscriber means none.
 *)
 Theory boardProg
 Ancestors
@@ -98,8 +105,15 @@ Definition board_flags_def:
                     (Or (Eq (V «a1») (W 1w)) (Eq (V «a1») (W 2w)))));
      («cfs», And (V «cfg») (Eq (V «a1») (W 1w)));
      («pub», And (Eq (V «role») (W 1w)) (Eq (V «tag») (W 2w)));
-     («sub», And (Eq (V «role») (W 1w)) (Eq (V «tag») (W 3w)));
-     («poke», And (Eq (V «role») (W 1w)) (Eq (V «tag») (W 4w)));
+     (* a subscription is adopted only if there is none yet or its epoch is
+        newer than the one held: delivery may reorder subscriptions *)
+     («sub», And (Eq (V «role») (W 1w))
+               (And (Eq (V «tag») (W 3w))
+                    (Or (Eq (V «s3») (W 0w)) (Gtb (V «a1») (V «s4»)))));
+     (* a poke is answered only for the held subscription *)
+     («poke», And (Eq (V «role») (W 1w))
+                (And (Eq (V «tag») (W 4w))
+                (And (Eq (V «a1») (V «s4»)) (Eq (V «src») (V «s3»)))));
      («click», And (Eq (V «role») (W 2w)) (Eq (V «tag») (W 6w)));
      («refresh», And (Eq (V «role») (W 2w)) (Eq (V «tag») (W 7w)));
      (* the admission rule: bound route, current epoch, cursor strictly newer *)

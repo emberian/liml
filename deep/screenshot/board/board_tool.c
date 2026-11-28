@@ -8,6 +8,8 @@
                                               sends a 61-byte message
     board_tool screen  DIR     every message addressed to the screen (254),
                                per sender in index order, and what is shown
+    board_tool surface DIR     the same messages without their names: the
+                               sequence of things shown
     board_tool pending DIR     messages addressed to a vat (1..253) that are
                                in no journal
     board_tool settle  DIR [ID...]   wait until nothing is pending for any
@@ -178,15 +180,16 @@ static int inject(const char *dir, int argc, char **argv) {
 int main(int argc, char **argv) {
   const char *t, *dir;
   int k;
-  if (argc < 3) { fprintf(stderr, "usage: board_tool inject|screen|pending|settle|journal|spool DIR ...\n"); return 2; }
+  if (argc < 3) { fprintf(stderr, "usage: board_tool inject|screen|surface|pending|settle|journal|spool DIR ...\n"); return 2; }
   t = argv[1]; dir = argv[2];
   if (!strcmp(t, "inject")) return inject(dir, argc - 3, argv + 3);
-  if (!strcmp(t, "screen")) {
+  if (!strcmp(t, "screen") || !strcmp(t, "surface")) {
     const struct msg *last = 0;
+    int names = !strcmp(t, "screen");
     load_spool(dir);
     for (k = 0; k < nmsgs; k++) {
       if (dst(&msgs[k]) != 254) continue;
-      printf("(%s,%u) ", who(msgs[k].s), msgs[k].i);
+      if (names) printf("(%s,%u) ", who(msgs[k].s), msgs[k].i);
       say_payload(msgs[k].b + 1, msgs[k].len - 1);
       printf("\n");
       last = &msgs[k];

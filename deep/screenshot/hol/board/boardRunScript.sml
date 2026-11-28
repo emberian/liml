@@ -185,10 +185,14 @@ Definition source_recs_def:
     [brec 255w 0 [1w; 1w; 5w];       (* CONFIG: you are a source, value 5 *)
      brec 255w 1 [2w; 6w];           (* PUB 6, nobody subscribed *)
      brec 3w 0 [3w; 2w];             (* SUB(epoch 2) from vat 3 *)
-     brec 3w 1 [4w; 2w];             (* POKE(epoch 2) from vat 3 *)
+     brec 3w 1 [3w; 1w];             (* SUB(epoch 1), an older one arriving late *)
+     brec 3w 2 [4w; 2w];             (* POKE(epoch 2) from vat 3 *)
+     brec 3w 3 [4w; 1w];             (* POKE with a stale epoch *)
+     brec 4w 0 [4w; 2w];             (* POKE from a vat that is not the subscriber *)
      brec 255w 2 [2w; 8w];           (* PUB 8 *)
      brec 255w 3 [9w];               (* an unknown tag *)
-     brec 255w 4 [1w; 2w]]           (* a second CONFIG: ignored *)
+     brec 255w 4 [1w; 2w];           (* a second CONFIG: ignored *)
+     brec 3w 4 [3w; 3w]]             (* SUB(epoch 3): newer, adopted *)
 End
 
 val source_thm = run (recs_of “source_recs”);
@@ -198,10 +202,14 @@ Theorem source_run:
         [bnull; bnull;
          bmsg 0w [5w; 0w; 2w; 6w]; bnull;
          bmsg 3w [5w; 2w; 2w; 6w]; bnull;
+         bnull; bnull;                 (* refused: not newer *)
          bmsg 3w [5w; 2w; 3w; 6w]; bnull;
+         bnull; bnull;                 (* refused: stale epoch *)
+         bnull; bnull;                 (* refused: not the subscriber *)
          bmsg 3w [5w; 2w; 4w; 8w]; bnull;
          bnull; bnull;
-         bnull; bnull] t
+         bnull; bnull;
+         bmsg 3w [5w; 3w; 4w; 8w]; bnull] t
 Proof
   finish source_thm
 QED
@@ -211,4 +219,78 @@ Theorem source_run_turn:
         (board_run board_s0 source_recs) t
 Proof
   finish source_thm
+QED
+
+(* ---------- the picture does not determine the next click ---------- *)
+
+(* Two histories of the panel.  In both the user clicks harbor and harbor's
+   reading is shown; then in A the user clicks rail, in B clicks harbor
+   again.  The reply to the second click is still on its way. *)
+Definition story_a_def:
+  story_a =
+    [brec 255w 0 [1w; 2w];           (* CONFIG: you are a panel *)
+     brec 255w 1 [6w; 1w];           (* CLICK harbor *)
+     brec 1w 0 [5w; 1w; 1w; 7w];     (* harbor: DATA(epoch 1, rev 1, 7) *)
+     brec 255w 2 [6w; 2w]]           (* CLICK rail *)
+End
+
+Definition story_b_def:
+  story_b =
+    [brec 255w 0 [1w; 2w];
+     brec 255w 1 [6w; 1w];
+     brec 1w 0 [5w; 1w; 1w; 7w];
+     brec 255w 2 [6w; 1w]]           (* CLICK harbor *)
+End
+
+Definition refresh_rec_def:
+  refresh_rec = brec 255w 3 [7w]
+End
+
+(* the messages addressed to the screen: everything ever shown *)
+Definition to_screen_def:
+  to_screen (g:word8 list list) =
+    FILTER (λm. case m of [] => F | d::_ => d = 254w) g
+End
+
+val a_thm = run (recs_of “story_a”);
+val b_thm = run (recs_of “story_b”);
+val a2_thm = run (recs_of “story_a ++ [refresh_rec]”);
+val b2_thm = run (recs_of “story_b ++ [refresh_rec]”);
+
+fun by_run th : tactic =
+  REWRITE_TAC [itree_semantics_def] >>
+  CONV_TAC (RATOR_CONV (RAND_CONV EVAL) THENC
+            RATOR_CONV (RATOR_CONV (RAND_CONV EVAL))) >>
+  ACCEPT_TAC th;
+
+(* After A and after B the panel has emitted two messages per record, and
+   the messages to the screen are the same three patches; the same REFRESH
+   then makes the panel poke rail in A and harbor in B.  So everything this
+   interface ever drew does not determine what its next click does: a save
+   must hold more than the picture (here, the bound route). *)
+Theorem same_pixels_different_click:
+  ∃ga gb ta tb ta' tb'.
+    mrun (itree_semantics board_prog) story_a ga ta ∧
+    mrun (itree_semantics board_prog) story_b gb tb ∧
+    LENGTH ga = 2 * LENGTH story_a ∧ LENGTH gb = 2 * LENGTH story_b ∧
+    to_screen ga = to_screen gb ∧
+    to_screen ga = [bmsg 254w [8w; 1w; 0w; 0w; 0w; 1w];
+                    bmsg 254w [8w; 1w; 1w; 7w; 1w; 1w];
+                    bmsg 254w [8w; 2w; 0w; 0w; 0w; 2w]] ∧
+    mrun (itree_semantics board_prog) (story_a ++ [refresh_rec])
+      (ga ++ [bmsg 2w [4w; 2w]; bnull]) ta' ∧
+    mrun (itree_semantics board_prog) (story_b ++ [refresh_rec])
+      (gb ++ [bmsg 1w [4w; 2w]; bnull]) tb' ∧
+    bmsg 2w [4w; 2w] ≠ bmsg 1w [4w; 2w]
+Proof
+  map_every (fn th => EXISTS_TAC (rand (rator (concl th)))) [a_thm, b_thm] >>
+  map_every (fn th => EXISTS_TAC (rand (concl th)))
+    [a_thm, b_thm, a2_thm, b2_thm] >>
+  rpt conj_tac
+  >- by_run a_thm
+  >- by_run b_thm
+  >- EVAL_TAC >- EVAL_TAC >- EVAL_TAC >- EVAL_TAC
+  >- by_run a2_thm
+  >- by_run b2_thm
+  >- EVAL_TAC
 QED

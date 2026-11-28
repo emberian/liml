@@ -4,7 +4,7 @@ Three OS processes (harbor, rail, panel) run the same binary, the CakeML program
 (`../hol/board/boardProgScript.sml`): the journaling shim of `deep/hol/vat` unchanged, and an event loop whose
 turn is straight-line code. A process learns whether it is a source or the panel from the first message it
 consumes, so its role is in its journal. The processes talk only through files: each has a journal, and all
-share a spool directory with one file per message. `board_ffi.c` (about 230 lines of C, trusted) moves the
+share a spool directory with one file per message. `board_ffi.c` (about 260 lines of C, trusted) moves the
 bytes. Everything that decides anything, including whether a reading is admitted, is CakeML.
 
 - `board.x64.S`, `board.arm8.S`: the verified compiler's output, produced inside HOL (see the end).
@@ -30,7 +30,9 @@ Every turn emits exactly two 61-byte messages; a turn with nothing to say addres
 `PATCH(clicks,provider,value,rev,epoch)`. A click carries a route: the panel binds to that provider, raises
 its epoch, resets its cursor and subscribes. `REFRESH` is one button whose message goes to whichever provider
 is bound now. The panel admits `DATA` only from the bound provider, with the current epoch, with a revision
-greater than its cursor.
+greater than its cursor. A source adopts `SUB(e)` only if it has no subscriber or `e` is greater than the epoch
+it holds, and answers `POKE(e)` only from its subscriber with the held epoch. Epochs, revisions and counts are
+bytes compared as numbers with no wrap-around rule (after 255 clicks a panel's subscriptions are refused).
 
 ## Run of 2026-11-28
 
@@ -116,7 +118,7 @@ pending: 2
 7: (harbor,8) DATA epoch=1 rev=4 value=12
 
 == CAPTURE on A: stop the three processes, copy journals and spool, kill -9 the processes
-capture: 43 files, 51200 bytes as a tar, sha256 f7c72a9fbc8ad229
+capture: 43 files, 51200 bytes as a tar, sha256 ed8b2040fc6b4cec
 
 == FROZEN RESTORE on B: the capture and no processes
 (panel,3) PATCH clicks=1 headline=nobody value=0 rev=0 epoch=1
@@ -197,16 +199,34 @@ DIFFERENT: screen, control and never-paused
 > (panel,17) PATCH clicks=3 headline=rail value=21 rev=2 epoch=3
 
 == REORDERED DELIVERY: the capture restored on B with every vat taking the highest (sender,index) first
-DIFFERENT: screen, control and reordered restore
-8d7
-< (panel,25) PATCH clicks=3 headline=rail value=22 rev=4 epoch=3
+DIFFERENT: journals, control and reordered restore
+DIFFERENT: screen with message names, control and reordered restore
+SAME: the sequence of things shown, control and reordered restore
 -- rail's journal in the reordered restore:
 0: (user,1) CONFIG role=1 v0=20
 1: (user,4) PUB value=21
 2: (panel,12) SUB epoch=3
 3: (panel,10) SUB epoch=2
-4: (panel,20) POKE epoch=3
+4: (panel,18) POKE epoch=3
 5: (user,11) PUB value=22
+-- the whole scenario on A, never captured, highest first from the start:
+SAME: the sequence of things shown, control and highest-first control
+
+== KILL INSIDE A TURN on A: the panel exits between the two emits of its first click turn (VAT_DIE_AT=3)
+(user,5) -> panel: CLICK provider=harbor
+-- the panel's journal and what it sent before it died:
+0: (user,2) CONFIG role=2 v0=0
+1: (user,5) CLICK provider=harbor
+(panel,0) -> nobody: (null)
+(panel,1) -> nobody: (null)
+(panel,2) -> harbor: SUB epoch=1
+shown: nothing
+-- restart the panel:
+(panel,3) PATCH clicks=1 headline=nobody value=0 rev=0 epoch=1
+(panel,5) PATCH clicks=1 headline=harbor value=11 rev=2 epoch=1
+shown: 1 clicks, headline from harbor: 11
+SAME: journals, control and panel killed inside a turn
+SAME: screen, control and panel killed inside a turn
 
 == KILL AND RESTART the panel on A in the middle (kill -9 after the first inputs), deduplication on
 SAME: screen, control and panel killed and restarted
@@ -218,15 +238,15 @@ SAME: screen, control and panel killed and restarted
 (panel,13) PATCH clicks=1 headline=nobody value=0 rev=0 epoch=1
 (panel,15) PATCH clicks=1 headline=harbor value=11 rev=2 epoch=1
 (panel,19) PATCH clicks=1 headline=harbor value=11 rev=3 epoch=1
-(panel,23) PATCH clicks=1 headline=harbor value=11 rev=4 epoch=1
-(panel,25) PATCH clicks=2 headline=nobody value=0 rev=0 epoch=2
-(panel,27) PATCH clicks=3 headline=nobody value=0 rev=0 epoch=3
-(panel,33) PATCH clicks=3 headline=rail value=21 rev=2 epoch=3
-(panel,37) PATCH clicks=3 headline=rail value=21 rev=3 epoch=3
-(panel,39) PATCH clicks=3 headline=rail value=22 rev=4 epoch=3
-(panel,41) PATCH clicks=4 headline=nobody value=0 rev=0 epoch=4
-(panel,43) PATCH clicks=4 headline=harbor value=12 rev=5 epoch=4
-(panel,45) PATCH clicks=4 headline=harbor value=13 rev=6 epoch=4
+(panel,21) PATCH clicks=1 headline=harbor value=11 rev=4 epoch=1
+(panel,23) PATCH clicks=2 headline=nobody value=0 rev=0 epoch=2
+(panel,25) PATCH clicks=3 headline=nobody value=0 rev=0 epoch=3
+(panel,31) PATCH clicks=3 headline=rail value=21 rev=2 epoch=3
+(panel,35) PATCH clicks=3 headline=rail value=21 rev=3 epoch=3
+(panel,37) PATCH clicks=3 headline=rail value=22 rev=4 epoch=3
+(panel,39) PATCH clicks=4 headline=nobody value=0 rev=0 epoch=4
+(panel,41) PATCH clicks=4 headline=harbor value=12 rev=5 epoch=4
+(panel,43) PATCH clicks=4 headline=harbor value=13 rev=6 epoch=4
 shown: 4 clicks, headline from harbor: 13
 DIFFERENT: screen, control and kill-and-restart without deduplication
 
@@ -296,11 +316,19 @@ DIFFERENT: screen after restore, true capture and capture with one byte changed
   sets.
 - **Where runs need not agree.** Delivery order is not fixed by the user's messages. With rail never paused,
   rail answers the first click before the second arrives, so the panel shows rail's reading between the
-  clicks: one more patch, different journals, the same final line. With delivery order reversed after the
-  restore, rail consumes `SUB epoch=3` before `SUB epoch=2` and is left holding the stale epoch, so its later
-  publication (value 22) is refused by the panel. That is a property of the board as specified (a source
-  keeps the epoch of the subscription that arrived last, not the newest), found by this run, not a
-  transport fault.
+  clicks: one more patch, different journals, the same final line.
+- **Reordered delivery.** Restored with every vat taking the highest (sender,index) first, rail consumes
+  `SUB epoch=3` before `SUB epoch=2` and refuses the older one. Journals differ from the control's, and so do
+  the names of the panel's later messages (it consumes one record fewer), but the sequence of things shown
+  (the contents of the messages to 254, in order) is the control's. The same holds for the whole scenario
+  run highest-first from the start. An earlier version of the board let a source adopt whichever
+  subscription arrived last; under this reordering rail was left with the stale epoch and its later
+  publication was refused. That run found it, and the rule above is the repair.
+- **Kill inside a turn.** With `VAT_DIE_AT=3` the panel process exits between the two emits of its first click
+  turn: the click is in its journal, the `SUB` is sent, the patch is not, and the screen shows nothing.
+  Restarted, it replays the journal, finds its first three messages already in the spool, sends the fourth,
+  and the run ends with the control's journals and screen. (The exit is `_exit` from inside `emit`, not a
+  signal.)
 - **Frozen restore.** The same capture on B with no process shows the screen as it was on A at the capture,
   and clicks injected into it stay pending and change nothing.
 - **Kill and restart.** The panel killed with SIGKILL and restarted mid-run gives the control's screen.
@@ -317,9 +345,8 @@ DIFFERENT: screen after restore, true capture and capture with one byte changed
 
 ## What this does not show
 
-- The capture was taken while the vats were idle or stopped between turns. A capture taken in the middle of a
-  turn (after `jput`, before both emits) is handled by the same replay, and the SIGKILL of the panel exercises
-  replay, but no run here placed a capture or kill inside a turn deliberately.
+- The capture was taken while the vats were idle or stopped between turns. A death inside a turn is
+  exercised (above); a capture copied while a vat is inside a turn is not.
 - A message received but not yet journalled when the process dies is delivered again (it is still
   unacknowledged); nothing here measures that window.
 - The capture copies files while processes are stopped. Copying under running processes would need the copy
@@ -336,22 +363,27 @@ DIFFERENT: screen after restore, true capture and capture with one byte changed
 and `boardCompileArm8Script.sml` (the compiler evaluated in the logic on the term `board_prog`; HOL4
 `a9846ebe`, CakeML `ed31510b`). SHA-256 of the checked-in files, equal to what the build wrote:
 
-    eef75617f5ee2679f0dd1ade8b5167b82f894cace962b8411fa264e5b4f18113  board.x64.S
-    733484554424ccb5cff85af821571b4a8eff42f452761e198857c799d46e44cd  board.arm8.S
+    631d16df5e841407a9951a9abd95ae548732355816498c6142209452e8cf2bcd  board.x64.S
+    21c798986932cbbe0196c131d60babf6ab0822742e231437d35666df45c7f919  board.arm8.S
 
 Theorems (no `cheat`):
 
 - `boardTypeTheory.board_prog_infertype`, `board_prog_infers`: the type inferencer succeeds on `board_prog`.
 - `boardCompileX64Theory.board_x64_compiled_thm`: `compile x64_config (set_oracle x64_backend_config
-  board_x64_oracle) board_prog = SOME (board_x64_code, board_x64_data, board_x64_info)`, 71780 code bytes;
-  `boardCompileArm8Theory.board_arm8_compiled_thm` likewise, 58528 code bytes; `board_x64_loadable`,
+  board_x64_oracle) board_prog = SOME (board_x64_code, board_x64_data, board_x64_info)`, 72268 code bytes;
+  `boardCompileArm8Theory.board_arm8_compiled_thm` likewise, 59080 code bytes; `board_x64_loadable`,
   `board_arm8_loadable` as for `vat_prog`.
 - `boardRunTheory.panel_run`, `source_run`: by evaluating CakeML's small-step semantics on `board_prog`, the
   program fed ten records as a panel (configure, click harbor, harbor's reading, two clicks on rail, the late
-  harbor bulletin, rail's stale and current replies, a repeated revision, refresh) and seven as a source
+  harbor bulletin, rail's stale and current replies, a repeated revision, refresh) and eleven as a source (among them an older subscription arriving late and pokes with a stale epoch or from a stranger, all refused)
   emits exactly the listed 61-byte messages, stated as `mrun (itree_semantics board_prog) records outputs t`.
   `panel_run_turn`, `source_run_turn`: those outputs are `board_run board_s0 records`, the pure turn function
   folded over the records.
+
+- `boardRunTheory.same_pixels_different_click`: two histories of the panel (click harbor, harbor's reading
+  shown, then click rail; the same with the second click on harbor) after which the messages to the screen
+  are the same three patches, and the same `REFRESH` makes the panel poke rail in one and harbor in the
+  other. The whole picture ever drawn does not determine what the next click does.
 
 Not proved here: that `board_prog` follows the journaling discipline for all inputs (`vat_tree`), and that
 it agrees with `board_turn` on all records. Assumed: `board_ffi.c` behaves as described at its head (in
