@@ -16,6 +16,10 @@ def _word(letters, count):
     return tuple(word)
 
 
+def letter_code(letter):
+    return 2 * (abs(letter) - 1) + int(letter < 0)
+
+
 class PresentedClock:
     def __init__(self, size, generators, equations):
         self.size = nat(size)
@@ -70,7 +74,7 @@ class PresentedClock:
             edges.append((x, y))
             self.reasons.append(why)
             kind, a, b = why
-            wire = [0, a, b] if kind == "equation" else [1, a, 2 * (abs(b) - 1) + int(b < 0)]
+            wire = [0, a, b] if kind == "equation" else [1, a, letter_code(b)]
             self.proof_rows.append([x, y, *wire])
             self.forest[x].append((y, e, False))
             self.forest[y].append((x, e, True))
@@ -91,6 +95,24 @@ class PresentedClock:
 
     def certificate(self):
         return {"classes": self.classes.copy(), "edges": [r.copy() for r in self.proof_rows]}
+
+    def partition_packet(self, certificate):
+        """Frame the actual permutations, written words and offered derivation for CakeML."""
+        def append_list(values):
+            words.append(len(values))
+            words.extend(values)
+        words = [1, self.size, self.letters]
+        for g in range(1, self.letters + 1):
+            append_list(self.moves[g])
+        words.append(len(self.relations))
+        for left, right in self.relations:
+            for word in (left, right):
+                append_list([letter_code(g) for g in word])
+        append_list(certificate["classes"])
+        words.append(len(certificate["edges"]))
+        for edge in certificate["edges"]:
+            append_list(edge)
+        return words
 
     def check_partition(self, certificate):
         """Check one candidate without using the synthesized forest or class map."""

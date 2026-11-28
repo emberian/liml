@@ -1,4 +1,5 @@
 """Publish the possible extensions of a historical reading across two presented clocks."""
+from cake.word_worker import WordWorker
 from calculus.notation import fields, nat, sequence
 from . import observation_arena as game
 from .capsule_store import digest, packed
@@ -37,8 +38,10 @@ def _report(store, req):
     after, _, new = _view(store, req["after"])
     game._current(store, after["owner"])
     certificates = [c.certificate() for c in (old, new)]
-    if not all(c.check_partition(proof) for c, proof in zip((old, new), certificates)):
-        raise Refused("clock quotient certificate failed verification")
+    with WordWorker("clockPartitionWorker", "CLOCK_PARTITION_WORKER", [37, 1]) as checker:
+        for clock, proof in zip((old, new), certificates):
+            if checker.exchange(clock.partition_packet(proof)) != [1]:
+                raise Refused("CakeML rejected the clock quotient certificate")
     owner = before["owner"]["ticket"]
     carry = game.read_positions(store.kernel, old_table, owner, req["carry"], "Nat")
     truth = game.read_positions(store.kernel, old_table, owner, req["predicate"], "Bool")
