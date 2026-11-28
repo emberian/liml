@@ -76,6 +76,18 @@ def publish(store, req):
     return True
 
 
+def _published_archive(store, question, arity, slots, field):
+    root = decimal_text(question["root"])
+    content = store.one("SELECT content FROM roots WHERE id=?", root)
+    if content is None or content["kind"] != "field-forecast":
+        raise ValueError("unknown pinned field forecast")
+    template = content["template"]
+    header = [1, arity, len(slots), *slots]
+    applies = (template[:len(header)] == header and content["event"] == question["event"]
+               and (content["field"] is None or content["field"] == field))
+    return template + field if applies else None
+
+
 def answer(store, question):
     """Issue a stable proof offer. The requesting vat supplies the evidence for its own run."""
     arity, slots, field = _subject(question)
@@ -87,15 +99,7 @@ def answer(store, question):
         if packed(previous["question"]) != packed(question):
             raise ValueError("forecast slot already names another question")
         return previous
-    root = decimal_text(question["root"])
-    content = store.one("SELECT content FROM roots WHERE id=?", root)
-    if content is None or content["kind"] != "field-forecast":
-        raise ValueError("unknown pinned field forecast")
-    template = content["template"]
-    header = [1, arity, len(slots), *slots]
-    applies = (template[:len(header)] == header and content["event"] == question["event"]
-               and (content["field"] is None or content["field"] == field))
-    reply = dict(question=question, archive=template + field if applies else None)
+    reply = dict(question=question, archive=_published_archive(store, question, arity, slots, field))
     store.db.execute("INSERT INTO answers VALUES (?,?)", (intent, packed(reply)))
     return reply
 
@@ -111,12 +115,75 @@ def recheck(store, expected, reply, facts):
         return dict(accepted=False, status="no-offer")
     if _parts(archive) != ("uniform", arity, slots, field):
         return dict(accepted=False, status="forecast-mismatch")
+    return _verdict(store, expected["event"], archive, facts)
+
+
+def _verdict(store, event, archive, facts):
     verdict = check(dict(op="verify-framed-future", archive=archive, facts=facts), kernel=store.kernel)
     if not verdict["accepted"]:
         return verdict
     descriptor = verdict["descriptor"]
-    if descriptor is None or descriptor["event"] != expected["event"]:
+    if descriptor is None or descriptor["event"] != event:
         return dict(verdict, accepted=False, status="prediction-mismatch")
     if descriptor["unpaid"]:
         return dict(verdict, accepted=False, status="prediction-unpaid")
     return verdict
+
+
+def portable_offer(guard):
+    """Keep the original addressed proof when a sealed guard has received one."""
+    if guard is None:
+        return None
+    offer = guard.get("carried") or guard.get("reply")
+    return offer if offer is not None and offer["archive"] is not None else None
+
+
+def _recorded_delivery(store, original, offer):
+    # Field events are indexed by branch. Decode with the same unbounded
+    # natural-number reader used for the archived question and proof.
+    events = store.db.execute("SELECT event FROM journal WHERE branch=? ORDER BY sequence DESC",
+                              (decimal_text(original["branch"]),))
+    expected = packed(offer)
+    found = False
+    for (text,) in events:
+        event = json_words.loads(text)
+        if event["op"] == "deliver-field-forecast" and event["revision"] == original["revision"]:
+            if found or packed(event["reply"]) != expected:
+                return False
+            found = True
+    return found
+
+
+def bind_carried(store, question, offer):
+    """Check a source receipt supplied by an authenticated exact-field handoff.
+
+    The caller establishes the sealed source-image pin and the receiving chart.
+    The original caller and branch remain the addresses recorded by the donor.
+    """
+    fields(offer, ["question", "archive"])
+    original = offer["question"]
+    subject = _subject(question)
+    if _subject(original) != subject or any(original[k] != question[k] for k in
+            ("world", "root", "revision", "slot", "event")):
+        raise ValueError("carried forecast differs from the checkpoint or experiment")
+    arity, slots, field = subject
+    revision = question["revision"]
+    if len(field) < 2 or field[1] != revision or question["slot"] != revision:
+        raise ValueError("carried forecast does not identify its field revision")
+    if offer["archive"] is None or _parts(offer["archive"]) != ("uniform", arity, slots, field):
+        raise ValueError("carried forecast lacks a uniform proof for this exact subject")
+    if original["world"] == store.world:
+        issued = recall(store, original["caller"], original["branch"], original["slot"])
+        if packed(issued) != packed(offer):
+            raise ValueError("carried forecast differs from the donor's original issue")
+        if _published_archive(store, original, arity, slots, field) != offer["archive"]:
+            raise ValueError("carried forecast differs from the donor's immutable publication")
+    if original["caller"] == store.world and not _recorded_delivery(store, original, offer):
+        raise ValueError("carried forecast has no matching delivery in its original caller's journal")
+    return offer
+
+
+def recheck_carried(store, question, offer, facts):
+    """Re-execute the original proof bytes at the receiving cut after checking their origin."""
+    carried = bind_carried(store, question, offer)
+    return _verdict(store, question["event"], carried["archive"], facts)
