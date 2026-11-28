@@ -24,6 +24,8 @@ PROGRAMS = {
     "interactionResidentWorker": ("interactionResident.sexp", "interactionResident",
                                   "interactionNetHarness.cml", "val inet_wire = rrx_wire;"),
     "interactionNetWorker": ("interactionNet.sexp", "interactionNet", "interactionNetHarness.cml", None),
+    "observationPlanWorker": ("observationPlan.sexp", "observationPlan",
+                              "interactionNetHarness.cml", "val inet_wire = opp_wire;"),
     "generativeFrameWorker": ("generativeFrame.sexp", "generativeFrame",
                               "interactionNetHarness.cml", "val inet_wire = gdw_wire;"),
     "chartSafetyWorker": ("chartSafety.sexp", "chartSafety", "interactionNetHarness.cml", "val inet_wire = csw_wire;"),
