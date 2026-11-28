@@ -106,6 +106,22 @@ let of_instance idxshape argshape outshape oldrows newrows shared added lost =
 """
 
 
+def _bits(n, size):
+    return common._list("`T`" if bit == "1" else "`F`" for bit in format(n, f"0{size}b"))
+
+
+def _check_size(nold, nnew, na, nl, out_width):
+    comparisons = nnew * (nold + na) + na * (nnew + nold) + nold * (nnew + nl) + nl * (nold + nnew)
+    if comparisons * out_width > common.MAX_TERM_BITS:
+        raise ValueError("observed difference exceeds the finite comparison budget")
+
+
+def _run_scoped(scope, terms, instance):
+    pin = common._list(common._word(n) for n in scope)
+    return common._run_events(common._TERMS + terms +
+                              f"let () = Kernel.print_thm (wit_close (wit_encode_scope {pin}) ({instance}));;\n", 1)[0]
+
+
 def _event(scope, old, new, added, lost):
     _validate(scope, old, new)
     if added != difference(new, old) or lost != difference(old, new):
@@ -116,28 +132,20 @@ def _event(scope, old, new, added, lost):
     arg_width, out_width = width(0), width(1)
     # Expanded finite membership equalities and occurrence equations form
     # part of the exported proposition. Bound them before calling the kernel.
-    nold, nnew, na, nl = len(old), len(new), len(added), len(lost)
-    comparisons = nnew * (nold + na) + na * (nnew + nold) + nold * (nnew + nl) + nl * (nold + nnew)
-    if comparisons * out_width > common.MAX_TERM_BITS:
-        raise ValueError("observed difference exceeds the finite comparison budget")
-
-    def bits(n, size):
-        return common._list("`T`" if bit == "1" else "`F`" for bit in format(n, f"0{size}b"))
+    _check_size(len(old), len(new), len(added), len(lost), out_width)
 
     def graph(rows):
-        return common._list(f"({bits(i, idx_width)},{bits(x, arg_width)},{bits(y, out_width)})"
+        return common._list(f"({_bits(i, idx_width)},{_bits(x, arg_width)},{_bits(y, out_width)})"
                             for i, (x, y) in enumerate(rows))
 
     def readings(values):
-        return common._list(bits(v, out_width) for v in values)
-    shapes = " ".join(bits(0, size) for size in (idx_width, arg_width, out_width))
+        return common._list(_bits(v, out_width) for v in values)
+    shapes = " ".join(_bits(0, size) for size in (idx_width, arg_width, out_width))
     old_values = {y for _, y in old}
     shared = list(dict.fromkeys(y for _, y in new if y in old_values))
     instance = (f"of_instance {shapes} {graph(old)} {graph(new)} "
                 f"{readings(shared)} {readings(added)} {readings(lost)}")
-    pin = common._list(common._word(n) for n in scope)
-    return common._run_events(common._TERMS + _TERMS +
-                              f"let () = Kernel.print_thm (wit_close (wit_encode_scope {pin}) ({instance}));;\n", 1)[0]
+    return _run_scoped(scope, _TERMS, instance)
 
 
 def prove(scope, old_pairs, new_pairs):
