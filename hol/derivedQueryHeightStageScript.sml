@@ -1,7 +1,7 @@
 Theory derivedQueryHeightStage
 Ancestors
   derivedQueryHeight derivedQueryCitation derivedQueryFixedPoint frontierObservation
-  frontierPasting list option pair arithmetic
+  frontierPasting frontierReplay derivedQueryLexical scopedOperationProgram list option pair arithmetic
 
 (* Each resident can project its premises differently. The oracle stores the
    full rank-erased tree even if a particular body reads only its value. *)
@@ -144,4 +144,73 @@ Proof
   strip_tac >> rw[] >- gvs[qhs_exact_stage] >>
   Cases_on `qhs_eval prim leaf step entry obs n k` >> simp[] >>
   `x = t` by metis_tac[qhs_same_cut] >> gvs[qhs_exact_stage]
+QED
+
+(* The rank-independent payload for a recursive source is projected using its
+   logical address, not the decorated name of a particular unfolded layer. *)
+Definition qhs_ref_def:
+  qhs_ref tag (QCNode s origin kids) = qc_proof_id tag (s,origin,qhs_refs tag kids) /\
+  qhs_refs tag [] = [] /\
+  qhs_refs tag (t::ts) = qhs_ref tag t :: qhs_refs tag ts
+End
+
+Definition qhs_cite_def:
+  qhs_cite value tag QCWhat (QCNode s origin kids) =
+    (value s, qc_statement_id tag (s,origin,qhs_refs tag kids)) /\
+  qhs_cite value tag QCWhy (QCNode s origin kids) =
+    (value s, qhs_ref tag (QCNode s origin kids))
+End
+
+Triviality qhs_refs_map:
+  !ts. qhs_refs tag ts = MAP (qhs_ref tag) ts
+Proof Induct >> simp[qhs_ref_def]
+QED
+
+Theorem qhs_held_reference:
+  !n t i. qc_realizes tag pool n t i ==> qhs_ref tag t = i
+Proof
+  Induct >- simp[qc_realizes_def] >>
+  Cases_on `t` >> simp[qc_realizes_def,qhs_ref_def,qhs_refs_map] >> rpt strip_tac >>
+  `MAP (qhs_ref tag) l = ids` by
+    (irule LIST_EQ >> fs[LIST_REL_EL_EQN] >> simp[EL_MAP] >> metis_tac[]) >>
+  gvs[]
+QED
+
+Theorem qhs_citation_threshold:
+  qhs_eval prim leaf step entry obs m k = SOME t ==>
+  OPTION_MAP (qhs_cite value tag mode) (qhs_eval prim leaf step entry obs n k) =
+    if qh_height (λs. prim (FST s)) t <= n then SOME (qhs_cite value tag mode t) else NONE
+Proof
+  strip_tac >> drule (Q.INST [`n` |-> `n`] qhs_threshold) >>
+  IF_CASES_TAC >> simp[]
+QED
+
+Theorem qhs_native_body:
+  qhs_body (λk. dql_step eval)
+    (λk. so_run_with eval (cells k) (records k) [] (program k)) obs
+    (k,SOME (A,v)) kids ==>
+  so_run_with eval (cells k) (records k)
+     (dql_answers (qhs_tape (obs k) kids)) (program k) = SOValue A v
+Proof
+  simp[qhs_body_def,fo_certificate_def] >> rpt strip_tac >>
+  drule dql_follow >> simp[] >> Cases_on `u` >> gvs[dql_step_def] >>
+  BasicProvers.every_case_tac >> gvs[]
+QED
+
+(* A source-level citation requests its one declared target exactly once,
+   then returns the selected (value, reference) as ordinary resident data. *)
+Definition qhs_alias_def:
+  qhs_alias target NONE = INR (target,SOME) /\
+  qhs_alias target (SOME reply) = INL reply
+End
+
+Theorem qhs_alias_body:
+  qhs_body (λk. qhs_alias (target k)) (λk. NONE) obs (k,v) kids <=>
+    ?t. kids = [t] /\ qhs_key t = target k /\ obs k t = v
+Proof
+  Cases_on `kids` >> simp[qhs_body_def,qhs_tape_def,fo_certificate_def,
+      af_control_def,af_next_def,qhs_alias_def] >>
+  rename1 `MAP _ tail` >> Cases_on `tail` >>
+  rw[qhs_body_def,qhs_tape_def,fo_certificate_def,af_control_def,af_next_def,qhs_alias_def] >>
+  metis_tac[]
 QED
