@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from calculus.notation import fields, nat, sequence
-from . import json_words
 from .capsule_store import digest
 from .environment_queries import LeafAnswer, QueryNetwork
 from .operation_program import OperationProgram, freeze_value
@@ -165,7 +164,6 @@ class RecursiveEnvironment:
             raise Refused("a recursive image must begin at the outermost unfolding")
         return RecursiveImage(self, stage, image)
 
-
     def open_certificate(self, certificate, *, max_stage=None):
         """Replay an unranked completed derivation at its own recursive call height.
 
@@ -178,7 +176,8 @@ class RecursiveEnvironment:
             raise Refused("finite derivation differs from admitted source")
         if max_stage is not None:
             nat(max_stage)
-        heights, leaves = [], {}
+        heights, addresses, referenced = [], [], set()
+        leaves, bodies = {}, {}
         rows = sequence(certificate["nodes"], "finite query derivation")
         if not rows or nat(certificate["root"]) != len(rows) - 1:
             raise Refused("expected the concluded root in the last row")
@@ -189,20 +188,35 @@ class RecursiveEnvironment:
             calls = sequence(row["calls"], "earlier query premises")
             if any(nat(i) >= len(heights) for i in calls):
                 raise Refused("a finite derivation can only use preceding premises")
+            origin = ()
             if name in self.leaves:
-                if calls or key in leaves:
-                    raise Refused("expected a single primitive premise for this address")
+                if calls:
+                    raise Refused("a primitive premise cannot depend on another proof")
                 origin = tuple(nat(n) for n in sequence(row.get("origin"), "publication origin"))
                 leaves[key] = LeafAnswer(value, origin)
                 heights.append(0)
             else:
+                if "origin" in row:
+                    raise Refused("only a primitive premise carries a publication origin")
                 heights.append(1 + max((heights[i] for i in calls), default=0))
+            body = value, tuple(addresses[i] for i in calls), origin
+            if bodies.setdefault(key, body) != body:
+                raise Refused("one logical query has conflicting derivations at this cut")
+            addresses.append(key)
+            referenced.update(calls)
+        if len(referenced) != len(rows) - 1:
+            raise Refused("a finite derivation must be one rooted computation")
         if max_stage is not None and heights[-1] > max_stage:
             raise Refused("finite derivation exceeds the admitted unfolding stage")
-        image = self.start(name, arg, heights[-1], lambda op, arg: leaves.get((op, arg)))
-        if (image.value is None or json_words.dumps(image.certificate(), sort_keys=True)
-                != json_words.dumps(certificate, sort_keys=True)):
+        image = self.start(*addresses[-1], heights[-1], lambda op, arg: leaves.get((op, arg)))
+        if image.value is None:
             raise Refused("finite derivation disagrees with ordered source evaluation")
+        # Each logical call at this cut is deterministic. Its complete checked
+        # body is independent of physical slot assignment or repeated storage.
+        for address, node in image._image.nodes.items():
+            expected = node.value, tuple(map(_logical, node.calls)), node.origin
+            if bodies.get(_logical(address)) != expected:
+                raise Refused("finite derivation disagrees with ordered source evaluation")
         return image
 
 
