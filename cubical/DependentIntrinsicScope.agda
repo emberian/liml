@@ -2,12 +2,14 @@
 module DependentIntrinsicScope where
 
 open import Cubical.Foundations.Prelude
+open import Cubical.Foundations.Transport using (substComposite; subst⁻Subst)
 open import Cubical.Data.Empty using (⊥)
 import PureLambdaNormal as L
 import PureLambdaStructure as St
 import PureLambdaSubstitutions as N
 import DependentIntrinsicTelescope
 import DependentInterfaceNormalization
+import DependentIntrinsicArityThinning
 
 -- Recover the actual program over only the declarations written after the
 -- seed cut. Its normal code embeds into the semantic scope by the same
@@ -92,3 +94,25 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
     normal-executes : ∀ {x} (e : P.Expr t A x) → Full.observe (Full.emit (Full.normalize x)) ≡
       Small.observe (Small.emit (readback e))
     normal-executes {x} e = sym (Full.observes x) ∙ executes e ∙ Small.observes (witnessed e)
+
+    module Thin = DependentIntrinsicArityThinning.Model.Along K T (include t) (P.cut t) A
+
+    -- Reinstalling the compact arities into the original context recovers
+    -- the exact normal package, including its warrant at every world.
+    reinstall : ∀ {x} (e : P.Expr t A x) → x ≡ Thin.expand (witnessed e)
+    reinstall {x} e = (λ i → q i , λ γ → subst-filler (A γ) (s γ) (snd x γ) i)
+      ∙ cong (L.rename (include t) (program e) ,_) (funExt λ γ → sym
+        (cong (subst (A γ) (sym (r γ))) (substComposite (A γ) (s γ) (r γ) (snd x γ))
+         ∙ subst⁻Subst (A γ) (r γ) (subst (A γ) (s γ) (snd x γ))))
+      where
+      q : fst x ≡ L.rename (include t) (program e)
+      q = sym (reconstruct e)
+      s : (γ : P.I.World (P.cut t)) → P.I.D.eval (fst x) (P.I.env (P.cut t) γ)
+        ≡ P.I.D.eval (L.rename (include t) (program e)) (P.I.env (P.cut t) γ)
+      s γ = cong (λ u → P.I.D.eval u (P.I.env (P.cut t) γ)) q
+      r : (γ : P.I.World (P.cut t)) → P.I.D.eval (L.rename (include t) (program e)) (P.I.env (P.cut t) γ)
+        ≡ P.I.D.eval (program e) (P.I.env (compact-cut t) γ)
+      r γ = P.I.D.rename-eval (include t) (program e) (P.I.env (P.cut t) γ)
+
+    normal-reinstall : ∀ {x} (e : P.Expr t A x) → Full.normalize x ≡ Thin.normal (readback e)
+    normal-reinstall e = cong Full.normalize (reinstall e) ∙ Thin.commutes (witnessed e)
