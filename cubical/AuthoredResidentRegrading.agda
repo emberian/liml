@@ -98,3 +98,91 @@ submission-splice : (σ : F.Subst n m) (p : F.Producer n) (γ : F.Env m) (w : Bo
   Lex.compile (E.Submission.source p (F.pull σ γ) w)
 submission-splice σ p γ w = E.Submission.exact (F.producer-sub σ p) γ w ∙ dispatch-splice σ p γ w ∙
   sym (E.Submission.exact p (F.pull σ γ) w)
+
+-- Compare the two differently typed returns through their common ticket
+-- projection while retaining every physical request and intermediate cut.
+module Regrade where
+  Tick : Bool → Type
+  Tick _ = Bool
+
+  ticket : ∀ s k w a z → E.Method.Result s k w a z → Bool
+  ticket F.scalar k w a z rr = fst (fst rr)
+  ticket F.packet k w a z rr = snd (fst (fst rr))
+
+  projected : (s : F.Mode) (k w a : Bool) → F.Method n → F.Env n → (u : Bool) → P.Program Tick u
+  projected s k w a t γ u = P.bind (E.Method.interpret s k w a t γ u) λ z rr → P.ret (ticket s k w a z rr)
+
+  trace : (dest : Bool) → F.Method n → F.Env n → (u : Bool) → P.Program Tick u
+  trace d (F.deliver tag t badge) γ u = P.call (query (F.read tag γ) d) (λ r → P.ret (F.read t (E.post γ r)))
+  trace d (F.askM c m) γ u = P.call (E.request c γ) (λ r → trace d m (E.post γ r) (fst (E.request c γ)))
+  trace d (F.ifM b p q) γ u with F.read b γ
+  ... | true = trace d p γ u
+  ... | false = trace d q γ u
+
+  erases : (s : F.Mode) (k w a : Bool) (t : F.Method n) (γ : F.Env n) (u : Bool) →
+    projected s k w a t γ u ≡ trace (E.target s k a) t γ u
+  erases F.scalar k w a (F.deliver tag t badge) γ u = refl
+  erases F.packet k w a (F.deliver tag t badge) γ u = refl
+  erases s k w a (F.askM c t) γ u i = P.call (E.request c γ) (λ r →
+    erases s k w a t (E.post γ r) (fst (E.request c γ)) i)
+  erases s k w a (F.ifM b t f) γ u with F.read b γ
+  ... | true = erases s k w a t γ u
+  ... | false = erases s k w a f γ u
+
+  -- The same deterministic responder is used on either side. Its last
+  -- reached cut already detects every change of the borrowed destination.
+  last-cut : ∀ {u} → P.Program Tick u → Bool
+  last-cut {u} (P.ret _) = u
+  last-cut (P.call _ k) = last-cut (k (false , lift false))
+
+  observed-target : (d : Bool) (m : F.Method n) (γ : F.Env n) (u : Bool) → last-cut (trace d m γ u) ≡ d
+  observed-target d (F.askM c m) γ u = observed-target d m (E.post γ (false , lift false)) (fst (E.request c γ))
+  observed-target d (F.ifM b t f) γ u with F.read b γ
+  ... | true = observed-target d t γ u
+  ... | false = observed-target d f γ u
+  observed-target d (F.deliver tag t b) γ u = refl
+
+  module Cuts (s t : F.Mode) (key call arg : Bool) (m : F.Method n) (γ : F.Env n) (u : Bool) where
+    SameTree = projected s key call arg m γ u ≡ projected t key call arg m γ u
+    SameCut = E.target s key arg ≡ E.target t key arg
+
+    rebuild : SameCut → SameTree
+    rebuild p = erases s key call arg m γ u ∙ cong (λ d → trace d m γ u) p ∙ sym (erases t key call arg m γ u)
+
+    detect : SameTree → SameCut
+    detect q = sym (observed-target (E.target s key arg) m γ u) ∙
+      cong last-cut (sym (erases s key call arg m γ u) ∙ q ∙ erases t key call arg m γ u) ∙
+      observed-target (E.target t key arg) m γ u
+
+  -- One side may splice an arbitrary contextual substitution into its
+  -- captured key, argument and provider; the other may instead change
+  -- the descriptor and interpret the old method in the pulled-back world.
+  -- The exact iff measures equality of *observable executions*, so it
+  -- remains informative when the arities of the two full replies differ.
+  module Square (σ : F.Subst n m) (γ : F.Env m) (key arg : F.Expr n) (call : Bool)
+    (body : F.Method (suc (suc n))) where
+    γ′ = F.pull σ γ
+    k = F.read key γ′
+    a = F.read arg γ′
+    k′ = F.read (F.splice σ key) γ
+    a′ = F.read (F.splice σ arg) γ
+
+    written normal : F.Mode → P.Program Tick call
+    written s = projected s k′ call a′ (F.method-sub (F.lift₂ σ) body) (F.push a′ (F.push call γ)) call
+    normal s = projected s k call a body (F.push a (F.push call γ′)) call
+
+    along : (s : F.Mode) → written s ≡ normal s
+    along s =
+      cong (λ tree → P.bind tree (λ z rr → P.ret (ticket s k′ call a′ z rr)))
+        (Methods.splice s k′ call a′ (F.lift₂ σ) body (F.push a′ (F.push call γ)) call) ∙
+      cong (λ δ → projected s k′ call a′ body δ call) (F.read-lift₂ σ a′ call γ) ∙
+      (λ i → projected s (F.read-splice σ key γ i) call (F.read-splice σ arg γ i) body
+        (F.push (F.read-splice σ arg γ i) (F.push call γ′)) call)
+
+    module Same = Cuts F.scalar F.packet k call a body (F.push a (F.push call γ′)) call
+
+    commute : k ≡ a → written F.scalar ≡ normal F.packet
+    commute p = along F.scalar ∙ Same.rebuild p
+
+    necessary : written F.scalar ≡ normal F.packet → k ≡ a
+    necessary p = Same.detect (sym (along F.scalar) ∙ p)
