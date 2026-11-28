@@ -199,3 +199,28 @@ Theorem eo_atomic_append:
       case eo_run live delta ys c of NONE => (F,b) | SOME final => (T,final)
 Proof simp[eo_commit_def,eo_run_sequential] >> Cases_on `eo_run live delta xs b` >> simp[]
 QED
+
+Theorem eo_two_successful_orders_agree:
+  eo_run live delta xs b = SOME left /\ eo_run live delta ys b = SOME right /\
+  eo_run live delta (xs ++ ys) b = SOME lr /\ eo_run live delta (ys ++ xs) b = SOME rl ==>
+  lr = rl
+Proof
+  strip_tac >>
+  `DISJOINT (eo_writes xs) (eo_access ys) /\ DISJOINT (eo_writes ys) (eo_access xs)`
+    by metis_tac[eo_run_append,eo_serial_requires,optionTheory.SOME_11] >>
+  metis_tac[SIMP_RULE (srw_ss()) [LET_THM] eo_disjoint_join,optionTheory.SOME_11]
+QED
+
+Theorem eo_read_only_board:
+  eo_run live delta rs b = SOME c /\ eo_writes rs = {} ==> c = b
+Proof
+  strip_tac >> irule EQ_EXT >> qx_gen_tac `k` >>
+  `k NOTIN eo_writes rs` by fs[] >> metis_tac[eo_untouched]
+QED
+
+Theorem eo_readers_share:
+  eo_run live delta rs b = SOME left /\ eo_run live delta ss b = SOME right /\
+  eo_writes rs = {} /\ eo_writes ss = {} ==>
+  eo_run live delta (rs ++ ss) b = SOME b /\ eo_run live delta (ss ++ rs) b = SOME b
+Proof rw[eo_run_append] >> metis_tac[eo_read_only_board]
+QED
