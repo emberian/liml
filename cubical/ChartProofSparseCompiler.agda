@@ -5,10 +5,12 @@ open import Cubical.Foundations.Prelude
 open import Cubical.Data.Empty as Empty using (⊥)
 open import Cubical.Data.Int.Base using (ℤ; pos; negsuc; _·_; -_)
 open import Cubical.Data.Int.Properties using (negsuc·pos)
-open import Cubical.Data.List.Base using (List; []; _∷_; _++_)
+open import Cubical.Data.List.Base using (List; []; _∷_; _++_; length)
+open import Cubical.Data.List.Properties using (length++)
 open import Cubical.Data.Maybe.Base using (Maybe; just; nothing)
 open import Cubical.Data.Maybe.Properties using (just-inj; ¬nothing≡just)
-open import Cubical.Data.Nat.Base using (ℕ; zero; suc)
+open import Cubical.Data.Nat.Base using (ℕ; zero; suc; _+_)
+open import Cubical.Data.Nat.Order using (_≤_; ≤SumLeft; ≤-suc; ≤-trans; ≤-+-≤; ≤-refl; suc-≤-suc)
 open import Cubical.Data.Nat.Properties using (discreteℕ; znots; injSuc)
 open import Cubical.Data.Sum.Base using (inl; inr)
 open import Cubical.Relation.Nullary.Base using (yes; no)
@@ -34,6 +36,16 @@ private
   guard m f g k miss with discreteℕ m (suc k)
   ... | yes e = Empty.rec (miss e)
   ... | no _ = refl
+
+-- This structural upper bound depends on the number of guard sites.
+-- At a singleton only its one selected value is needed, whatever the
+-- structure of that guard's first branch.
+guard-bound : P.Program → ℕ
+guard-bound (P.linear _) = 0
+guard-bound (P.set _) = 0
+guard-bound (P.at zero f g) = guard-bound g
+guard-bound (P.at (suc m) f g) = suc (guard-bound g)
+guard-bound (P.compose f g) = guard-bound f + guard-bound g
 
 module Compiler (preimage : ℕ → ℕ → Maybe ℕ)
   (complete : ∀ m j k → j ≡ index m k → preimage m j ≡ just k) where
@@ -96,3 +108,33 @@ module Compiler (preimage : ℕ → ℕ → Maybe ℕ)
       ∙ outside B k (λ e → miss (inr e)))
     where B = compile g
   compile (P.compose f g) = after f g (compile f) (compile g)
+
+
+  private
+    keep-bound : ∀ p ks → length (keep p ks) ≤ suc (length ks)
+    keep-bound nothing ks = ≤-suc ≤-refl
+    keep-bound (just _) ks = ≤-refl
+
+    origins-bound : ∀ m js → length (origins m js) ≤ length js
+    origins-bound m [] = ≤-refl
+    origins-bound m (j ∷ js) = ≤-trans (keep-bound (preimage m j) (origins m js))
+      (suc-≤-suc (origins-bound m js))
+
+    combined : ∀ m xs ys → length (xs ++ origins m ys) ≤ length xs + length ys
+    combined m xs ys = subst (_≤ length xs + length ys) (sym (length++ xs (origins m ys)))
+      (≤-+-≤ ≤-refl (origins-bound m ys))
+
+    after-bound : ∀ f g (A : Support (P.table f)) (B : Support (P.table g)) →
+      length (events (after f g A B)) ≤ length (events A) + length (events B)
+    after-bound f g (supported xs (constant _) ok) B = ≤SumLeft
+    after-bound f g (supported xs (slope (pos zero)) ok) B = ≤SumLeft
+    after-bound f g (supported xs (slope (pos (suc m))) ok) B = combined m xs (events B)
+    after-bound f g (supported xs (slope (negsuc m)) ok) B = combined m xs (events B)
+
+  size : (p : P.Program) → length (events (compile p)) ≤ guard-bound p
+  size (P.linear f) = ≤-refl
+  size (P.set c) = ≤-refl
+  size (P.at zero f g) = size g
+  size (P.at (suc m) f g) = suc-≤-suc (size g)
+  size (P.compose f g) = ≤-trans (after-bound f g (compile f) (compile g))
+    (≤-+-≤ (size f) (size g))
