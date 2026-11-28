@@ -82,7 +82,9 @@ module Syntax {ℓ : Level} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ
                 pull (pull a σ) τ ≡ pull a (comp σ τ)
       pi-pull : ∀ {Γ Δ} (a : Ty Γ) (b : Ty (Γ ▻ a)) (σ : Sub Δ Γ) →
                 pull (piT a b) σ ≡ piT (pull a σ) (pull b (up σ a))
-      project-type : ∀ {Γ Δ} (a : Ty Γ) (σ : Sub Δ Γ) (v : Tm Δ (pull a σ)) →
+      -- A family weakened past a fresh binder can forget the supplied
+      -- argument, even when the argument has a different type.
+      project-type : ∀ {Γ Δ} (a : Ty Γ) {binder : Ty Γ} (σ : Sub Δ Γ) (v : Tm Δ (pull binder σ)) →
                      pull (pull a weaken) (extend-sub σ v) ≡ pull a σ
       reply-pull : ∀ {Γ Δ} (q : Key Γ) (σ : Sub Δ Γ) → pull (reply q) σ ≡ reply (at q σ)
       name-pull : ∀ {Γ Δ} (σ : Sub Δ Γ) → pull (name Γ) σ ≡ name Δ
