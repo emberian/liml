@@ -1,10 +1,17 @@
 """Pinned witness inventories and durable replies at their issuing vat."""
-import json
 
 if __package__:
+    from . import json_words
     from .foliation_store import natural
+    from .language import decimal_text
 else:
-    from foliation_store import natural
+    from pathlib import Path
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from runtime import json_words
+    from runtime.foliation_store import natural
+    from runtime.language import decimal_text
 
 
 SCHEMA = """
@@ -17,7 +24,7 @@ CREATE TABLE IF NOT EXISTS witness_answers (
 
 def publish(store, root, candidates):
     """The publisher chooses its search order when sealing the inventory."""
-    root = str(natural(root))
+    root = decimal_text(natural(root))
     if not isinstance(candidates, list):
         raise ValueError("witness candidates must be a list of naturals")
     candidates = [natural(n) for n in candidates]
@@ -26,7 +33,7 @@ def publish(store, root, candidates):
     content = {"kind": "witnesses", "candidates": candidates}
     previous = store.one("SELECT content FROM roots WHERE id=?", root)
     if previous is None:
-        store.db.execute("INSERT INTO roots VALUES (?,?)", (root, json.dumps(content)))
+        store.db.execute("INSERT INTO roots VALUES (?,?)", (root, json_words.dumps(content)))
     elif previous != content:
         raise ValueError("immutable root already has different contents")
     return True
@@ -34,7 +41,7 @@ def publish(store, root, candidates):
 
 def recall(store, caller, branch, slot):
     return store.one("SELECT reply FROM witness_answers WHERE caller=? AND branch=? AND slot=?",
-                     str(natural(caller)), str(natural(branch)), str(natural(slot)))
+                     decimal_text(natural(caller)), decimal_text(natural(branch)), decimal_text(natural(slot)))
 
 
 def answer(store, question, *, conversion=False):
@@ -58,7 +65,7 @@ def answer(store, question, *, conversion=False):
     scope, cases = claim["scope"], claim["cases"]
     validate_claim(scope, cases)
     intent = (question["caller"], question["branch"], question["slot"])
-    intent_key = json.dumps(intent, separators=(",", ":"))
+    intent_key = json_words.dumps(intent)
 
     def prior():
         if store.one("SELECT statement FROM answers WHERE intent=?", intent_key) is not None:
@@ -72,13 +79,16 @@ def answer(store, question, *, conversion=False):
         cached = prior()
         if cached is not None:
             return cached
-        inventory = store.one("SELECT content FROM roots WHERE id=?", str(question["root"]))
+        inventory = store.one("SELECT content FROM roots WHERE id=?", decimal_text(question["root"]))
         if inventory is None or (inventory["kind"] != "witnesses" and
                                  not (conversion and inventory["kind"] == "conversion-proofs")):
             raise ValueError("unknown pinned witness inventory")
 
     if inventory["kind"] == "conversion-proofs":
-        from .conversion_evidence import derive
+        if __package__:
+            from .conversion_evidence import derive
+        else:
+            from runtime.conversion_evidence import derive
         witness, proof = derive(inventory, question)
     else:
         candidates = inventory["candidates"]
@@ -96,5 +106,5 @@ def answer(store, question, *, conversion=False):
         if cached is not None:
             return cached
         store.db.execute("INSERT INTO witness_answers VALUES (?,?,?,?)",
-                         (*map(str, intent), json.dumps(reply)))
+                         (*map(decimal_text, intent), json_words.dumps(reply)))
     return reply
