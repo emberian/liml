@@ -6,6 +6,7 @@ open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; fiber; idEquiv)
 open import Cubical.Foundations.Equiv.Properties using (congEquiv)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Path using (PathP≃Path)
+import GenerativeProjectionCharts as Charts
 import GenerativeSliceWorlds as Worlds
 import GenerativeSupportMask as Mask
 import GenerativeSupportClosure as Closure
@@ -45,3 +46,8 @@ module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ) w
   module At {Γ} (s : C.ScopeCode Γ) (m : Mask.Mask Γ) (h : Closure.Closed s m) where
     private module S = W.At s m h using (project; Repairs; world-extensions)
     open Lifts S.project S.Repairs S.world-extensions public
+
+    -- Changing the chart preserves the exact repair-indexed queries.
+    -- A second projection instead nests its choice of intermediate repair.
+    module Reindex = Charts.Projection S.project S.Repairs S.world-extensions
+      using (frobenius; module Change; module Then)
