@@ -21,11 +21,6 @@ private
   infixr 18 _∙c_
   _∙c_ = E.eq-trans
 
-  -- Expressing renaming as a substitution preserves the whole family,
-  -- even when its key is a reducible program in an earlier scope.
-  as-renaming : (r : L.Ren Γ Δ) (A : Ty Γ a) → subTy (Tr.asSub r) A ≡ renTy r A
-  as-renaming r A = sym (E.sub-ren r L.idS A) ∙ E.sub-id (renTy r A)
-
   under-entry : (σ : L.Sub Γ Δ) (τ : L.Sub (Γ L.▻ b) (Δ L.▻ b))
     (var-agrees : S.SubEq τ (L.liftS σ)) {A : Ty Γ a} {C : Ty Δ a} →
     C ≅ subTy σ A → wkTy C ≅ subTy τ (wkTy A)
@@ -47,11 +42,11 @@ module Renaming = Rename.Sound (λ r T U h e → ren-lift r T U h e)
 
 private
   weak : (T : Tel Γ) (B : Ty Γ b) → Rename.Fit L.wk T (snoc T B)
-  weak T B v = tt , E.eq-path (sym (as-renaming L.wk (lookup T v)))
+  weak T B v = tt , E.eq-path (sym (Tr.as-renaming L.wk (lookup T v)))
 
   weaken : (T : Tel Γ) (B : Ty Γ b) (c : ExprCode Γ a) → Okay T c →
     Okay (snoc T B) (Tr.Ren.expr L.wk c) × (inferred (snoc T B) (Tr.Ren.expr L.wk c) ≅ wkTy (inferred T c))
-  weaken T B c p = fst w , snd w ∙c E.eq-path (as-renaming L.wk (inferred T c))
+  weaken T B c p = fst w , snd w ∙c E.eq-path (Tr.as-renaming L.wk (inferred T c))
     where w = Renaming.expr L.wk T (snoc T B) (weak T B) c p
 
 module Substitution = Act.Action Tr.Sub (λ σ v → σ v) Tr.lift (λ σ v → Tr.erase σ v)

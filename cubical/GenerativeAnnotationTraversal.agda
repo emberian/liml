@@ -63,15 +63,14 @@ module Walk (M : L.Ctx → L.Ctx → Type)
 
 module Ren = Walk (λ Γ Δ → L.Ren Γ Δ) (λ r v → varC (r v)) L.liftR
 
-private
-  rename-erases : (r : L.Ren Γ Δ) (c : ExprCode Γ a) → term (Ren.expr r c) ≡ L.rename r (term c)
-  rename-erases r (varC v) = refl
-  rename-erases r (lamC A t) = cong L.lam (rename-erases (L.liftR r) t)
-  rename-erases r (appC f x) = cong₂ L.app (rename-erases r f) (rename-erases r x)
-  rename-erases r (pairC B x y) = cong₂ L.pairT (rename-erases r x) (rename-erases r y)
-  rename-erases r (firstC p) = cong L.firstT (rename-erases r p)
-  rename-erases r (secondC p) = cong L.secondT (rename-erases r p)
-  rename-erases r (asC t F) = rename-erases r t
+rename-erases : (r : L.Ren Γ Δ) (c : ExprCode Γ a) → term (Ren.expr r c) ≡ L.rename r (term c)
+rename-erases r (varC v) = refl
+rename-erases r (lamC A t) = cong L.lam (rename-erases (L.liftR r) t)
+rename-erases r (appC f x) = cong₂ L.app (rename-erases r f) (rename-erases r x)
+rename-erases r (pairC B x y) = cong₂ L.pairT (rename-erases r x) (rename-erases r y)
+rename-erases r (firstC p) = cong L.firstT (rename-erases r p)
+rename-erases r (secondC p) = cong L.secondT (rename-erases r p)
+rename-erases r (asC t F) = rename-erases r t
 
 Sub : L.Ctx → L.Ctx → Type
 Sub Γ Δ = ∀ {a} → L.Var Γ a → ExprCode Δ a
@@ -98,3 +97,6 @@ rename-binder r L.vz = refl
 rename-binder r (L.vs v) = refl
 
 module RenErases = Ren.Erasure asSub (λ _ _ → refl) rename-binder
+
+as-renaming : (r : L.Ren Γ Δ) (A : G.Ty Γ a) → G.subTy (asSub r) A ≡ G.renTy r A
+as-renaming r A = sym (Eq.sub-ren r L.idS A) ∙ Eq.sub-id (G.renTy r A)
