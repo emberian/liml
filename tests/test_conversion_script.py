@@ -8,7 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from calculus.check import load
-from calculus.script import compile_script, execute, initial_checkpoint
+from calculus.script import compile_script, execute, initial_checkpoint, receipt_words, script_packet
+from runtime.language import NativeKernel
 from examples.historical_conversion import IDLE_OFFER, RETURN, SOURCE, SWAP_OFFER, WARRANT
 
 
@@ -32,6 +33,7 @@ class ConversionScriptTests(unittest.TestCase):
     def test_refuel_every_cut_and_retry(self):
         full = execute(self.initial, self.facts, 4)
         self.assertEqual((full["status"], full["words"]), ("done", RETURN))
+        self.assertEqual(receipt_words(full), NativeKernel().packet(script_packet(self.initial, self.facts, 4)))
         for fuel in range(5):
             part = execute(self.initial, self.facts, fuel)
             again = execute(part["checkpoint"], self.facts, 4 - fuel)

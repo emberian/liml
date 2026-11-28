@@ -101,11 +101,24 @@ def _rows(rows, label):
     return [_words(row, label) for row in sequence(rows, label)]
 
 
-def script_packet(checkpoint, facts, fuel):
+def _checkpoint_words(checkpoint):
     fields(checkpoint, ["pc", "code", "history", "path"])
-    return [33, nat(fuel), len(sequence(facts, "facts")), *profile(facts), nat(checkpoint["pc"]),
+    return [nat(checkpoint["pc"]),
             *_batch(_rows(checkpoint["code"], "code")), *_batch(_rows(checkpoint["history"], "history")),
             *_batch(_rows(checkpoint["path"], "path"))]
+
+
+def script_packet(checkpoint, facts, fuel):
+    return [33, nat(fuel), len(sequence(facts, "facts")), *profile(facts), *_checkpoint_words(checkpoint)]
+
+
+STATUS = ("done", "paused", "missing-cut", "refused")
+
+
+def receipt_words(result):
+    """Re-encode the native reply independently of derived trace and display fields."""
+    return [1, STATUS.index(result["status"]), nat(result["remaining_fuel"]),
+            *_block(_words(result["detail"], "detail")), *_checkpoint_words(result["checkpoint"])]
 
 
 class _Reader:
@@ -180,7 +193,7 @@ def execute(checkpoint, facts, fuel, kernel=None):
     reader.finish()
     if image["code"] != checkpoint["code"] or not image["history"]:
         raise ValueError("script worker returned a different program or an empty frame history")
-    return {"status": ("done", "paused", "missing-cut", "refused")[status], "remaining_fuel": remaining,
+    return {"status": STATUS[status], "remaining_fuel": remaining,
             "detail": detail, "checkpoint": image, "words": observed(image["history"][0]),
             "trace": [event_view(event) for event in reversed(image["path"])]}
 
