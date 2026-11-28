@@ -2,13 +2,14 @@
 module ResidentClockComparison where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; fiber; idEquiv; isEquiv; isPropIsEquiv; invEquiv)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; fiber; idEquiv; isEquiv; isPropIsEquiv; invEquiv; invEq; retEq; equivΠ)
 open import Cubical.Foundations.Transport using (funTypeTransp; substComposite)
 open import Cubical.Foundations.Path using (PathP≃Path; compPathlEquiv)
 open import Cubical.Foundations.HLevels
 open import Cubical.Foundations.Univalence using (ua; uaIdEquiv)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
-open import Cubical.Data.Sigma using (_×_; Σ-contractSnd; Σ-cong-equiv-fst; fiberProjEquiv; ≃-×)
+open import Cubical.Data.Sigma using (_×_; Σ-contractSnd; Σ-cong-equiv-fst; Σ-cong-equiv-snd; fiberProjEquiv; ≃-×)
+open import Cubical.Functions.Fibration using (totalEquiv)
 import ResidentClockPresentation as Presentation
 import RequestConversion
 import ResidentLanguage
@@ -100,6 +101,33 @@ module Clock {ℓ r m} {Cut : Type ℓ} {Name : Cut → Cut → Type ℓ}
         split ((v , rest) , e) = (v , cong fst e) , rest , λ i → snd (e (~ i))
         glue : Parts → fiber replay (answer , tail)
         glue ((v , p) , rest , q) = (v , rest) , λ i → p i , q (~ i)
+
+      Lifts = λ (ρ : P.Play archived) → fiber previous (fst ρ)
+
+      -- The new history remembers *which* reply lifted the old one.
+      -- A user readout can discriminate lifts of the very same old play.
+      histories : P.Play received ≃ Σ (P.Play archived) Lifts
+      histories = totalEquiv replay ∙ₑ Σ-cong-equiv-snd recover-play
+
+      module Modal {k} (Post : (ρ : P.Play archived) → Lifts ρ → Type k) where
+        on-new : P.Play received → Type k
+        on-new π = let h = fst histories π in Post (fst h) (snd h)
+
+        diamond : P.Diamond received on-new ≃
+          (Σ[ ρ ∈ P.Play archived ] Σ[ lift ∈ Lifts ρ ] Post ρ lift)
+        diamond = Σ-cong-equiv-fst {B = λ h → Post (fst h) (snd h)} histories
+          ∙ₑ isoToEquiv (iso (λ { ((ρ , v) , y) → ρ , v , y })
+                            (λ { (ρ , v , y) → (ρ , v) , y }) (λ _ → refl) (λ _ → refl))
+
+        box : P.Box received on-new ≃ ((ρ : P.Play archived) (lift : Lifts ρ) → Post ρ lift)
+        box = equivΠ {B' = λ h → Post (fst h) (snd h)} histories (λ _ → idEquiv _)
+          ∙ₑ isoToEquiv (iso (λ f ρ v → f (ρ , v)) (λ f h → f (fst h) (snd h))
+                            (λ _ → refl) (λ _ → refl))
+
+      -- Every contextual readout of the received play admits this form.
+      represents : ∀ {k} (Q : P.Play received → Type k) →
+        Σ[ Post ∈ ((ρ : P.Play archived) → Lifts ρ → Type k) ] (Modal.on-new Post ≡ Q)
+      represents Q = (λ ρ v → Q (invEq histories (ρ , v))) , funExt (λ π → cong Q (retEq histories π))
 
     -- These are paths read from the reflected key graph, oriented exactly
     -- as the words (inverse letters included) in the saved archive.
