@@ -1,54 +1,39 @@
-# Replaying a predicate read across kernels
+# Which evidence survives a change of view?
 
-Suppose three views of a history have read maps `s : C → B` and `r : B → A`.
-A predicate `P` on `A` can be read from `C` in two steps, or along the
-composite. The article proves equality of the two operations, abstracting over
-all three types, both maps, and the predicate.
+Two OpenTheory articles let a receiving vat check laws about reading a history. Each article records a proof in the common language of HOL equality, booleans and functions. Both HOL4 and the Breadstuffs Lean importer replay the same bytes.
+
+## Composing two reads
+
+Reading a predicate along two total maps gives the same predicate as reading it along their composite. The article abstracts over the predicate, the maps and their three types. [Article](reindex.art)
 
 ```text
 (λP r s x. (λy. P (r y)) (s x)) = (λP r s x. P (r (s x)))
 ```
 
-This is the composition law for precomposition. It applies wherever both maps
-are total. Extending evidence over a newly admitted history requires additional
-information about that history. The separate theorem `repair_composes` in
-[the fiber model](../../hol/fiberEvidenceScript.sml) reasons about those
-obligations. This article transfers only the equation displayed above.
+## Reusing the carried part of a section
 
-From the repository root, run the HOL4 checks with
+Let `old : S → O` and `fresh : S → F` read two views of a section. A decoder `join : O → F → S` must reconstruct every original section from its two reads. Given sections `u, v : S` with the same carried read, the second article proves the following sequent. [Article](residual.art)
 
-```sh
-HOLDIR=/path/to/HOL python3 candle/articles/check.py
+```text
+(λh. join (old h) (fresh h)) = (λh. h)     old u = old v
+──────────────────────────────────────────────────────────
+                 (u = v) = (fresh u = fresh v)
 ```
 
-For independent replay through the Breadstuffs OpenTheory importer, use
+Thus equality on the fresh read is necessary and sufficient. The two views can overlap. The reconstruction premise concerns read pairs that actually arise from sections. If both views erase a distinction between two sections, that premise fails and a recipient cannot apply this rule. The rule compares fixed sections. Existence of a common witness when two cases merge requires a separate argument.
+
+For a predicate on a sum of an old index type and a fresh one, take its two restrictions as the reads and case analysis as the decoder. Comparing the predicate with the constantly true predicate yields an exact quantifier law. Once `P` holds on every old case, it holds on the entire sum if and only if it holds on every fresh case. Either index type may be infinite or empty. [Lean derivation](Residual.lean)
+
+The archived repair provides a concrete decision. The two target keys ask for arguments 11 and 12 at root 4. The statement for argument 11 is at root 4. The statement for argument 12 is at root 3. HOL4 applies the imported theorem to the two membership observations and decides the fresh one. Lean proves that *any* batch of additional rows completes this archive exactly when it contains the full key `[20, 4, 7, 12, 1]`. Both kernels reject the stale evidence and accept the archive's claimed supplement. The check covers all five semantic key fields after dropping the first three delivery fields. Trust in the source of the journal rows and authority to act at settlement are separate premises of the wider system. [Archived inputs](../repair-example.json) · [HOL4 specialization](Archive.sml) · [Fiber evidence model](../../hol/fiberEvidenceScript.sml)
+
+## Reproduce the checks
+
+From the repository root, run both kernels with
 
 ```sh
 HOLDIR=/path/to/HOL python3 candle/articles/check.py --breadstuffs /path/to/breadstuffs
 ```
 
-The second form uses the checkout's `metatheory/lean-toolchain` through
-`elan`. A local copy of its entire unchanged `OTPoC.lean` runs its bundled
-checks and reads this article through its `OT_ARTICLE` argument. The driver
-puts the compiled module and generated articles in a temporary directory.
+Omitting `--breadstuffs` runs the HOL4 checks alone. The driver regenerates both articles byte for byte and reads the archived JSON. For Lean it copies the unchanged Breadstuffs importer to a temporary directory, runs its bundled checks with its pinned toolchain, and typechecks the two imported theorems against independently written statements. Each kernel must also reject two altered conclusions. One replaces the composite read with a fresh variable. The other claims that agreement on the carried view suffices. [Replay driver](check.py)
 
-[export.sml](export.sml) calls HOL4's beta conversion and abstraction rules
-and records each step in OpenTheory v6. It also produces a control article
-that changes only the claimed right-hand side to a fresh variable. The
-genuine article must reproduce [reindex.art](reindex.art) byte for byte.
-[replay.sml](replay.sml) starts a fresh HOL4 reader, permits only equality,
-booleans and function types as primitive names, refuses all article axioms
-and definitions, and checks the exported sequent against an independent goal.
-Lean checks that its generated proof inhabits a separately written
-proposition, interpreting HOL booleans as propositions. Both readers must
-reject the changed conclusion. The driver prints Lean's actual axiom
-dependencies for this declaration. With Breadstuffs at `93f2893d8` and Lean
-4.35.0 it reports `Quot.sound`, used by Lean's function extensionality. The
-article contains zero `axiom` commands.
-
-The serialization code covers the two proof rules used in this example.
-Replay verifies the concrete statement without trusting that code's output.
-The tested receivers are the HOL4 and Lean kernels. Candle's resident
-proof templates live [one level up](../README.md). The separate CakeML
-OpenTheory checker would supply another receiver once its executable and
-the appropriate theory interpretation are integrated.
+The HOL4 recipient checks the complete sequent including its hypotheses, and refuses all article axioms and definitions. Both files contain zero `axiom` commands. With Lean 4.35.0 the composite-read theorem depends on `Quot.sound`, the residual theorem on `propext`, and the archived universal repair on both. These dependencies are printed by Lean on each run. The shared article uses ordinary homogeneous equality. A section whose reply type changes with its key would also need a specified dependent family, transport along key equality, and coherence for that transport. The existing Candle repair template checks a different, list-based residual theorem in the deployed prover. [HOL4 reader](replay.sml) · [Proof exporter](export.sml) · [Candle replay and trust boundary](../README.md)
