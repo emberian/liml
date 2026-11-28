@@ -59,14 +59,16 @@ module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ) w
 
     module P = Projection keep (R.Due short) (S.Hidden s m) using (Missing; rearrange)
 
-    arranged : Full ≃ Σ (Σ (D.Env (Mask.select m)) (R.Due short)) P.Missing
-    arranged = read (C.scope s) ∙ₑ Σ-cong-equiv-snd (S.split s m h) ∙ₑ P.rearrange
+    abstract
+      arranged : Full ≃ Σ (Σ (D.Env (Mask.select m)) (R.Due short)) P.Missing
+      arranged = read (C.scope s) ∙ₑ Σ-cong-equiv-snd (S.split s m h) ∙ₑ P.rearrange
 
-    project : Full → Visible
-    project γ = invEq (read short) (fst (fst arranged γ))
+      project : Full → Visible
+      project γ = invEq (read short) (fst (fst arranged γ))
 
-    coordinates : (γ : Full) → Path (D.Env (Mask.select m)) (I.env (E.worlds short) (project γ)) (keep (I.env (E.worlds (C.scope s)) γ))
-    coordinates γ = cong fst (secEq (read short) (fst (fst arranged γ)))
+      coordinates : (γ : Full) → Path (D.Env (Mask.select m)) (I.env (E.worlds short) (project γ)) (keep (I.env (E.worlds (C.scope s)) γ))
+      coordinates γ = cong fst (secEq (read short) (fst (fst arranged γ)))
+
 
     -- The caller only has the actual retained world. A repair supplies
     -- all hidden raw slot values together with their evidence in the
@@ -74,18 +76,20 @@ module Model {ℓ} (K Ticket : Type ℓ) (Answers : K → Ticket → Type ℓ) w
     Repairs : Visible → Type ℓ
     Repairs ξ = Σ[ old ∈ fiber keep (I.env (E.worlds short) ξ) ] S.Hidden s m (fst old)
 
-    world-extensions : (ξ : Visible) → fiber project ξ ≃ Repairs ξ
-    world-extensions ξ =
-      Σ-cong-equiv-snd (λ γ → congEquiv (read short) ∙ₑ
-        compPathlEquiv (sym (secEq (read short) (fst (fst arranged γ))))) ∙ₑ
-      Σ-cong-equiv-fst {B = λ z → fst z ≡ fst (read short) ξ} arranged ∙ₑ
-      invEquiv (fiberProjEquiv _ P.Missing (fst (read short) ξ))
+    abstract
+      world-extensions : (ξ : Visible) → fiber project ξ ≃ Repairs ξ
+      world-extensions ξ =
+        Σ-cong-equiv-snd (λ γ → congEquiv (read short) ∙ₑ
+          compPathlEquiv (sym (secEq (read short) (fst (fst arranged γ))))) ∙ₑ
+        Σ-cong-equiv-fst {B = λ z → fst z ≡ fst (read short) ξ} arranged ∙ₑ
+        invEquiv (fiberProjEquiv _ P.Missing (fst (read short) ξ))
 
-    rehydrate : {ξ : Visible} → Repairs ξ → Full
-    rehydrate {ξ} repair = fst (invEq (world-extensions ξ) repair)
+      rehydrate : {ξ : Visible} → Repairs ξ → Full
+      rehydrate {ξ} repair = fst (invEq (world-extensions ξ) repair)
 
-    recovers : {ξ : Visible} (repair : Repairs ξ) → project (rehydrate repair) ≡ ξ
-    recovers {ξ} repair = snd (invEq (world-extensions ξ) repair)
+      recovers : {ξ : Visible} (repair : Repairs ξ) → project (rehydrate repair) ≡ ξ
+      recovers {ξ} repair = snd (invEq (world-extensions ξ) repair)
+
 
     -- The projection-specific left/right adjoints quantify over the
     -- actual missing slot values, tracks and warrants computed above.
