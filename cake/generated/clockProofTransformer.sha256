@@ -1,13 +1,13 @@
 # clockProofTransformerWorker compiler inputs and generated assembly.
-# HOL source: clockProofTransformerExecutionTheory.cpt_ast_def, exported by cake/clockProofTransformerExport.sml.
-# CakeML v3400 driver entry: val inet_wire = cpt_execute;
+# HOL source: clockProofChartExecutionTheory.cpc_ast_def, exported by cake/clockProofTransformerExport.sml.
+# CakeML v3400 driver entry: val inet_wire = cpc_execute;
 # Check against the pinned compiler with CAKE_DIR=/path/to/v3400 cake/clockProofTransformerWorker --check.
 # Check the stored files with shasum -a 256 -c cake/generated/clockProofTransformer.sha256.
-# clockProofTransformer-arm8.S (uncompressed) SHA-256: 381886e2280efe8b7d6325cf7a08b7a3d546216f3c23b7a02aa9f5c9c63b1451
-# clockProofTransformer-x64.S (uncompressed) SHA-256: 221a8bd54cbcc43193621303809483d4d4ed887af67b7559158cdb02fd00120d
-ae3c83f714c02d7d63e0333d81e84d25dd5b5ccac19d13f60e5dd23556142fa1  cake/clockProofTransformer.sexp
+# clockProofTransformer-arm8.S (uncompressed) SHA-256: 9f7f06d37f52c7d381683c66027b9236d4b6b4ad16487b81216e7a539f1ae2cc
+# clockProofTransformer-x64.S (uncompressed) SHA-256: 4992d96d95c569de74a3acc0f91852a7f2dd288a44745d1ab7a115092c9816fa
+f62d82681dbf23eca9c0779ffc3bbae33b6aa7064abffb0aad4c57596879297e  cake/clockProofTransformer.sexp
 f189e84924866f256982b232f3c4275b276679ecf5ee03a8efbb1ee7fdf4a649  cake/interactionNetHarness.cml
 e8b8c4f78e63e8d9087054c7af2ef3b94eb15ce8a3f4be8c41977b88ab83b93b  cake/compile-native.sh
 04da4d58c97ad7ea649bf94c9d6f1af8313913078330442a901b501d5289c735  cake/generated/basis_ffi.c
-1478c6b21294e9a06c3fbc78fea4dee8e1246bb7ed5276874f62b2cef020fcf5  cake/generated/clockProofTransformer-arm8.S.gz
-0fab5d3f739f3784ea66f1cffc2f2e5627ee405343c40be9582ed9af05e3c6e7  cake/generated/clockProofTransformer-x64.S.gz
+a74190139bd253adeab1d76e1bd20a121b0b210d5bda767fa5c1b70c4b4b18aa  cake/generated/clockProofTransformer-arm8.S.gz
+20a01c31034bf2a44b6453a709bf6aa4f5679608dd208154cea5c0d44e6eb667  cake/generated/clockProofTransformer-x64.S.gz
