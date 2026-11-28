@@ -77,11 +77,13 @@ peek (branch a b p q) vs with eval a vs == eval b vs
 -- Fields on the wire arrive in chronological order, while var 0 always
 -- reads the last accepted one. Returning before the prefix ends is a
 -- structural rejection, independently of any admission decision.
+on-head : ∀ {ℓ} {X : Type ℓ} → X → (Ty → Program → X) → Head → X
+on-head abort enter (value _ _) = abort
+on-head abort enter (await A k) = enter A k
+
 walk : Program → Words → Words → Maybe (Program × Words)
 walk p vs [] = just (p , vs)
-walk p vs (v ∷ xs) with peek p vs
-... | value _ _ = nothing
-... | await A k = walk k (v ∷ vs) xs
+walk p vs (v ∷ xs) = on-head nothing (λ _ k → walk k (v ∷ vs) xs) (peek p vs)
 
 push : Words → Words → Words
 push vs [] = vs
