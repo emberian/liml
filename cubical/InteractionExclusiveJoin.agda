@@ -152,6 +152,38 @@ module At {ℓ r d} {S : RP.Signature ℓ ℓ ℓ} (P : C.ProcessCode S)
     ... | yes _ = refl
     ... | no _ = refl
 
+    -- A concrete fork contract for a saved interactive continuation. The
+    -- offered interface may have moved. After carrying the old input
+    -- along its chosen interface path, compare it with the very input
+    -- decoded by the origin, then compare the two live residuals.
+    module Archived (old : M.Frame) (a : M.Input old) where
+      current = O.state acquired
+      accepted : (e : Event) → M.Input current
+      accepted (_ , _ , s) = fst (A.dispatch s)
+
+      Matches : Event → Type ℓ
+      Matches e = Σ[ p ∈ M.announce old ≡ M.announce current ]
+        (M.Graft.carry old current p a ≡ accepted e) × M.Graft.Preserves old current p a
+
+      saved = M.expose (M.following old a)
+      actual : Event → M.Future
+      actual (_ , k , _) = M.expose (O.state k)
+
+      resumes : (e : Event) → Matches e → saved ≡ actual e
+      resumes e@(_ , _ , take) (p , same-input , residual) =
+        (λ i → M.Graft.destination old current p a i , residual i)
+        ∙ cong M.expose (cong (M.following current) same-input ∙ snd (snd (A.dispatch take)))
+
+      -- The restored suffix has the same complete resulting world and
+      -- live behavior, for every finite prefix of the archived resident.
+      graft : (e : Event) → Matches e → (tail : M.Cut.Prefix (snd saved)) →
+        Σ[ next ∈ M.Cut.Prefix (snd (actual e)) ]
+          Path M.Future (M.Cut.cut tail , M.Cut.resume tail)
+                        (M.Cut.cut next , M.Cut.resume next)
+      graft e ok tail = J (λ (f : M.Future) _ → Σ[ next ∈ M.Cut.Prefix (snd f) ]
+         Path M.Future (M.Cut.cut tail , M.Cut.resume tail)
+                       (M.Cut.cut next , M.Cut.resume next)) (tail , refl) (resumes e ok)
+
     -- Branch obligations can depend on the wire event, the resulting
     -- register and the proof of the decoded answer. One successful
     -- handoff authorizes a common act for any number of fork observers.
@@ -162,3 +194,18 @@ module At {ℓ r d} {S : RP.Signature ℓ ℓ ℓ} (P : C.ProcessCode S)
       enacted : (j : Joined) →
         A.History h (schedule (fst (fst j))) (fst (snd (fst (fst j))))
       enacted (anchor , permit , _) = commit permit (fst anchor)
+
+    module SavedForks {i} (I : Type i) (anchor : M.Frame) (first : M.Input anchor)
+                      (fork : I → M.Frame) (input : (i : I) → M.Input (fork i)) where
+      module Side (i : I) = Archived (fork i) (input i)
+      module Family = Forks (Archived.Matches anchor first) I Side.Matches
+
+      -- Each sibling is entitled to inspect its own saved suffix at the
+      -- one resulting live machine. Running these previews consumes no
+      -- further authority on that machine.
+      graft-every : (j : Family.Joined) (i : I)
+        (tail : M.Cut.Prefix (snd (Side.saved i))) →
+        Σ[ next ∈ M.Cut.Prefix (snd (Side.actual i (fst (fst j)))) ]
+          Path M.Future (M.Cut.cut tail , M.Cut.resume tail)
+                        (M.Cut.cut next , M.Cut.resume next)
+      graft-every ((e , _) , _ , witnesses) i = Side.graft i e (witnesses i)
