@@ -58,6 +58,8 @@ record Origin (im : Image) : Type where
     checked : Fields.Good (S.scope scope) operands
 
   valid = S.valid scope formed
+  opening : R.At.Opening (S.scope scope) valid (Image.code im)
+  opening = R.At.opened operands exact (Fields.seal (S.scope scope) operands valid checked)
 
 open-image : (im : Image) → Dec (Origin im)
 open-image (image Γ xs w) with Scope.scopeAt Γ xs
