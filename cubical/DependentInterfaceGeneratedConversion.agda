@@ -18,6 +18,15 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
   module D = N.D
   module Cnv = PureLambdaFullCoherence.Model Key Ticket
 
+  identity-value : ∀ {Γ a} {Ω : I.Context Γ} (t : L.Term Γ a) (γ : I.World Ω) →
+    I.value-sub (I.identity {Ω = Ω}) t γ ≡ cong (λ u → D.eval u (I.env Ω γ)) (St.subst-id t)
+  identity-value {a = a} {Ω} t γ = sym (rUnit _) ∙ cong (cong fst) (Cnv.graphSet _ _ _ _ chart from-term)
+    where
+    δ = I.env Ω γ
+    chart : Cnv.graphedTerm (L.substT L.idS t) δ ≡ Cnv.graphedTerm t δ
+    chart j = D.substitution L.idS t δ j , Cnv.reify a (Cnv.G.sub⁺ L.idS t (Cnv.context δ) j)
+    from-term = cong (λ u → Cnv.graphedTerm u δ) (St.subst-id t)
+
   -- The denotation of every written generator fits the normalization square,
   -- even with higher-order free variables and proof-relevant semantic values.
   module At {Γ a} (Ω : I.Context Γ) (A : I.Family Ω a) where
@@ -60,16 +69,10 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
     raw-id (t , h) i = p i , λ γ → lifted γ i
       where
       p = St.subst-id t
-      walk : ∀ γ → I.value-sub (I.identity {Ω = Ω}) t γ ≡ cong (λ u → D.eval u (I.env Ω γ)) p
-      walk γ = sym (rUnit _) ∙ cong (cong fst) (Cnv.graphSet _ _ _ _ chart from-term)
-        where
-        δ = I.env Ω γ
-        chart : Cnv.graphedTerm (L.substT L.idS t) δ ≡ Cnv.graphedTerm t δ
-        chart j = D.substitution L.idS t δ j , Cnv.reify a (Cnv.G.sub⁺ L.idS t (Cnv.context δ) j)
-        from-term = cong (λ u → Cnv.graphedTerm u δ) p
       lifted : ∀ γ → PathP (λ j → A γ (D.eval (p j) (I.env Ω γ)))
         (snd (I.substitute {A = A} I.identity (t , h)) γ) (h γ)
-      lifted γ = subst (λ r → PathP (λ j → A γ (r j)) (snd (I.substitute {A = A} I.identity (t , h)) γ) (h γ)) (walk γ)
+      lifted γ = subst (λ r → PathP (λ j → A γ (r j)) (snd (I.substitute {A = A} I.identity (t , h)) γ) (h γ))
+        (identity-value {Ω = Ω} t γ)
         (λ j → subst-filler (A γ) (sym (I.value-sub (I.identity {Ω = Ω}) t γ)) (h γ) (~ j))
 
     normal-id : (x : Normal) → normalize (I.substitute {A = A} I.identity (emit x)) ≡ x
