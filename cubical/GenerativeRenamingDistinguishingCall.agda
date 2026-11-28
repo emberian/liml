@@ -37,11 +37,11 @@ private
   usable : (r : L.Ren Γ Δ) (T : G.Tel Γ) (U : G.Tel Δ) → Pays T U r → Move.Rename.Fit r T U
   usable r T U h v = tt , Eq.eq-trans (Eq.eq-sym (h v)) (Eq.eq-path (sym (Tr.as-renaming r (G.lookup T v))))
 
-  module Ports (T : G.Tel Γ) (V : G.Valid T) where
-    K = G.snoc T G.name
-    cut = G.snoc K (G.reply (L.var L.vz))
-    valid : G.Valid cut
-    valid = G.snocV (G.snocV V G.nameF) (G.replyF (G.var L.vz))
+module Ports (T : G.Tel Γ) (V : G.Valid T) where
+  K = G.snoc T G.name
+  cut = G.snoc K (G.reply (L.var L.vz))
+  valid : G.Valid cut
+  valid = G.snocV (G.snocV V G.nameF) (G.replyF (G.var L.vz))
 
 -- An arbitrary source scope may have no request key or warrant of its own.
 -- Extend both sides by the same explicit address and its issued ticket.
@@ -78,6 +78,8 @@ module Merged (T : G.Tel Γ) (V : G.Valid T) (U : G.Tel Δ) (W : G.Valid U)
   module Moved = Probe.Source d c (L.vs L.vz) L.vz
   module Origin = Written.At source Src.valid
   module Arrival = Moved.At target Dst.valid
+
+  operands = Written.frame
 
   exact-frame : Fresh.frame route Written.frame ≡ Moved.frame
   exact-frame = refl
