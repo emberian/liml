@@ -151,3 +151,63 @@ Proof
   Cases_on `qi_seek (qh_height (λs. F) t) t u` >> simp[] >>
   PairCases_on `x` >> metis_tac[qi_seek_sound]
 QED
+
+Theorem qi_depth_exact:
+  qi_agree h t u <=> !p b. LENGTH p < h ==> qi_observe t p b = qi_observe u p b
+Proof
+  eq_tac >- metis_tac[qi_agree_observes] >>
+  strip_tac >> Cases_on `qi_seek h t u` >- metis_tac[qi_seek_none] >>
+  PairCases_on `x` >> metis_tac[qi_seek_sound]
+QED
+
+(* Retain the witness found at the smallest successful navigation depth.
+   Search starts at the root and compares children in premise order. *)
+Definition qi_min_def:
+  qi_min 0 t u = NONE /\
+  qi_min (SUC n) t u =
+    case qi_min n t u of NONE => qi_seek (SUC n) t u | SOME hit => SOME hit
+End
+
+Theorem qi_min_none:
+  !n t u. qi_min n t u = NONE <=> qi_agree n t u
+Proof
+  Induct >- simp[qi_min_def,qi_agree_def] >>
+  rpt gen_tac >> simp[qi_min_def] >> Cases_on `qi_min n t u` >>
+  simp[qi_seek_none] >> fs[qi_depth_exact] >>
+  metis_tac[NOT_SOME_NONE,DECIDE ``x < n ==> x < SUC n``]
+QED
+
+Theorem qi_min_shortest:
+  !n t u p b. qi_min n t u = SOME (p,b) ==>
+    LENGTH p < n /\ qi_observe t p b <> qi_observe u p b /\
+    (!w c. LENGTH w < LENGTH p ==> qi_observe t w c = qi_observe u w c)
+Proof
+  Induct >- simp[qi_min_def] >> rpt gen_tac >> simp[qi_min_def] >>
+  Cases_on `qi_min n t u` >> simp[]
+  >- (strip_tac >> drule qi_seek_sound >> strip_tac >> simp[] >>
+      `qi_agree n t u` by metis_tac[qi_min_none] >>
+      fs[qi_depth_exact] >> metis_tac[DECIDE ``j < p /\ p < SUC n ==> j < n``]) >>
+  strip_tac >> gvs[] >> metis_tac[DECIDE ``p < n ==> p < SUC n``]
+QED
+
+Definition qi_choose_def:
+  qi_choose t u = qi_min (qh_height (λs. F) t) t u
+End
+
+Theorem qi_choose_none:
+  qi_choose t u = NONE <=> t = u
+Proof
+  simp[qi_choose_def,qi_min_none] >> eq_tac
+  >- metis_tac[qi_height_complete,LESS_EQ_REFL] >>
+  simp[qi_depth_exact]
+QED
+
+Theorem qi_choose_shortest:
+  t <> u ==>
+  ?p b. qi_choose t u = SOME (p,b) /\ LENGTH p < qh_height (λs. F) t /\
+        qi_observe t p b <> qi_observe u p b /\
+        !w c. LENGTH w < LENGTH p ==> qi_observe t w c = qi_observe u w c
+Proof
+  strip_tac >> Cases_on `qi_choose t u` >- metis_tac[qi_choose_none] >>
+  PairCases_on `x` >> gvs[] >> metis_tac[qi_choose_def,qi_min_shortest]
+QED
