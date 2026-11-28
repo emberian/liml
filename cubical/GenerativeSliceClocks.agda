@@ -12,13 +12,12 @@ import GenerativeSupportMask as Mask
 import GenerativeSupportClosure as Closure
 import GenerativeAnnotatedScope as C
 
-private
-  displayed : ∀ {ℓ l l′} {X : Type ℓ} {P : X → Type l} {Q : X → Type l′}
-    (e : (x : X) → P x ≃ Q x) {x y : X} (p : x ≡ y) (u : P x) (v : P y) →
-    PathP (λ i → P (p i)) u v ≃ PathP (λ i → Q (p i)) (fst (e x) u) (fst (e y) v)
-  displayed {P = P} {Q} e {x} p u =
-    J (λ y q → (v : P y) → PathP (λ i → P (q i)) u v ≃
-      PathP (λ i → Q (q i)) (fst (e x) u) (fst (e y) v)) (λ v → congEquiv (e x)) p
+displayed : ∀ {ℓ l l′} {X : Type ℓ} {P : X → Type l} {Q : X → Type l′}
+  (e : (x : X) → P x ≃ Q x) {x y : X} (p : x ≡ y) (u : P x) (v : P y) →
+  PathP (λ i → P (p i)) u v ≃ PathP (λ i → Q (p i)) (fst (e x) u) (fst (e y) v)
+displayed {P = P} {Q} e {x} p u =
+  J (λ y q → (v : P y) → PathP (λ i → P (q i)) u v ≃
+    PathP (λ i → Q (q i)) (fst (e x) u) (fst (e y) v)) (λ v → congEquiv (e x)) p
 
 -- The square retains both endpoint identifications. A full run whose
 -- visible endpoints coincide can still fail to cover the specified path.
