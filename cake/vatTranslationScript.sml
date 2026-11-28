@@ -262,6 +262,21 @@ val _ = map translate [
   residentChartServiceTheory.dc_wire_def
 ];
 
+(* A read-only observation of an issued frame classifies every reply that
+   matches its authenticated measurements under the current fact cut. *)
+val _ = map translate [
+  dependentCoordinateReadoutTheory.dck_scan_def,
+  dependentCoordinateReadoutTheory.dck_classify_def,
+  dependentCoordinateReadoutTheory.dck_signature_def,
+  dependentCoordinateReadoutTheory.dck_respond_def,
+  dependentCoordinateReadoutTheory.dck_gate_def,
+  dependentCoordinateReadoutTheory.dck_read_def,
+  coordinateReadoutWordsTheory.dck_option_words_def,
+  coordinateReadoutWordsTheory.dck_result_words_def,
+  coordinateReadoutServiceTheory.dck_call_def,
+  coordinateReadoutServiceTheory.dck_wire_def
+];
+
 val _ = next_ml_names := ["vat_wire"];
 val wire_cert = translate vatWireTheory.vat_wire_def;
 (* Keep the machine's total calling convention observable here. A translation
