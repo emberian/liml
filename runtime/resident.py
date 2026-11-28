@@ -553,10 +553,13 @@ class Store:
         if req["op"] in ("export-clock-section", "install-clock-section", "align-clock-section"):
             from . import clock_section_transfer
             return clock_section_transfer.handle(self, req)
-        if req["op"] in ("publish-section-strategy", "start-section-strategy"):
+        if req["op"] in ("publish-section-strategy", "start-section-strategy", "publish-section-interpretation",
+                         "refoliate-section-strategy"):
             from . import section_strategy
-            return (section_strategy.publish(self, req) if req["op"] == "publish-section-strategy"
-                    else section_strategy.start(self, req))
+            operations = {"publish-section-strategy": section_strategy.publish, "start-section-strategy": section_strategy.start,
+                          "publish-section-interpretation": section_strategy.publish_interpretation,
+                          "refoliate-section-strategy": section_strategy.refoliate}
+            return operations[req["op"]](self, req)
         if req["op"] == "publish-section-repair":
             from . import section_repair
             return section_repair.publish(self, req)

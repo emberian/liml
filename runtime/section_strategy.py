@@ -1,12 +1,12 @@
 """Synthesize a receiving resident against correlated, adaptively requested environment facts."""
 from functools import lru_cache
-from calculus.notation import fields, nat
+from calculus.notation import fields, nat, sequence
 from calculus import section_strategy as program
 from . import clock_section, environment_store, environment_witness, observation_arena, section_repair
 from .capsule_store import digest, packed
 from .environment_queries import LeafAnswer
 from .observation_strategy import synthesize
-from .operation_program import OperationCursor
+from .operation_program import OperationCursor, OperationProgram
 from .vat import Refused
 
 
@@ -18,6 +18,10 @@ OPS = {**section_repair.OPS, "inspect": ("Nat", "Bool")}
 def _predicate(kernel, guard, old, new):
     """Close the receiver's hop reads and branch on shared fact addresses reached by source."""
     start, routes = section_repair.open_admission(kernel, guard, old, new)
+    return _read_tree(kernel, start, routes)
+
+
+def _read_tree(kernel, start, routes):
     known = {}
     def follow(cursor):
         cursor = section_repair.walk_hops(kernel, cursor, routes)
@@ -48,13 +52,22 @@ def _scope(stamp, kind, event):
     return [56, 3, *[int(token[i:i+16], 16) for i in range(0, 64, 16)]]
 
 
-def _quote(kernel, saved, observations):
+def _quote(kernel, saved, observations, pull, preserved):
+    # Historical constraints are predicates on the physical receiving environment,
+    # and each becomes a separately visible premise of an accepted choice.
     keys, guards = set(), []
     for case, old, guard in saved:
-        predicates = [_predicate(kernel, guard, old, new) for new in observations]
+        predicates = [pull(_predicate(kernel, guard, old, new), 0) for new in observations]
         for tree in predicates:
             _atoms(tree, keys)
         guards.append((case, predicates))
+    requirements = []
+    for pin in preserved:
+        condition = (pin["atom"], not pin["reading"], pin["reading"])
+        tree = pull(condition, pin["from"])
+        _atoms(tree, keys)
+        requirements.append(tree)
+        guards.append((pin["case"], [tree] * len(observations)))
     atoms = sorted(keys)
     shift = {key: i for i, key in enumerate(atoms)}
     valuations = 1 << len(atoms)
@@ -95,20 +108,33 @@ def _quote(kernel, saved, observations):
             for branch, subset in (("yes", region & yes), ("no", region & ~yes)):
                 child = node[branch]
                 paths[child] = paths.get(child, 0) | subset
-    return plan, leaves
+    compatible = all_worlds
+    for t in requirements:
+        compatible &= truth(t)
+    return plan, leaves, {"observables": atoms, "total_worlds": valuations, "compatible_worlds": compatible.bit_count()}
 
 
 def publish(store, req):
     fields(req, ["op", "root", "current", "position", "obligations"])
+    return _publish(store, req, [], [], [])
+
+
+def _publish(store, req, itinerary, changes, preserved):
     root, pos = nat(req["root"]), nat(req["position"])
     target, basis, saved, offers = section_repair.open_cohort(store, req, OPS)
     observations = [section_repair._observation(target, index, row) for index, row in offers]
-    plan, leaves = _quote(store.kernel, saved, observations)
+    pull = _interpret(store, itinerary)
+    plan, leaves, domain = _quote(store.kernel, saved, observations, pull, preserved)
     tokens = [[i, row[2]] for i, row in offers]
-    stamp = int(digest([KIND, store.world, root, digest(target), req["obligations"], pos, tokens, plan, leaves]), 16)
+    identity = [KIND, store.world, root, digest(target), req["obligations"], pos, tokens, plan, leaves]
+    if changes:
+        identity.extend([itinerary, changes, preserved])
+    stamp = int(digest(identity), 16)
     item = {"kind": KIND, "world": store.world, "root": root, "owner": target["owner"], "stamp": stamp,
             "current": target["root"], "position": pos, "obligations": req["obligations"], "basis": basis,
             "plan": plan, "candidates": tokens, "leaves": leaves}
+    if changes:
+        item.update(itinerary=itinerary, changes=changes, preserved=preserved, domain=domain)
     # Every positive terminal must be payable in the current Candle profile.
     for index in leaves:
         if plan["nodes"][int(index)]["ranks"]:
@@ -117,6 +143,77 @@ def publish(store, req):
         observation_arena._current(store, target["owner"])
         environment_witness.insert(store, item)
     return item
+
+
+INTERPRETATION = "section-observation-interpretation/1"
+
+
+def publish_interpretation(store, req):
+    fields(req, ["op", "root", "body"])
+    code = OperationProgram.compile({"atom": "Nat"}, {"inspect": ("Nat", "Bool")}, "Bool", req["body"])
+    item = {"kind": INTERPRETATION, "world": store.world, "root": nat(req["root"]), "program": code.source()}
+    with store.transaction():
+        environment_witness.insert(store, item)
+    return item
+
+
+def _interpret(store, itinerary):
+    programs = []
+    for root in itinerary:
+        item = observation_arena.at_root(store, store.world, root, INTERPRETATION)
+        programs.append(OperationProgram.from_source(item["program"]))
+
+    @lru_cache(maxsize=None)
+    def image(layer, atom):
+        cursor = programs[layer].cursor(store.kernel, {"atom": atom})
+        return _read_tree(store.kernel, cursor, {})
+
+    @lru_cache(maxsize=None)
+    def branch(test, no, yes):
+        if type(test) is bool:
+            return yes if test else no
+        if no == yes:
+            return no
+        key, left, right = test
+        return key, branch(left, no, yes), branch(right, no, yes)
+
+    @lru_cache(maxsize=None)
+    def step(tree, layer):
+        if type(tree) is bool:
+            return tree
+        atom, no, yes = tree
+        return branch(image(layer, atom), step(no, layer), step(yes, layer))
+
+    def pull(tree, start):
+        for layer in range(start, len(programs)):
+            tree = step(tree, layer)
+        return tree
+    return pull
+
+
+def refoliate(store, req):
+    fields(req, ["op", "root", "previous", "via"], ["current", "position", "preserve"])
+    previous = observation_arena.at_root(store, store.world, nat(req["previous"]), KIND)
+    via = [nat(root) for root in sequence(req["via"], "observation interpretations")]
+    if not via:
+        raise Refused("a refoliation must name an observation program")
+    past = previous.get("itinerary", [])
+    preserved = list(previous.get("preserved", []))
+    old_labels = [nat(row["case"]) for row in [*previous["obligations"], *preserved]]
+    next_label = max(old_labels) + 1
+    for row in sequence(req.get("preserve", []), "historical Candle observations"):
+        fields(row, ["atom", "receipt"])
+        atom, receipt = nat(row["atom"]), nat(row["receipt"])
+        expected = _claim(previous, "inspect", atom)
+        answer = environment_witness.read(store, receipt, expected)
+        constraint = {"atom": atom, "receipt": receipt, "from": len(past), "quote": previous["root"],
+                      "reading": bool(answer.value), "origin": list(answer.origin), "case": next_label}
+        preserved.append(constraint)
+        next_label += 1
+    changes = [*previous.get("changes", []), {"previous": previous["root"], "stamp": previous["stamp"], "via": via}]
+    target = {"root": req["root"], "position": req.get("position", previous["position"]),
+              "current": req.get("current", previous["current"]), "obligations": previous["obligations"]}
+    return _publish(store, target, past + via, changes, preserved)
 
 
 def _at(store, spec):
@@ -147,15 +244,21 @@ def require(store, row):
 
 def bind(store, graph, row, cache):
     fields(row, ["query", "section_strategy"])
-    spec = fields(row["section_strategy"], ["world", "root"])
-    name = row["query"]
-    if not isinstance(name, str) or name not in graph.leaves or graph.signatures[name] != RESOLVE:
-        raise Refused("a route resolution must return a selected physical ordinal and receipt")
+    spec = fields(row["section_strategy"], ["world", "root"], ["method"])
+    name, kind = row["query"], spec.get("method", "resolve")
+    signatures = {"resolve": RESOLVE, "change": ("Nat", section_repair.HOP), "cut": ("Nat", section_repair.HOP)}
+    if (not isinstance(name, str) or not isinstance(kind, str) or name not in graph.leaves
+            or graph.signatures[name] != signatures.get(kind)):
+        raise Refused("the strategy method has the wrong type")
     pin = nat(spec["world"]), nat(spec["root"])
     def read(argument):
         if pin not in cache:
             cache[pin] = _at(store, spec)
         item = cache[pin]
+        if kind in ("change", "cut"):
+            path = item.get("itinerary", []) if kind == "change" else [c["previous"] for c in item.get("changes", [])]
+            hop = (True, (pin[0], path[argument])) if argument < len(path) else (False, (0, 0))
+            return LeafAnswer(hop, (*pin, item["stamp"], int(kind == "cut"), argument))
         stamp, (leaf, rank) = argument
         nodes = item["plan"]["nodes"]
         if stamp != item["stamp"] or leaf >= len(nodes) or "ranks" not in nodes[leaf]:
