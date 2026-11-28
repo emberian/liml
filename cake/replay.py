@@ -17,16 +17,16 @@ GENERATED = CAKE / "generated"
 TARGETS = {"arm64": "arm8", "aarch64": "arm8", "x86_64": "x64", "amd64": "x64"}
 
 
-# Both executables use the same natural-number stdio adapter and CakeML FFI.
-# The function service has its own exported declarations and machine code.
+# Exported AST, assembly stem, stdio driver and optional driver entry alias.
 PROGRAMS = {
-    "vat-worker": ("kernel.sexp", "worker", "vat_wire"),
-    "function-worker": ("function.sexp", "function", "fct_service"),
+    "vat-worker": ("kernel.sexp", "worker", "harness.cml", None),
+    "function-worker": ("function.sexp", "function", "harness.cml", "fct_service"),
+    "interactionNetWorker": ("interactionNet.sexp", "interactionNet", "interactionNetHarness.cml", None),
 }
 
 
 def compile_archives(check, program="vat-worker"):
-    kernel, prefix, entry = PROGRAMS[program]
+    kernel, prefix, driver_name, entry = PROGRAMS[program]
     toolchain = os.environ.get("CAKE_DIR")
     if not toolchain:
         raise SystemExit("Set CAKE_DIR to the bootstrapped CakeML v3400 directory")
@@ -35,8 +35,8 @@ def compile_archives(check, program="vat-worker"):
         raise SystemExit("CAKE_DIR has a different FFI implementation")
     with tempfile.TemporaryDirectory(dir=GENERATED) as temp:
         temp = Path(temp)
-        driver = CAKE / "harness.cml"
-        if entry != "vat_wire":
+        driver = CAKE / driver_name
+        if entry is not None:
             original = driver.read_text()
             driver = temp / "stdio.cml"
             driver.write_text(f"val vat_wire = {entry};\n" + original)
@@ -59,7 +59,7 @@ def compile_archives(check, program="vat-worker"):
 
 
 def native_worker(program="vat-worker"):
-    _, prefix, _ = PROGRAMS[program]
+    _, prefix, _, _ = PROGRAMS[program]
     target = TARGETS.get(platform.machine().lower())
     if target is None or sys.platform not in ("darwin", "linux"):
         raise SystemExit("Bundled worker targets Linux and macOS on arm64 or x86_64")

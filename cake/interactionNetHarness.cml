@@ -1,0 +1,30 @@
+(* The wire consists of whitespace-separated natural numbers. The verified
+   function decides which commands, opcodes, and packet shapes are valid. *)
+fun digits s i n =
+  if i = String.size s then Some n
+  else
+    let val d = Char.ord (String.sub s i) - Char.ord #"0" in
+      if 0 <= d andalso d <= 9 then digits s (i + 1) (10 * n + d)
+      else None
+    end;
+
+fun readTokens words acc =
+  case words of
+    [] => Some (List.rev acc)
+  | token::rest =>
+      (case digits token 0 0 of
+         None => None
+       | Some n => readTokens rest (n::acc));
+
+(* One checked response for each complete line. The adapter stays alive for
+   an entire graph session; the translated closure is pure across requests. *)
+fun serve input =
+  let val line = TextIO.inputLine input in
+    if not (Option.isSome line) then () else
+      let val line = Option.valOf line
+          val answer = case readTokens (String.tokens Char.isSpace line) [] of
+              None => [] | Some words => inet_wire words
+          val _ = print (String.concatWith " " (List.map Int.toString answer) ^ "\n")
+      in serve input end
+  end;
+val _ = serve (TextIO.openStdIn ());
