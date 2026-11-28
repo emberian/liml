@@ -1,0 +1,13 @@
+# chartSafetyWorker compiler inputs and generated assembly.
+# HOL source: chartSafetyTranslationTheory.csw_ast_def, exported by cake/chartSafetyExport.sml.
+# CakeML v3400 driver entry: val inet_wire = csw_wire;
+# Check against the pinned compiler with CAKE_DIR=/path/to/v3400 cake/chartSafetyWorker --check.
+# Check the stored files with shasum -a 256 -c cake/generated/chartSafety.sha256.
+# chartSafety-arm8.S (uncompressed) SHA-256: b6e1284aecfb8ce7beca6eaaed58abba1f157a9c845c7d50ad66a7f4484af2ab
+# chartSafety-x64.S (uncompressed) SHA-256: 62d09bf45c7355330a134216c1bc776ebbdffd8ff4385b31cf0f88612d4363d2
+4438ddf6c2d0e3c3f0b5c831e0ed7e7d4715f7770fe81188feac9fd9142a42af  cake/chartSafety.sexp
+f189e84924866f256982b232f3c4275b276679ecf5ee03a8efbb1ee7fdf4a649  cake/interactionNetHarness.cml
+e8b8c4f78e63e8d9087054c7af2ef3b94eb15ce8a3f4be8c41977b88ab83b93b  cake/compile-native.sh
+04da4d58c97ad7ea649bf94c9d6f1af8313913078330442a901b501d5289c735  cake/generated/basis_ffi.c
+1bf21b1ec16786bf42f0edfabdb596c0a99b529cf9d154fb3605411d60901ae5  cake/generated/chartSafety-arm8.S.gz
+74faf8dcf2c6d61041e22502c3941a0a2403056e419d5e57c8dead1d4cb83f55  cake/generated/chartSafety-x64.S.gz

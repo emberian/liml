@@ -1,0 +1,20 @@
+(* After building chartSafetyTranslationTheory, compare the portable AST with HOL4:
+   "$HOLDIR/bin/hol" --holstate="$CAKEMLDIR/misc/cakeml-heap" < cake/chartSafetyExport.sml
+   Set CHART_SAFETY_REGENERATE=1 to write a new AST, then use the pinned v3400
+   compiler: CAKE_DIR=/path/to/toolchain cake/chartSafetyWorker --regenerate. *)
+val _ = holpathdb.extend_db {vname = "CAKEMLDIR", path = OS.FileSys.fullPath (valOf (OS.Process.getEnv "CAKEMLDIR"))};
+val _ = loadPath := ["cake", "hol"] @ !loadPath;
+val _ = load "chartSafetyTranslationTheory";
+val _ =
+  let open HolKernel
+      val ast = boolSyntax.rhs (concl chartSafetyTranslationTheory.csw_ast_def)
+      val encode = prim_mk_const {Thy = "exportEncoding", Name = "serialize_kernel"}
+      val bytes = stringSyntax.fromHOLstring (boolSyntax.rhs (concl (bossLib.EVAL (mk_comb (encode, ast)))))
+      val name = "cake/chartSafety.sexp"
+  in if OS.Process.getEnv "CHART_SAFETY_REGENERATE" = SOME "1" then
+       let val out = TextIO.openOut name
+       in TextIO.output(out, bytes); TextIO.closeOut out end
+     else let val input = TextIO.openIn name
+              val stored = TextIO.inputAll input before TextIO.closeIn input
+          in if stored = bytes then print "Verified chart safety compiler input.\n" else raise Fail name end
+  end;

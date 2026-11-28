@@ -24,6 +24,7 @@ PROGRAMS = {
     "interactionResidentWorker": ("interactionResident.sexp", "interactionResident",
                                   "interactionNetHarness.cml", "val inet_wire = rrx_wire;"),
     "interactionNetWorker": ("interactionNet.sexp", "interactionNet", "interactionNetHarness.cml", None),
+    "chartSafetyWorker": ("chartSafety.sexp", "chartSafety", "interactionNetHarness.cml", "val inet_wire = csw_wire;"),
     "circleTransportWorker": ("circleTransport.sexp", "circleTransport",
                               "interactionNetHarness.cml", "val inet_wire = ct_wire;"),
 }
