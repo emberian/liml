@@ -25,9 +25,8 @@ limitVar (mark m false) (L.vs v) (h , _) with limitVar m v h
 limitVar (mark m true) (L.vs v) (h , _) with limitVar m v h
 ... | u , p = L.vs u , cong L.vs p
 
-private
-  split : (m n z : Mask Γ) → join m n ⊆ z → (m ⊆ z) × (n ⊆ z)
-  split m n z p = trans m (join m n) z (left m n) p , trans n (join m n) z (right m n) p
+split : (m n z : Mask Γ) → join m n ⊆ z → (m ⊆ z) × (n ⊆ z)
+split m n z p = trans m (join m n) z (left m n) p , trans n (join m n) z (right m n) p
 
 -- The second projection identifies the re-embedded *written* code. In
 -- particular a footprint inside a discarded argument, binder annotation,
