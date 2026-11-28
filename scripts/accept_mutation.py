@@ -40,7 +40,8 @@ SKIP = {"spatial_live.py"}
 def normalize(text):
     text = re.sub(r"/[^\s'\"]*/(tmp|T|var)[^\s'\"]*", "<path>", text)
     text = re.sub(r"\b\d+\.\d+ ?(s|ms|seconds)\b", "<time>", text)
-    return re.sub(r"\b(127\.0\.0\.1|localhost):\d+", "<address>", text)
+    text = re.sub(r"\b(127\.0\.0\.1|localhost):\d+", "<address>", text)
+    return re.sub(r"\b[0-9a-f]{32}\b", "<id>", text)
 
 
 def run(example, accept, timeout, log=None):
