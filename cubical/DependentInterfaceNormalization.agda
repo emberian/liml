@@ -1,0 +1,178 @@
+{-# OPTIONS --cubical --safe --guardedness #-}
+module DependentInterfaceNormalization where
+
+open import Cubical.Foundations.Prelude hiding (Sub)
+open import Cubical.Foundations.Equiv using (_≃_; invEquiv; _∙ₑ_; equivΠCod)
+open import Cubical.Foundations.Equiv.Properties using (congEquiv)
+open import Cubical.Foundations.Univalence using (pathToEquiv)
+open import Cubical.Foundations.HLevels using (isSet→SquareP)
+open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-fst; ΣPath≃PathΣ; Σ-contractFst)
+import DependentInterface
+import PureLambdaNormal as L
+import PureLambdaDenotation
+import PureLambdaCanonical as C
+import PureLambdaSoundness as S
+import PureLambdaStability as T
+import PureLambdaCompare as F
+import PureLambdaEquations as E
+import PureLambdaStructure as St
+
+module Model {ℓ} (Key Ticket : Type ℓ) where
+  module I = DependentInterface.Model Key Ticket
+  module D = PureLambdaDenotation.Model Key Ticket
+
+  module At {Γ : L.Ctx} {a : L.Ty} (Ω : I.Context Γ) (A : I.Family Ω a) where
+    Raw = I.Typed {Ω = Ω} A
+    Proof = I.Evidence {Ω = Ω} A
+
+    Normal : Type ℓ
+    Normal = Σ[ n ∈ L.Nf Γ a ] Proof (L.embed n)
+
+    normalize : Raw → Normal
+    normalize (t , w) = L.nf t , λ γ →
+      subst (A γ) (D.normalization t (I.env Ω γ)) (w γ)
+
+    emit : Normal → Raw
+    emit (n , h) = L.embed n , h
+
+    -- The ordinary presented syntax is a set quotient. Its displayed
+    -- fiber here contains the full evidence type at its canonical term.
+    Presented : Type ℓ
+    Presented = Σ[ z ∈ C.Presented Γ a ] Proof (L.embed (C.canonical z))
+
+    classification : Presented ≃ Normal
+    classification = Σ-cong-equiv-fst {B = λ n → Proof (L.embed n)} C.canonical-equivalence
+
+    observe : Raw → (γ : I.World Ω) → Σ (D.Val a) (A γ)
+    observe (t , w) γ = D.eval t (I.env Ω γ) , w γ
+
+    observes : (x : Raw) → observe x ≡ observe (emit (normalize x))
+    observes (t , h) i γ = D.normalization t (I.env Ω γ) i ,
+                            subst-filler (A γ) (D.normalization t (I.env Ω γ)) (h γ) i
+
+    -- A path includes a change of normal code and a dependent path of
+    -- proofs over it. No truncation is applied to either proof fiber.
+    normal-path : (x y : Normal) →
+      (Σ[ p ∈ fst x ≡ fst y ] PathP (λ i → Proof (L.embed (p i))) (snd x) (snd y))
+      ≃ (x ≡ y)
+    normal-path x y = ΣPath≃PathΣ
+
+    -- At a fixed authored body, normalization is an equivalence on
+    -- witnesses and on all their paths. Even the semantic carrier may
+    -- have higher paths in this statement.
+    witness-equivalence : (t : L.Term Γ a) → Proof t ≃ Proof (L.embed (L.nf t))
+    witness-equivalence t = equivΠCod λ γ → pathToEquiv (cong (A γ) (D.normalization t (I.env Ω γ)))
+
+    same-source-path : (t : L.Term Γ a) (h k : Proof t) →
+      (h ≡ k) ≃ (normalize (t , h) ≡ normalize (t , k))
+    same-source-path t h k =
+      congEquiv {x = h} {y = k} (witness-equivalence t)
+      ∙ₑ invEquiv (Σ-contractFst {B = line} (refl , F.nfSet _ _ refl))
+      ∙ₑ normal-path (normalize (t , h)) (normalize (t , k))
+      where
+      line : L.nf t ≡ L.nf t → Type ℓ
+      line p = PathP (λ i → Proof (L.embed (p i))) (snd (normalize (t , h))) (snd (normalize (t , k)))
+
+    Over : (x y : Raw) → fst x L.≈ fst y → Type ℓ
+    Over (t , h) (u , k) e = PathP (λ i → (γ : I.World Ω) → A γ (D.sound e (I.env Ω γ) i)) h k
+
+    Compatible : Raw → Raw → Type ℓ
+    Compatible x y = Σ[ e ∈ fst x L.≈ fst y ] Over x y e
+
+    -- Two routes around the evaluation square need to agree whenever
+    -- values can have nontrivial loops. Supplying the square works for
+    -- arbitrary higher carriers and arbitrary higher witness fibers.
+    ConversionSquare : (x y : Raw) → fst x L.≈ fst y → Type ℓ
+    ConversionSquare x y e = (γ : I.World Ω) →
+      Square (D.sound e (I.env Ω γ))
+             (cong (λ n → D.eval (L.embed n) (I.env Ω γ)) (E.nf-invariant e))
+             (D.normalization (fst x) (I.env Ω γ)) (D.normalization (fst y) (I.env Ω γ))
+
+    coherent-over : (x y : Raw) (e : fst x L.≈ fst y) →
+      ConversionSquare x y e → Over x y e ≃ (normalize x ≡ normalize y)
+    coherent-over x y e square = pathToEquiv along
+      ∙ₑ invEquiv (Σ-contractFst {B = fiber-line} (p , F.nfSet _ _ p))
+      ∙ₑ normal-path (normalize x) (normalize y)
+      where
+      p = E.nf-invariant e
+      fiber-line : L.nf (fst x) ≡ L.nf (fst y) → Type ℓ
+      fiber-line r = PathP (λ i → Proof (L.embed (r i))) (snd (normalize x)) (snd (normalize y))
+      along : Over x y e ≡ fiber-line p
+      along i = PathP (λ j → (γ : I.World Ω) → A γ (square γ i j))
+        (λ γ → snd (observes x i γ)) (λ γ → snd (observes y i γ))
+
+    Tracks : {x y : Normal} → (fst x ≡ fst y) →
+             (observe (emit x) ≡ observe (emit y)) → Type ℓ
+    Tracks p q = (γ : I.World Ω) → cong fst (λ i → q i γ) ≡
+                                cong (λ n → D.eval (L.embed n) (I.env Ω γ)) p
+
+    assemble-along : {x y : Normal} (p : fst x ≡ fst y)
+      (q : observe (emit x) ≡ observe (emit y)) → Tracks {x} {y} p q → x ≡ y
+    assemble-along {x} {y} p q tracks i = p i , λ γ →
+      subst (λ s → PathP (λ j → A γ (s j)) (snd x γ) (snd y γ))
+        (tracks γ) (λ j → snd (q j γ)) i
+
+    -- This hypothesis bounds equality of the underlying interface values.
+    -- It places no bound on the evidence types A γ v.
+    module WithSetValues (set : isSet (D.Val a)) where
+      assemble : {x y : Normal} (p : fst x ≡ fst y) →
+        observe (emit x) ≡ observe (emit y) → x ≡ y
+      assemble p q = assemble-along p q (λ γ → set _ _ _ _)
+
+      stable : (x : Normal) → normalize (emit x) ≡ x
+      stable x = assemble (T.normal-stable (fst x)) (sym (observes (emit x)))
+
+      -- For a *chosen* source conversion, classify the entire space of
+      -- compatible proof paths, including all its higher identifications.
+      over-equivalence : (x y : Raw) (e : fst x L.≈ fst y) →
+        Over x y e ≃ (normalize x ≡ normalize y)
+      over-equivalence x y e = coherent-over x y e (λ γ → isSet→SquareP (λ _ _ → set) _ _ _ _)
+
+      preserves : {x y : Raw} → Compatible x y → normalize x ≡ normalize y
+      preserves {x} {y} (e , h) = fst (over-equivalence x y e) h
+
+      reflects : {x y : Raw} → normalize x ≡ normalize y → Compatible x y
+      reflects {x} {y} p = e , fst (invEquiv (over-equivalence x y e)) p
+        where e = S.readback-complete (fst x) (fst y) (cong fst p)
+
+  module Substitution {Γ Δ a} {Ω : I.Context Γ} {Θ : I.Context Δ} (θ : I.Map Ω Θ)
+                      (A : I.Family Ω a) where
+    module O = At Ω A
+    module B = At Θ (I.pull θ A)
+
+    normal-substitute : O.Normal → B.Normal
+    normal-substitute n = B.normalize (I.substitute {A = A} θ (O.emit n))
+
+    -- Pulling a witnessed term reads its original value AND witness at
+    -- the mapped world. This comparison uses the actual tracking path.
+    observe-substitute : (x : O.Raw) →
+      (λ δ → O.observe x (I.on θ δ)) ≡ B.observe (I.substitute {A = A} θ x)
+    observe-substitute (t , h) i δ = I.value-sub θ t δ (~ i) ,
+      subst-filler (A (I.on θ δ)) (sym (I.value-sub θ t δ)) (h (I.on θ δ)) i
+
+    private
+      outcome : O.Raw → B.Normal
+      outcome x = B.normalize (I.substitute {A = A} θ x)
+
+      code : (x : O.Raw) → fst (normal-substitute (O.normalize x)) ≡ fst (outcome x)
+      code x = E.nf-invariant (St.subst-eq (I.syntax-map θ) (L.eq-sym (S.normalizes (fst x))))
+
+      views : (x : O.Raw) → B.observe (B.emit (normal-substitute (O.normalize x))) ≡
+                             B.observe (B.emit (outcome x))
+      views x =
+        sym (B.observes (I.substitute {A = A} θ (O.emit (O.normalize x))))
+        ∙ sym (observe-substitute (O.emit (O.normalize x)))
+        ∙ (λ i δ → O.observes x (~ i) (I.on θ δ))
+        ∙ observe-substitute x ∙ B.observes (I.substitute {A = A} θ x)
+
+    SubstitutionSquare : O.Raw → Type ℓ
+    SubstitutionSquare x = B.Tracks {normal-substitute (O.normalize x)} {outcome x} (code x) (views x)
+
+    substitute-along : (x : O.Raw) → SubstitutionSquare x →
+      normal-substitute (O.normalize x) ≡ B.normalize (I.substitute {A = A} θ x)
+    substitute-along x = B.assemble-along (code x) (views x)
+
+    module WithSetValues (set : isSet (D.Val a)) where
+      substitute-square : (x : O.Raw) →
+        normal-substitute (O.normalize x) ≡ B.normalize (I.substitute {A = A} θ x)
+      substitute-square x = substitute-along x (λ δ → set _ _ _ _)
