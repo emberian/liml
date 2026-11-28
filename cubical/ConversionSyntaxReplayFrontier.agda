@@ -18,49 +18,8 @@ import HandlerFrontier as HF
 import RelationalPlay
 import ResidentProtocol as RP
 
--- Returning the remaining program at the budget makes a prefix a *complete*
--- receipt of a different program. No choice of replies after the cut enters.
-module Capture {w c r} (S : RP.Signature w c r) {a} (A : RP.Signature.World S → Type a) where
-  module P = RP.Protocol S
-  module C = HF.Checkpoints S
-
-  capture : ∀ {x} → ℕ → P.Program A x → P.Program (P.Program A) x
-  capture zero p = P.ret p
-  capture (suc n) (P.ret v) = P.ret (P.ret v)
-  capture (suc n) (P.call o k) = P.call o (λ v → capture n (k v))
-
-  receipt : ∀ {x} (n : ℕ) (p : P.Program A x) → C.Trace n p → P.Play (capture n p)
-  receipt zero _ _ = tt*
-  receipt (suc n) (P.ret _) _ = tt*
-  receipt (suc n) (P.call _ k) (v , t) = v , receipt n (k v) t
-
-  private
-    prefix : ∀ {x} (n : ℕ) (p : P.Program A x) → P.Play (capture n p) → C.Trace n p
-    prefix zero _ _ = tt*
-    prefix (suc n) (P.ret _) _ = tt*
-    prefix (suc n) (P.call _ k) (v , t) = v , prefix n (k v) t
-
-    recover-play : ∀ {x} (n : ℕ) (p : P.Program A x) (t : P.Play (capture n p)) →
-                   receipt n p (prefix n p t) ≡ t
-    recover-play zero _ _ = refl
-    recover-play (suc n) (P.ret _) _ = refl
-    recover-play (suc n) (P.call _ k) (v , t) i = v , recover-play n (k v) t i
-
-    recover-prefix : ∀ {x} (n : ℕ) (p : P.Program A x) (t : C.Trace n p) →
-                     prefix n p (receipt n p t) ≡ t
-    recover-prefix zero _ _ = refl
-    recover-prefix (suc n) (P.ret _) _ = refl
-    recover-prefix (suc n) (P.call _ k) (v , t) i = v , recover-prefix n (k v) t i
-
-  recorded : ∀ {x} (n : ℕ) (p : P.Program A x) → C.Trace n p ≃ P.Play (capture n p)
-  recorded n p = isoToEquiv (iso (receipt n p) (prefix n p) (recover-play n p) (recover-prefix n p))
-
-  -- The returned object is the residual at the actual reached cut.
-  at-cut : ∀ {x} (n : ℕ) (p : P.Program A x) (t : C.Trace n p) →
-           C.readAt (capture n p) (receipt n p t) ≡ C.after n p t
-  at-cut zero _ _ = refl
-  at-cut (suc n) (P.ret _) _ = refl
-  at-cut (suc n) (P.call _ k) (v , t) = at-cut n (k v) t
+import ConversionSyntaxReplayFrontierCore as Core
+open Core using (module Capture) public
 
 module Between {w₀ c₀ r₀ w₁ c₁ r₁} (S : RP.Signature w₀ c₀ r₀) (T : RP.Signature w₁ c₁ r₁) where
   module P = RelationalPlay.Between S T
@@ -72,45 +31,14 @@ module Between {w₀ c₀ r₀ w₁ c₁ r₁} (S : RP.Signature w₀ c₀ r₀)
   module Lifted {e a b z} (B : P.Bridge e) {A : L.World → Type a} {D : R.World → Type b}
                 (ValueR : ∀ {x y} → P.Bridge.WorldR B x y → A x → D y → Type z) where
     open P.Lifted B ValueR
-    module Prefix = PR.Between.Lifted S T B ValueR
-    module Left = Capture S A
-    module Right = Capture T D
-    module Relation = P.Lifted B ProgramR
-    module Sources = FirstUnmatchedReply.Analysis S T B ProgramR
+    open Core.Between.Lifted S T B {A = A} {D = D} ValueR public using (module Sources; module Prefix; module Left; module Right; module Relation; captureR; Origins; origins-as-receipts; First; classify; no-source; first-is-prop)
 
-    captureR : ∀ {x y s p q} (n : ℕ) (d : ProgramR {x} {y} s p q) →
-               Relation.ProgramR s (Left.capture n p) (Right.capture n q)
-    captureR zero d = Relation.retR d
-    captureR (suc n) d@(retR _) = Relation.retR d
-    captureR (suc n) (callR o k) = Relation.callR o (λ v u h → captureR n (k v u h))
+    -- Offsets count consumed answers from zero; budget exhaustion and
+    -- returning early never fabricate an offending event.
+    offset : ∀ {x y s p q} (n : ℕ) (d : ProgramR {x} {y} s p q) (β : RC.Trace n q) → First n d β → ℕ
+    offset zero d _ f = Empty.rec (lower f)
+    offset (suc n) (retR _) _ f = Empty.rec (lower f)
+    offset (suc n) (callR o k) (u , β) (inl _) = zero
+    offset (suc n) (callR o k) (u , β) (inr (c , f)) =
+      suc (offset n (k (c .fst .fst) u (c .fst .snd)) β f)
 
-    private
-      compare : ∀ {x y s p q} (n : ℕ) (d : ProgramR {x} {y} s p q) (α : LC.Trace n p) (β : RC.Trace n q) →
-                Prefix.PrefixR n d α β ≡ Relation.PlayR (captureR n d) (Left.receipt n p α) (Right.receipt n q β)
-      compare zero d _ _ = refl
-      compare (suc n) (retR _) _ _ = refl
-      compare (suc n) (callR o k) (v , α) (u , β) i = Σ[ h ∈ P.Bridge.AnswerR B o v u ] compare n (k v u h) α β i
-
-    Origins : ∀ {x y s p q} (n : ℕ) (d : ProgramR {x} {y} s p q) → RC.Trace n q → Type (ℓ-max r₀ e)
-    Origins {p = p} n d β = Σ[ α ∈ LC.Trace n p ] Prefix.PrefixR n d α β
-
-    origins-as-receipts : ∀ {x y s p q} (n : ℕ) (d : ProgramR {x} {y} s p q) (β : RC.Trace n q) →
-      Origins n d β ≃ Sources.LeftLifts (captureR n d) (Right.receipt n q β)
-    origins-as-receipts {p = p} n d β = Σ-cong-equiv (Left.recorded n p) (λ α → pathToEquiv (compare n d α β))
-
-    First : ∀ {x y s p q} (n : ℕ) (d : ProgramR {x} {y} s p q) → RC.Trace n q → Type (ℓ-max r₀ e)
-    First {q = q} n d β = Sources.FirstUnmatched (captureR n d) (Right.receipt n q β)
-
-    classify : Sources.DecideSources → ∀ {x y s p q} (n : ℕ) (d : ProgramR {x} {y} s p q) (β : RC.Trace n q) →
-               isContr (Origins n d β) ⊎ First n d β
-    classify choose {q = q} n d β with Sources.classify choose (captureR n d) (Right.receipt n q β)
-    ... | inl c = inl (isOfHLevelRespectEquiv 0 (invEquiv (origins-as-receipts n d β)) c)
-    ... | inr first = inr first
-
-    no-source : ∀ {x y s p q} (n : ℕ) (d : ProgramR {x} {y} s p q) (β : RC.Trace n q) →
-                First n d β → Origins n d β → ⊥
-    no-source {q = q} n d β first origin = Sources.no-source (captureR n d) (Right.receipt n q β) first
-      (origins-as-receipts n d β .fst origin)
-
-    first-is-prop : ∀ {x y s p q} (n : ℕ) (d : ProgramR {x} {y} s p q) (β : RC.Trace n q) → isProp (First n d β)
-    first-is-prop {q = q} n d β = Sources.first-is-prop (captureR n d) (Right.receipt n q β)
