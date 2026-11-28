@@ -2,6 +2,19 @@
 
 The machine should let another vat take control while a resident is still implementing a question. The donor can disappear after transfer. A receiving editor must be able to discover the current question, choose a replacement continuation there, and run it using the receiving vat's present evidence. The history that brought the editor to that point is part of what the image promises to preserve.
 
+## An edit that can see the original run
+
+Run the two commands below from the repository root. The handoff uses two vat processes and SQLite journals. The comparison runs pure transactions against the packaged CakeML worker.
+
+```sh
+make handoff
+python3 -m calculus.compare_images calculus/examples/compare-images.json
+```
+
+The comparison uses two entries of one program. Both entries ask keys 10 and 20, in opposite orders. Both go on to return 7 at the same instruction. The editor sees only the current outcome. Its first action installs a follow-up question at that instruction. Its second action supplies the missing evidence. The edited resident now returns 10 from one archive and 9 from the other. The executable returns action indices `[0, 1]`. With depth 1 the two archives agree for every available edit. Set the view to `receipt` and the different archived clock orders are visible after the first action.
+
+This comparison has a finite observation horizon and a supplied menu of actions. The editor can pick its next action using its prior observations and private state. If any such editor separates two images within the horizon, there is a sequence of actions that exposes different frames. The HOL4 search constructs a shortest one. The Python command uses breadth-first search, reuses an already visited pair of continuations, and calls the native worker for each transition. The native `wrote` result is an observable proposal inside these experiments. [Adaptive editor theorem](hol/imageEditorScript.sml) · [Shortest distinguishing observation](hol/imageEditorSearchScript.sml) · [Application to the worker semantics](hol/openImageEditorScript.sml) · [Exact clock experiment](hol/openImageViewportScript.sml)
+
 ## Development record
 
 | Layer | Construction to land | Evidence required |

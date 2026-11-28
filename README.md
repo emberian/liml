@@ -12,11 +12,14 @@ When the reply fiber grows, the saved program can run an archived case immediate
 
 A change of instrument may itself be an interactive resident. It can issue several requests for one source question, pause between them, or expose a capability that lets its recipient intervene. A finite strategy solver checks what the recipient can enact using only its observations at each decision. [Transferring an unfinished computation](TRANSFER.md)
 
+A receiving vat can now open a portable instruction table, replay its consumed replies against current evidence, and install a different continuation at the reached cut. A live editing experiment can distinguish two archives that return the same value from their original code. [Opening an unfinished resident](OPEN-IMAGES.md)
+
 ## Try changing the instrument
 
 From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make. The packaged CakeML kernel links locally on supported arm64 and x86-64 hosts.
 
 ```sh
+make handoff    # Carry and edit an unfinished resident, then resume with its donor offline
 make observe    # Receive a reader, change what it observes, run it on two captures
 make grow       # Reopen two vats and resume a new reply under two clock schedules
 make refoliate  # Run an emitted clock on a suspended builder after a new event arrives

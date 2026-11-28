@@ -5,7 +5,7 @@ HOL ?= $(if $(HOLDIR),$(HOLDIR)/bin/hol,hol)
 # Every checked theory in a layer participates in its public build.
 theory_targets = $(patsubst %Script.sml,%Theory.uo,$(notdir $(wildcard $(1)/*Script.sml)))
 
-.PHONY: demo resident grow observe refoliate witness transport spatial escrow test kernel proof translation differential check-assembly cubical metatheory
+.PHONY: demo resident grow handoff observe refoliate witness transport spatial escrow test kernel proof translation differential check-assembly cubical metatheory
 
 demo: kernel
 	$(PYTHON) -B examples/living_image.py
@@ -15,6 +15,9 @@ resident: kernel
 
 grow: kernel
 	$(PYTHON) -B examples/growing_request.py
+
+handoff: kernel
+	$(PYTHON) -B examples/capsule_handoff.py
 
 observe: kernel
 	$(PYTHON) -B examples/revise_instrument.py
