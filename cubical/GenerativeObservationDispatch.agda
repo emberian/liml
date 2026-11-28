@@ -42,17 +42,14 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
     -- A writeback carries the key-specific evidence selected by the same
     -- decision as the destination. A suspended read stores its actual
     -- subject, installed address and the continuation for every permit.
+    branch : ∀ {a} {A : Type a} → Bool → A → A → A
+    branch true yes no = yes
+    branch false yes no = no
+
     execute : S.Instructions Addr Paid → (c : K) → P.Program (λ _ → Paid) c
     execute (S.send p) c = P.ret p
-    execute (S.inspect a d yes no) c = P.call (read a d) choose
-      where
-      k = fst d
-      u = fst (snd d)
-      h = snd (snd d)
-      choose : CanRead c a k u h → P.Program (λ _ → Paid) c
-      choose permit with observe c a k u h permit
-      ... | true = execute yes c
-      ... | false = execute no c
+    execute (S.inspect a d yes no) c = P.call (read a d) λ permit →
+      branch (observe c a (fst d) (fst (snd d)) (snd (snd d)) permit) (execute yes c) (execute no c)
 
     route : ∀ {Γ} {s : G.Tel Γ} → S.Route Addr s → (ρ : D.Env Γ) → W.WEnv s ρ →
       (c : K) → P.Program (λ _ → Paid) c
