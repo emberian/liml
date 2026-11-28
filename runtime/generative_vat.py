@@ -14,7 +14,7 @@ COMPONENTS = {"key": 1, "destination": 2, "incoming": 3, "returned": 4, "callbac
 SIGNATURES = dict.fromkeys(COMPONENTS, ("Nat", "Nat")) | generative_trace.SIGNATURES
 OPS = generative_cursor_store.OPS | frozenset({"publish-generative-source", "issue-generative", "select-generative", "reissue-generative",
                  "generative-info", "explain-generative", "question-generative", "answer-generative", "recall-generative",
-                 "deliver-generative", "seal-generative", "install-generative"})
+                 "deliver-generative", "seal-generative", "install-generative", "compare-generative-traces"})
 
 
 def _existing(store, branch):
@@ -300,6 +300,10 @@ def handle(store, req):
     op = req["op"]
     if op in generative_cursor_store.OPS:
         return generative_cursor_store.handle(store, req)
+    if op == "compare-generative-traces":
+        from .generative_trace_comparison import compare
+        fields(req, ["op", "left", "right"])
+        return compare(store, req["left"], req["right"])
     if op == "publish-generative-source":
         fields(req, ["op", "presentation"])
         return publication.publish(store, req["presentation"])
