@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from .interaction_net import InteractionNet, host_admission
 from .operation_program import (
-    OperationProgram, OperationAnswer, OperationCall, OperationReturn,
+    OperationProgram, OperationAnswer, OperationCall, OperationCursor, OperationReturn,
     decode_value, encode_value, freeze_value, value_type,
 )
 from .vat import Refused
@@ -74,6 +74,38 @@ class Binding:
         return (2, self.provider.vat, self.provider.branch, self.epoch, *self.operation.words())
 
 
+def decode_export(words):
+    """Decode a complete first-class typed name. Possession is checked by the receiving fabric."""
+    data = iter(words)
+
+    def word():
+        try:
+            return _nat(next(data))
+        except StopIteration as error:
+            raise Refused("incomplete scoped export") from error
+
+    def typ():
+        tag = word()
+        if tag in (0, 1):
+            return ("Nat", "Bool")[tag]
+        if tag == 2:
+            return ("Pair", typ(), typ())
+        raise Refused("invalid type in scoped export")
+
+    tag = word()
+    site = None
+    if tag == 2:
+        site, epoch = Address(word(), word()), word()
+        tag = word()
+    if tag != 1:
+        raise Refused("unknown scoped export")
+    op = Operation(Address(word(), word()), word(), typ(), typ())
+    end = object()
+    if next(data, end) is not end:
+        raise Refused("trailing words in scoped export")
+    return Binding(op, site, epoch) if site is not None else op
+
+
 @dataclass(frozen=True)
 class Transit:
     sender: Address
@@ -132,7 +164,6 @@ class OperationFabric:
         self.vats = {}
         self.declarations = set()
         self._channels = {}
-        self._handle_words = {}
         self._history = {}
 
     def vat(self, vat, branch=0):
@@ -188,7 +219,9 @@ class OperationFabric:
             self._resolve(handle)
         self._grant("export", sender.address, receiver.address, op, handle if isinstance(handle, Binding) else None)
         sent = self._deliver(sender.address, receiver.address, "export", handle.words())
-        received = self._handle_words[sent.words]
+        received = decode_export(sent.words)
+        if received != handle:
+            raise Refused("the delivered export disagrees with the issuing name")
         receiver.known.add(received)
         receiver.imports.append(sent)
         return received
@@ -280,7 +313,7 @@ class OperationVat:
                 self._declarations += 1
                 self.fabric.declarations.add(op)
                 self.known.add(op)
-                self.fabric._handle_words[op.words()] = names[binding_name] = op
+                names[binding_name] = op
             elif primitive == "install" and set(node) == {"op", "handler", "argument", "as", "then"}:
                 op, arg = names.get(node["op"]), node["argument"]
                 if not isinstance(op, Operation) or op not in self.known:
@@ -306,7 +339,7 @@ class OperationVat:
                 self._epoch += 1
                 self.handlers[op] = _Handler(bound, code, arg, captured, links)
                 self.known.add(bound)
-                self.fabric._handle_words[bound.words()] = names[node["as"]] = bound
+                names[node["as"]] = bound
             else:
                 raise Refused("unknown scoped operation form")
             source = node["then"]
@@ -348,6 +381,24 @@ class Session:
         self.journal = list(root.initial)
         self.done = None
 
+        # The source and checked reply history remain sufficient to reopen a frame.
+        self._cursors = {}
+
+    def _observe(self, frame):
+        key, count = id(frame), len(frame.answers)
+        cached = self._cursors.get(key)
+        kernel = frame.vat.fabric.kernel
+        if cached is None or cached[0] is not frame or count < cached[1]:
+            state = frame.code.cursor(kernel, frame.values, frame.answers, evidence=frame.initial)
+        else:
+            _, previous, state = cached
+            for accepted in frame.answers[previous:]:
+                if not isinstance(state, OperationCursor):
+                    raise Refused("received a reply after a terminal operation observation")
+                state = state.resume(kernel, accepted)
+        self._cursors[key] = frame, count, state
+        return state.call if isinstance(state, OperationCursor) else state
+
     def step(self):
         if self.done is not None:
             return self.done
@@ -358,7 +409,7 @@ class Session:
             via = suspended.via
             fabric._resolve(via.binding)
             fabric._grant("call", via.outward.sender, via.binding.provider, via.binding.operation, via.binding)
-        observation = frame.code.run(fabric.kernel, frame.values, tuple(frame.answers), evidence=frame.initial)
+        observation = self._observe(frame)
         if isinstance(observation, OperationCall):
             binding = frame.operations[observation.operation]
             handler = fabric._resolve(binding)
@@ -367,11 +418,12 @@ class Session:
             encoded_arg = encode_value(op.argument, observation.argument)
             question = (vat.address.vat, vat.address.branch, vat._next_call, binding.provider.vat,
                         _pair(binding.provider.branch, binding.epoch), op.method, encoded_arg)
-            vat._next_call += 1
             inherited = tuple(self.journal)
             for row in inherited:
                 old = fabric._history[row].binding
                 fabric._grant("evidence", vat.address, binding.provider, old.operation, old)
+            # Reserve the addressed occurrence only once the evidence can be sent.
+            vat._next_call += 1
             out = fabric._deliver(vat.address, binding.provider, "call", _row_packet(question, inherited))
             via = Invocation(binding, question, out)
             inputs = dict(handler.values, **{handler.argument: decode_value(op.argument, out.words[6])})
@@ -384,6 +436,7 @@ class Session:
             raise Refused("unknown resident observation")
         if frame.via is None:
             self.done = Completion(observation.value, tuple(self.journal), tuple(frame.children))
+            self._cursors.clear()
             return self.done
         parent = self.frames[-2]
         via = frame.via
@@ -405,6 +458,7 @@ class Session:
         self.journal.append(row)
         parent.answers.append(OperationAnswer(decode_value(op.result, row[-1]), (*enclosed, row)))
         self.frames.pop()
+        del self._cursors[id(frame)]
         fabric._history[row] = receipt
         vat.evidence.add(row)
         parent.vat.evidence.update((*enclosed, row))
