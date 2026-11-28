@@ -60,6 +60,14 @@ A fourth vat has parked its own return. The first receiver publishes its admitte
 
 A second parked branch on the fourth vat keeps the enlarged rule intact. It pins the local theorem for case 12 and asks the donor for case 13 alone. Candle projects the old row, adds the newly proved row, and checks their conjunction under this branch’s full rule. The callback returns 202 at the same cut. A third branch whose rule is already covered replays the local proof with all three other vats offline. The output identifies the reused premise, the new premise, and the combined theorem.
 
+## A closure authored in a dependent telescope
+
+The Cubical frame stores four programs. Its key selects the warrant type. The destination and callback both have a new variable for the reply actually received, and the destination selects the callback result type. Readback normalizes all four programs and changes the declaration of that reply variable by a witnessed substitution. A captured world supplies the free handles and their evidence. At an external cut, reopening requires a world in that telescope and a path identifying its environment with the proposed substitution. [Source instructions and readback](cubical/GenerativeRequestSource.agda) · [Archive and reopening](cubical/GenerativeRequestArchive.agda)
+
+The operational packet transports the issuing warrant forward along the key conversion. An independent incoming reply travels back along the recorded external clock to the lexical callback. A returned receipt contains that reply, its selected play, and evidence about that play. Returning the receipt across two cuts at once agrees with returning it across each in turn. The audited origin may retain further data such as the original annotated source. [Packet evaluation](cubical/GenerativeRequestMeaning.agda) · [Receipt composition](cubical/PortableClosureArchive.agda)
+
+If the reply domain grows by a pushout, the old branch at each reply is the archived destination paired with its executable callback. For a given authorization at the traveled cut and retained proofs for all old plays, extending that resident is equivalent to providing a branch at each new reply, a path of branches across each join, evidence at the new branches, and compatible evidence along each path of plays. Two old replies identified by the edit must have continuations connected in the total space of destination and program. The chosen path may move the destination as well as the program. [Growth at the actual frame](cubical/GenerativeRequestGrowth.agda) · [Construction and inverse](cubical/PortableCallbackRegraft.agda)
+
 ## Related constructions and open boundaries
 
 | Construction | What can be inspected |
