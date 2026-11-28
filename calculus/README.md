@@ -112,6 +112,30 @@ The last command supplies the actual destination reply, 203. The native worker a
 
 For a synchronous return, `resume-conversion` uses the request’s archived reply value. For an externally obtained reply, `issue-conversion` and `return-conversion` split the send and return. Without a selector or extension, opening uses the selection baked into the frame. An extension supplies a new selector (`null` asks for a plan) and can append fresh cases, donor programs and seams. Each new donor word can be materialized under `extension.schedule` (`exact` or `exchange`). The archive already contains its original scheduled words. Issuance requires a selected branch. [Authored judgments](conversion.py) · [Two-vat handoff](../examples/halfway_conversion.py)
 
+## Program a conversion over its history
+
+```sh
+python3 -m calculus.script calculus/examples/historical-conversion.json --compile
+python3 -m calculus.script calculus/examples/historical-conversion.json --fuel 2 > parked.json
+python3 -m calculus.script calculus/examples/historical-conversion.json --checkpoint parked.json
+python3 examples/historical_conversion.py
+```
+
+The source contains a `grow-request`, a `program`, and optional live `facts`. The first action captures a lexical prefix at key 7. The next issues an idle callback for fresh case 42. A third action selects the older capture and issues a swap callback for the same case. The script reads clock 2 from the first offer and clock 3 from the second, chooses destination reply 21, and returns 20 in the source context. Replacing the second callback’s swap with an idle selects reply 30 and returns 30. [Editable script](examples/historical-conversion.json)
+
+| Source | Execution |
+| --- | --- |
+| `"id"` | Finish this expression. |
+| `{"seq":[p,q,…]}` | Run the expressions in order. |
+| `{"do":[phase,action]}` | Attempt the action on the selected historical frame under the current facts. |
+| `{"if":[phase,field,value,yes,no]}` | Take the first branch when the selected frame exposes the given word at that zero-based field. An absent field takes the second branch. An absent frame stops with `missing-cut`. |
+
+Use `"now"` for the newest frame and `{"past":0}` for its predecessor. Each successful action adds one frame. `{"capture":n}` checks a prefix and `{"return":a}` submits the destination reply. `{"reload":"keep"}` and `{"issue":"keep"}` use the captured request as written. In place of `"keep"`, supply an overlay with a `select` field and optional `fresh`, `donors`, and `seams`, using the grow-request notation. The request’s clock schedule applies to all donations. Captures expose `[5, …checked]`, offers expose `[7, key, sourcePort, destinationPort, clockCode, sourceWarrant, destinationWarrant]`, and terminal frames expose the worker’s result words.
+
+The compiler emits forward jumps between ordinary opcode 33 rows. Fuel pays for attempted actions. A checkpoint retains the chosen continuation, the complete frame history, and the action path. The printed `trace` presents committed transitions in execution order. Use `--facts PATH` to supply a JSON list of triples at the next cut. A denied action spends one fuel and leaves its instruction ready for another attempt. [Compiler and reduction theorem](../hol/conversionSourceCodeScript.sml) · [Worker admission](../cake/conversionScriptWireScript.sml)
+
+The two-vat example transfers the suspended program at PC 2. The receiver issues from an older frame, withdraws a warrant, and receives the missing-fact result at PC 5. A restarted receiver restores the warrant and finishes without contacting the sender. Run `python3 examples/historical_conversion.py --capture DIRECTORY` followed by `--resume DIRECTORY` to separate the two sessions. A retry of the same journal revision returns its recorded result. The next revision uses the receiver's current facts. [Two-vat example](../examples/historical_conversion.py)
+
 ## Synthesize a policy from what the resident can observe
 
 ```sh
