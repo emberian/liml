@@ -157,8 +157,10 @@ names those bytes.** Upstream's build of that release produced a theorem about t
 The same program at the pin, compiled in the logic, is upstream's own bootstrap: `compiler/bootstrap/translation`
 (the compiler translated to CakeML abstract syntax, `compiler64_prog`) and then
 `compiler/bootstrap/compilation/x64/64/x64BootstrapScript.sml`, which evaluates `compile` on that program inside
-HOL, writes `cake.S`, and proves `compiler64_compiled`. State of that build: **started 2026-11-28 19:43 UTC on
-the build box, not finished at the time of writing.** It runs in a private copy of the toolchain's CakeML tree
+HOL, writes `cake.S`, and proves `compiler64_compiled`. State of that build: **not finished. Started 2026-11-28 19:43 UTC on the build box and
+terminated at 20:03 UTC by the box's low-memory guard** (the machine as a whole ran short of memory; this build's
+peak was 12.7G of its 48G cap), with 101 theories built and 61 to go, none of the translation chain among them.
+It was not restarted; it resumes from where it stopped when the box has room. It runs in a private copy of the toolchain's CakeML tree
 (target `x64BootstrapTheory`, `Holmake -j 4`, 48G cap). Two things differ from a plain checkout of the pin, both
 build plumbing: the INCLUDES lines of four Holmakefiles (`compiler/bootstrap/translation`, `compiler/encoders/arm7`,
 `mips`, `riscv`) point at a private copy of HOL's `examples/l3-machine-code` instead of the shared HOL tree, so
@@ -197,7 +199,7 @@ program they stand as follows.
 
 | hypothesis | status |
 |---|---|
-| `compile x64_config init_conf compiler64_prog = SOME (code, data, info)` | Upstream theorem `x64BootstrapTheory.compiler64_compiled`, by evaluation in the logic. For the release bytes that ran: not built by us, and for a different commit. For the pin: the build above, not finished. |
+| `compile x64_config init_conf compiler64_prog = SOME (code, data, info)` | Upstream theorem `x64BootstrapTheory.compiler64_compiled`, by evaluation in the logic. For the release bytes that ran: not built by us, and for a different commit. For the pin: the build above, stopped unfinished. |
 | `backend_config_ok x64_config init_conf` | Upstream `backend_config_ok_init_conf` (`x64BootstrapProofScript.sml`). Not built by us (the `proofs` directory was skipped). |
 | `opt_eval_config_wf x64_config info (SOME compiler_instance)` | Upstream, discharged inside `compile_correct_applied2` from `compiler_instance_lemma` (same file). Not built by us. |
 | `mc_conf_ok mc`, `mc_init_ok x64_config x64_backend_config mc` | **Assumed**: the processor is the modelled x86-64. |
