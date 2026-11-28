@@ -1,0 +1,86 @@
+"""Private wire state and receiver authority on shipped resident continuations."""
+from dataclasses import replace
+import unittest
+
+from cake.interactionResidentBackend import CheckedResidentMachine
+from runtime.interaction_machine import Mounted, ReplayRefused, reply_words
+from runtime.interaction_package import ResidentPackage
+from runtime.vat import Refused
+
+
+def recipe():
+    # A 2 × 2 × 3 product. The outer wire masks the two inner labels for
+    # its first two controls and reveals them after the next delivery.
+    source = [[10, "event", [[5, 1, pc], [6, 1, 1 - pc]]] for pc in range(2)]
+    inner = [[[10, 20 + pc, [[7, 5, 1 - pc], [8, 6, pc]]]] for pc in range(2)]
+    outer = [
+        [[20 + inner_pc, 99 if pc < 2 else 160 + inner_pc,
+          [[9, 7, min(pc + 1, 2)], [10, 8, min(pc + 1, 2)]]]
+         for inner_pc in range(2)]
+        for pc in range(3)
+    ]
+    return {"entry": 1, "resident": source, "wires": [inner, outer]}
+
+
+class InteractionPackage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sender = CheckedResidentMachine()
+        cls.addClassCleanup(cls.sender.close)
+        cls.receiver = CheckedResidentMachine()
+        cls.addClassCleanup(cls.receiver.close)
+
+    def deliver(self, resident, tag, word):
+        ticket = resident.ticket("station")
+        self.assertTrue(resident.consume(reply_words(ticket, tag, [word]), ticket, "event"))
+
+    def capture(self, tag):
+        options = recipe()
+        resident = Mounted.install("sender", options, self.sender.exchange)
+        self.deliver(resident, tag, 42)
+        return ResidentPackage.capture(resident, options)
+
+    def test_sibling_archives_keep_different_private_residuals(self):
+        left, right = self.capture(9), self.capture(10)
+        self.assertEqual(left.offers, right.offers)
+        self.assertEqual(left.offers, (left.offer, left.offer))
+        self.assertNotEqual(left.history, right.history)
+        self.assertEqual((left.pc, right.pc), (10, 1))
+        self.assertEqual(left.coordinates(left.pc), (1, (1, 1)))
+        self.assertEqual(right.coordinates(right.pc), (0, (0, 1)))
+
+        for archive, next_pc, next_label in ((left, 8, 160), (right, 5, 161)):
+            with self.subTest(saved=archive.pc):
+                parcel = ResidentPackage.from_words(archive.words())
+                self.assertEqual(parcel, archive)
+                resumed = parcel.restore("receiver", self.receiver.exchange,
+                                         allowed=[(6, parcel.history[0])])
+                self.assertEqual(ResidentPackage.capture(resumed, parcel.options), archive)
+                self.deliver(resumed, 9, 73)
+                self.assertEqual((resumed.pc, resumed.offer[0]), (next_pc, next_label))
+
+    def test_receiver_audits_issuing_control_and_payload(self):
+        parcel = self.capture(9)
+        message, = parcel.history
+        for allowed in ([], [(parcel.pc, message)], [(6, (*message[:-1], 43))]):
+            with self.subTest(grants=allowed):
+                with self.assertRaises(ReplayRefused) as failure:
+                    parcel.restore("receiver", self.receiver.exchange, allowed=allowed)
+                self.assertEqual((failure.exception.offset, failure.exception.pc, failure.exception.reason),
+                                 (0, 6, 2))
+
+    def test_package_codec_and_replay_bind_the_whole_declaration(self):
+        parcel = self.capture(9)
+        words = parcel.words()
+        duplicated = replace(parcel, signature=(parcel.signature[0], *parcel.signature))
+        for bad in (words[:-1], (*words, 0), duplicated.words()):
+            with self.subTest(length=len(bad)), self.assertRaises(Refused):
+                ResidentPackage.from_words(bad)
+
+        # These packets parse canonically. One omits a compiled offer and
+        # the other claims the sibling PC with the identical public offer.
+        for changed in (replace(parcel, signature=(parcel.offer,)), replace(parcel, pc=1)):
+            with self.subTest(pc=changed.pc, offers=len(changed.signature)):
+                parsed = ResidentPackage.from_words(changed.words())
+                with self.assertRaises(Refused):
+                    parsed.restore("receiver", self.receiver.exchange, allowed=[(6, parcel.history[0])])
