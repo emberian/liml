@@ -131,3 +131,88 @@ Proof
   pure_rewrite_tac [rrg_cert_iff_closed,rrg_nil,rrg_conflicts_mem,rrg_gaps_mem,rrg_direct_mem,MEM_APPEND] >>
   metis_tac[]
 QED
+
+(* Closing the held rows and the root under requested successor pairs
+   characterizes every later round of requests. *)
+Definition rrg_reached_def:
+  rrg_reached code pub rel root x <=>
+    !s. s root /\ (!y. MEM y rel ==> s y) /\
+        (!p ds q. s p /\ rrg_needs code pub p = SOME ds /\ MEM q ds ==> s q) ==> s x
+End
+
+Theorem rrg_reached_root:
+  rrg_reached code pub rel root root
+Proof simp[rrg_reached_def]
+QED
+
+Theorem rrg_reached_held:
+  MEM x rel ==> rrg_reached code pub rel root x
+Proof simp[rrg_reached_def] >> metis_tac[]
+QED
+
+Theorem rrg_reached_step:
+  rrg_reached code pub rel root p /\ rrg_needs code pub p = SOME ds /\ MEM q ds ==>
+  rrg_reached code pub rel root q
+Proof
+  pure_rewrite_tac [rrg_reached_def] >> rpt strip_tac >>
+  qpat_x_assum `!s. _ ==> s p` (qspec_then `s` assume_tac) >> metis_tac[]
+QED
+
+Theorem rrg_reached_minimal:
+  (!y. MEM y rel ==> MEM y bigger) /\ rrp_cert code pub bigger pc w /\
+  rrg_reached code pub rel (pc,w) x ==> MEM x bigger
+Proof
+  pure_rewrite_tac [rrg_reached_def,rrg_cert_iff_closed,rrg_direct_mem] >>
+  strip_tac >> qpat_x_assum `!s. _ ==> s x` (qspec_then `λy. MEM y bigger` mp_tac) >>
+  simp[] >> metis_tac[]
+QED
+
+Theorem rrg_needs_bounded:
+  rrg_needs code pub (pc,w) <> NONE ==> pc < LENGTH code /\ w < LENGTH pub
+Proof
+  Cases_on `oEL pc code` >> simp[rrg_needs_def,rrp_select_def] >>
+  Cases_on `oEL w pub` >> simp[] >> metis_tac[oEL_EQ_EL]
+QED
+
+Theorem rrg_reached_finite:
+  (!x. rrg_reached code pub rel root x ==> rrg_needs code pub x <> NONE) ==>
+  FINITE {x | rrg_reached code pub rel root x}
+Proof
+  strip_tac >>
+  `{x | rrg_reached code pub rel root x} SUBSET
+      (count (LENGTH code) CROSS count (LENGTH pub))` by
+    (simp[SUBSET_DEF,FORALL_PROD] >> metis_tac[rrg_needs_bounded]) >>
+  metis_tac[SUBSET_FINITE,FINITE_CROSS,FINITE_COUNT]
+QED
+
+Definition rrg_least_def:
+  rrg_least code pub rel root = SET_TO_LIST {x | rrg_reached code pub rel root x}
+End
+
+Theorem rrg_least_mem:
+  (!x. rrg_reached code pub rel root x ==> rrg_needs code pub x <> NONE) ==>
+  (!x. MEM x (rrg_least code pub rel root) <=> rrg_reached code pub rel root x)
+Proof
+  strip_tac >> drule rrg_reached_finite >> simp[rrg_least_def]
+QED
+
+Theorem rrg_least_cert:
+  (!x. rrg_reached code pub rel (pc,w) x ==> rrg_needs code pub x <> NONE) ==>
+  rrp_cert code pub (rrg_least code pub rel (pc,w)) pc w
+Proof
+  strip_tac >> drule rrg_least_mem >>
+  simp[rrg_cert_iff_closed,rrg_nil,rrg_conflicts_mem,rrg_direct_mem] >>
+  metis_tac[rrg_reached_root,rrg_reached_step]
+QED
+
+Theorem rrg_extension_exists_iff:
+  (?bigger. (!x. MEM x rel ==> MEM x bigger) /\ rrp_cert code pub bigger pc w) <=>
+  (!x. rrg_reached code pub rel (pc,w) x ==> rrg_needs code pub x <> NONE)
+Proof
+  eq_tac
+  >- (rpt strip_tac >>
+      `MEM x bigger` by metis_tac[rrg_reached_minimal] >>
+      metis_tac[rrg_cert_iff_closed,rrg_conflicts_mem,rrg_nil]) >>
+  strip_tac >> qexists_tac `rrg_least code pub rel (pc,w)` >>
+  metis_tac[rrg_least_cert,rrg_least_mem,rrg_reached_held]
+QED
