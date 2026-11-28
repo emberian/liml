@@ -1,5 +1,5 @@
 {-# OPTIONS --cubical --safe --guardedness #-}
-module GenerativeWarrantRoute where
+module GenerativePaidCutSquare where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
 open import Cubical.Foundations.Equiv using (invEq)
