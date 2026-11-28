@@ -1,6 +1,7 @@
 """Move sealed generative callbacks and route their addressed Candle questions."""
 
 from calculus.notation import fields, nat, sequence
+from candle.common import validate_claim
 from .capsule_store import digest, packed
 
 
@@ -24,8 +25,9 @@ def _question(q):
     fields(q, ["caller", "branch", "slot", "world", "root", "candidate", "claim", "fact"])
     for name in ("caller", "branch", "slot", "world", "root", "candidate"):
         nat(q[name])
-    _fact(q["fact"])
-    fields(q["claim"], ["scope", "cases"])
+    if _fact(q["fact"])[2] != q["candidate"]:
+        raise ValueError("generative question names another candidate for its fact")
+    validate_claim(**fields(q["claim"], ["scope", "cases"]))
     if q["caller"] == q["world"]:
         raise ValueError("generative donor must be addressed at another vat")
 
