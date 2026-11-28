@@ -8,6 +8,7 @@ open import Cubical.Data.Sum.Base using (_⊎_; inl; inr)
 import PureLambdaSyntax as L
 import PureLambdaDenotation as Den
 import InternalOperationCode as C
+import ScopedOperationFormation as Formation
 import ResidentProtocol as RP
 import ScopedOperation as O
 import ScopedOperationSource as Lex
@@ -297,3 +298,82 @@ module Example where
 
   flow-exact : Lex.compile (M.run flow tt) ≡ dialogue
   flow-exact i = P.call acquire (λ { (chosen , lift tag) → branch-exact chosen tag i })
+
+-- Re-enter the earlier displayed source presentation with checked formation
+-- proofs. Looking at an arity tree alone cannot infer these proofs for
+-- arbitrary imported keys. When supplied, both routes decode the same
+-- operation, including the generated law at its actual endpoint.
+module Displayed {ℓ} (S : RP.Signature ℓ ℓ ℓ) (Ticket : Type ℓ) {E}
+  (B : C.Basis (RP.Signature.World S) Ticket E) where
+  module P = RP.Protocol S
+  W = P.World
+  module Old = Formation.Author S Ticket (C.Basis.Answers B)
+  module Y = Old.Lang
+  module I = Y.I
+  module R = C.Decode W Ticket B
+
+  family : ∀ {Γ a} (Ω : I.Context Γ) → C.Family L.Term Γ a → I.Family Ω a
+  family Ω A w = R.family A (I.env Ω w)
+
+  module At {Γ} (c : C.OpCode E Γ) (δ : R.D.Env Γ) where
+    private module K = C.Shape c
+    Ω : I.Context (Γ L.▻ L.key)
+    Ω = I.context W (R.D.extend δ)
+
+    argument = family Ω K.argument
+    Inputs = I.extend Ω argument
+    reply = family Inputs K.response
+    Replies = I.extend Inputs reply
+    destination : I.Typed {Ω = Replies} (Y.Name Replies)
+    destination = K.successor , λ _ → tt*
+
+    record Formed : Type (ℓ-suc ℓ) where
+      field
+        input : Y.Form Ω argument
+        output : Y.Form Inputs reply
+        next : Y.Expr Replies (Y.Name Replies) destination
+
+    module Derivation (typed : Formed) where
+      interface : Old.Interface Ω
+      Old.Interface.input interface = K.input
+      Old.Interface.output interface = K.output
+      Old.Interface.Arg interface = argument
+      Old.Interface.form-arg interface = Formed.input typed
+      Old.Interface.Reply interface = reply
+      Old.Interface.form-reply interface = Formed.output typed
+      Old.Interface.destination interface = destination
+      Old.Interface.form-destination interface = Formed.next typed
+      module As = Old.Telescope (λ w → w) interface
+
+      contract : As.Contract As.start
+      contract w (x , _) (r , _) z p = R.law K.contract
+        (R.D.extend (R.D.extend (R.D.extend (R.D.extend δ w) x) r) z) _ z p
+
+      agrees : As.operation As.start contract ≡ R.operation c δ
+      agrees = refl
+
+  -- An open code whose answer is itself a dependent pair. The successor
+  -- uses the first projection of an unknown reply, and the law demands
+  -- evidence for its second field at the reached world.
+  selected : ∀ {Γ} → C.OpCode E Γ
+  selected = C.desc C.name (C.sigma C.name (C.reply (L.var L.vz))) (L.firstT (L.var L.vz))
+    (C.ground (L.var L.vz) (L.secondT (L.var (L.vs L.vz))))
+
+  module Selected {Γ} (δ : R.D.Env Γ) where
+    module F = At selected δ
+    module Packet = Y.Signature F.Inputs
+    module Here = Y.Signature F.Replies
+
+    formed : F.Formed
+    F.Formed.input formed = Y.name
+    F.Formed.output formed = Packet.packet
+    F.Formed.next formed = Y.first {A = Y.Name F.Replies} {B = Here.AtKey}
+      Y.name (Y.top {Ω = F.Inputs} Packet.packet)
+
+    module Judged = F.Derivation formed
+
+    issued-at : (w k : W) (a : R.D.Val L.key) (ticket : Ticket)
+      (h : C.Basis.Answers B k ticket) (z : W) (p : k ≡ z) →
+      O.Operation.Law (R.operation selected δ) w (a , tt*) ((k , ticket) , tt* , h) z p
+        ≡ C.Basis.Answers B z ticket
+    issued-at w k a t h z p = refl
