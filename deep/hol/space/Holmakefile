@@ -1,0 +1,10 @@
+INCLUDES = ../base ../vat ../node ../t1 ../safe \
+           $(CAKEMLDIR)/misc \
+           $(CAKEMLDIR)/semantics \
+           $(CAKEMLDIR)/semantics/proofs \
+           $(CAKEMLDIR)/semantics/alt_semantics \
+           $(CAKEMLDIR)/semantics/alt_semantics/proofs \
+           $(CAKEMLDIR)/compiler/inference \
+           $(CAKEMLDIR)/compiler/inference/proofs \
+           $(CAKEMLDIR)/compiler/backend/semantics \
+           $(CAKEMLDIR)/compiler/backend/proofs
