@@ -98,7 +98,7 @@ make proof
 make differential
 ```
 
-Translation also checks the saved compiler input byte for byte on a warm proof cache. To update the generated files after editing the kernel, run `VAT_REGENERATE_KERNEL=1 make translation` and then `python3 cake/replay.py --regenerate` with `CAKE_DIR` set.
+Translation also checks the saved compiler input byte for byte on a warm proof cache. The translator and serializer run serially with a Poly/ML heap cap of 5120 MiB. Override it with `HOL_HEAP_MB` when rebuilding on a different host. To update the generated files after editing the kernel, run `VAT_REGENERATE_KERNEL=1 make translation` and then `python3 cake/replay.py --regenerate` with `CAKE_DIR` set.
 
 The bootstrap compiler used for the native artifacts is CakeML v3400. To obtain it in a fresh directory, run `cake/compile-native.sh --bootstrap /path/to/new-toolchain`. With its release directory in `CAKE_DIR`, `make check-assembly` recompiles the exported declarations and stdin harness for both bundled targets and compares the assembly. Compiler inputs, the small C FFI, assembler/linker, OS, JSON host, and the cluster coordinator each have their own trust boundary. The address-image service trusts the coordinator for ownership and validates structural carries. Its reference directory is volatile. The resident service instead recovers pending questions, statements and local effects from each custodian's store. Both profiles assume cooperating members.
 

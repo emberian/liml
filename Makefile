@@ -1,6 +1,7 @@
 PYTHON ?= python3
 HOLMAKE ?= $(if $(HOLDIR),$(HOLDIR)/bin/Holmake,Holmake)
 HOL ?= $(if $(HOLDIR),$(HOLDIR)/bin/hol,hol)
+HOL_HEAP_MB ?= 5120
 
 # Every checked theory in a layer participates in its public build.
 theory_targets = $(patsubst %Script.sml,%Theory.uo,$(notdir $(wildcard $(1)/*Script.sml)))
@@ -51,8 +52,8 @@ function-worker:
 
 function-translation:
 	@test -n "$(CAKEMLDIR)" || { echo "Set CAKEMLDIR to a built CakeML source tree." >&2; exit 1; }
-	cd cake && "$(HOLMAKE)" --nolmbc -j1 conversionFunctionTranslationTheory.uo
-	"$(HOL)" run -q -b "$(CAKEMLDIR)/misc/cakeml-heap" cake/exportFunction.sml
+	cd cake && "$(HOLMAKE)" --nolmbc --heap-size=$(HOL_HEAP_MB) -j1 conversionFunctionTranslationTheory.uo
+	"$(HOL)" --maxheap $(HOL_HEAP_MB) run -q -b "$(CAKEMLDIR)/misc/cakeml-heap" cake/exportFunction.sml
 
 test: kernel
 	$(PYTHON) -B -m unittest discover -s tests -v
@@ -63,8 +64,8 @@ proof:
 
 translation: proof
 	@test -n "$(CAKEMLDIR)" || { echo "Set CAKEMLDIR to a built CakeML source tree." >&2; exit 1; }
-	cd cake && "$(HOLMAKE)" --nolmbc --no_prereqs -j1 $(call theory_targets,cake)
-	"$(HOL)" run -q -b "$(CAKEMLDIR)/misc/cakeml-heap" cake/exportKernel.sml
+	cd cake && "$(HOLMAKE)" --nolmbc --no_prereqs --heap-size=$(HOL_HEAP_MB) -j1 $(call theory_targets,cake)
+	"$(HOL)" --maxheap $(HOL_HEAP_MB) run -q -b "$(CAKEMLDIR)/misc/cakeml-heap" cake/exportKernel.sml
 
 differential: translation kernel
 	$(PYTHON) -B tests/check_kernel.py
