@@ -16,17 +16,17 @@ private
     A : Ty Γ a
     B : Ty (Γ L.▻ a) b
 
-  pi-domain : Form T (pi A B) → Form T A
-  pi-domain (piF F G) = F
+pi-domain : Form T (pi A B) → Form T A
+pi-domain (piF F G) = F
 
-  pi-body : Form T (pi A B) → Form (snoc T A) B
-  pi-body (piF F G) = G
+pi-body : Form T (pi A B) → Form (snoc T A) B
+pi-body (piF F G) = G
 
-  sigma-domain : Form T (sigma A B) → Form T A
-  sigma-domain (sigmaF F G) = F
+sigma-domain : Form T (sigma A B) → Form T A
+sigma-domain (sigmaF F G) = F
 
-  sigma-body : Form T (sigma A B) → Form (snoc T A) B
-  sigma-body (sigmaF F G) = G
+sigma-body : Form T (sigma A B) → Form (snoc T A) B
+sigma-body (sigmaF F G) = G
 
 -- A conversion above the lambda may change the key indexing its formal
 -- argument. Check the actual argument at the original domain before
