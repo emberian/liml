@@ -75,11 +75,11 @@ private
   read-order f g v = transportComposite (ua f) (ua g) v
     ∙ cong (transport (ua g)) (uaβ f v) ∙ uaβ g (fst f v)
 
-  incompatible : Square p p q q → ⊥
-  incompatible s = true≢false (cong fst
-    (sym (read-order exchange-eq flip-eq (false , false))
-      ∙ cong (λ path → transport path (false , false)) (Square→compPath s)
-      ∙ read-order flip-eq exchange-eq (false , false)))
+incompatible : Square p p q q → ⊥
+incompatible s = true≢false (cong fst
+  (sym (read-order exchange-eq flip-eq (false , false))
+    ∙ cong (λ path → transport path (false , false)) (Square→compPath s)
+    ∙ read-order flip-eq exchange-eq (false , false)))
 
 no-repair : Rec.Repairs saved → ⊥
 no-repair evidence = incompatible (evidence tt tt)
