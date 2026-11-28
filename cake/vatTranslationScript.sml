@@ -233,6 +233,35 @@ val _ = map translate [
   replyProtocolServiceTheory.rp_wire_def
 ];
 
+(* Coordinate readouts map a frozen old reply into the present chart. The
+   inverse computation runs before re-entering the original return path. *)
+val _ = map translate [
+  dependentCoordinateProgramTheory.dcp_focus_def,
+  dependentCoordinateProgramTheory.dcp_eval_def,
+  REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] dependentCoordinateFiberTheory.dc_chart_ok_def,
+  dependentCoordinateFiberTheory.dc_read_def,
+  dependentCoordinateFiberTheory.dc_candidates_def,
+  listTheory.EXISTS_DEF, dependentCoordinateFiberTheory.dc_splits_def,
+  REWRITE_RULE [ml_translatorTheory.MEMBER_INTRO] dependentCoordinateFiberTheory.dc_discriminators_def,
+  dependentCoordinateAuthorityTheory.dc_nat_word_def,
+  dependentCoordinateAuthorityTheory.dc_image_key_def,
+  dependentCoordinateAuthorityTheory.dc_observation_facts_def,
+  dependentCoordinateTheory.dc_context_def,
+  dependentCoordinateTheory.dc_ambiguous_def,
+  dependentCoordinateTheory.dc_answer_def,
+  dependentCoordinateTheory.dc_serve_def,
+  residentChartTermWordsTheory.dc_step_def,
+  residentChartTermWordsTheory.dc_unpack_def,
+  residentChartTermWordsTheory.dc_parse_term_def,
+  residentChartWordsTheory.dc_read_channel_def,
+  residentChartWordsTheory.dc_read_chart_def,
+  residentChartCallWordsTheory.dc_read_call_def,
+  residentChartWireTheory.dc_read_issued_def,
+  residentChartWireTheory.dc_read_image_def,
+  residentChartWireTheory.dc_wire_with_def,
+  residentChartServiceTheory.dc_wire_def
+];
+
 val _ = next_ml_names := ["vat_wire"];
 val wire_cert = translate vatWireTheory.vat_wire_def;
 (* Keep the machine's total calling convention observable here. A translation
