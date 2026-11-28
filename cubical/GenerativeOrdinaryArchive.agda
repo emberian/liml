@@ -27,7 +27,7 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
       (run : Code → Env → Out.From c)
       (issue : (b : Code) (e : Env) → Projection.At.AtKey c (D.eval (name b) (env e)) (run b e)) where
 
-      module Front = Projection.At c using (Payload; AtKey; encode; apply; enact-key; plays-at-key)
+      module Front = Projection.At c using (Payload; AtKey; encode; apply; enact-key; plays-at-key; pinned)
       open Front public using (Payload)
 
       record Origin : Type ℓ where
@@ -51,6 +51,12 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
 
       issued : (o : Origin) → Front.AtKey (address o i0) (program o)
       issued o = issue (text o) (paid-scope o)
+      -- Identify *every* way of factoring the archived program as an
+      -- ordinary call at a specified port. At its own port this entire
+      -- space is the loop space of the key, preserving clock monodromy.
+      openings : (o : Origin) (k : K) → Front.AtKey k (program o) ≃ (address o i0 ≡ k)
+      openings o k = Front.pinned (issued o) k
+
       packet : (o : Origin) → Payload (place (address o i0))
       packet o = Front.encode (issued o)
       enacted : (o : Origin) → Front.apply (packet o) ≡ resident o

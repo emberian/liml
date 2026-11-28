@@ -2,9 +2,10 @@
 module GenerativeOrdinaryOpening where
 
 open import Cubical.Foundations.Prelude
-open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv)
+open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; invEq; retEq)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Foundations.Univalence using (pathToEquiv)
+open import Cubical.Data.Sigma using (Σ-cong-equiv-fst; fiberProjEquiv; Σ-contractFst)
 open import Cubical.Data.Empty.Base using (⊥)
 open import Cubical.Data.Unit.Base using (Unit; tt)
 import GenerativeObservationPorts
@@ -38,13 +39,14 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
       issue : Opening → Suspended
       issue (k , g , f) = Out.P.call (M.request (k , g)) f , tt
 
-      exact : Suspended ≃ Opening
-      exact = isoToEquiv (iso expose issue (λ { (_ , _ , _) → refl }) restores)
-        where
+      private
         restores : (z : Suspended) → issue (expose z) ≡ z
         restores (Out.P.ret _ , ())
         restores (Out.P.call (M.read _ _) _ , ())
         restores (Out.P.call (M.request _) _ , tt) = refl
+
+      exact : Suspended ≃ Opening
+      exact = isoToEquiv (iso expose issue (λ { (_ , _ , _) → refl }) restores)
 
       key : Suspended → K
       key z = fst (expose z)
@@ -62,6 +64,32 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
       at-key (Out.P.ret _ , ())
       at-key (Out.P.call (M.read _ _) _ , ())
       at-key (Out.P.call (M.request (k , g)) f , _) = g , f , refl
+
+      -- Without pinning the address, ordinary programs have one opening
+      -- up to all higher identifications. Pinning only the address instead
+      -- recovers the *entire path space* from the issued key to the pin.
+      all-keys : (p : Out.From c) → (Σ[ k ∈ K ] AtKey k p) ≃ Ordinary p
+      all-keys p = isoToEquiv (iso
+        (λ { (k , g , f , path) → (k , g , f) , path })
+        (λ { ((k , g , f) , path) → k , g , f , path }) (λ _ → refl) (λ _ → refl))
+        ∙ₑ Σ-cong-equiv-fst {B = λ z → fst z ≡ p}
+          (isoToEquiv (iso issue expose restores (λ { (_ , _ , _) → refl })))
+        ∙ₑ invEquiv (fiberProjEquiv (Out.From c) Ordinary p)
+
+      private
+        ordinary-prop : (p : Out.From c) → isProp (Ordinary p)
+        ordinary-prop (Out.P.ret _) ()
+        ordinary-prop (Out.P.call (M.read _ _) _) ()
+        ordinary-prop (Out.P.call (M.request _) _) tt tt = refl
+
+        one-opening : (p : Out.From c) (seed : Σ[ k ∈ K ] AtKey k p) → isContr (Σ[ k ∈ K ] AtKey k p)
+        one-opening p seed = seed , λ u → sym (retEq e seed) ∙
+          cong (invEq e) (ordinary-prop p (fst e seed) (fst e u)) ∙ retEq e u
+          where e = all-keys p
+
+      pinned : {q : K} {p : Out.From c} (h : AtKey q p) (k : K) → AtKey k p ≃ (q ≡ k)
+      pinned {q} {p} h k = fiberProjEquiv K (λ j → AtKey j p) k
+        ∙ₑ Σ-contractFst {B = λ z → fst z ≡ k} (one-opening p (q , h))
 
       encode : {k : K} {p : Out.From c} → AtKey k p → Payload (place k)
       encode {k} (g , f , _) = g , (λ _ → place k) , (λ v → Out.compile (f v))

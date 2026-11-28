@@ -38,4 +38,4 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
           (Sem.Environment s) fst (λ b e → In.run b e c) issue
       open Core public using
         (Origin; module Origin; seal; text; paid-scope; wire; key; address;
-         Payload; module Front; program; resident; issued; packet; enacted; source-plays; packets; read-end; module Capture)
+         Payload; module Front; program; resident; issued; openings; packet; enacted; source-plays; packets; read-end; module Capture)
