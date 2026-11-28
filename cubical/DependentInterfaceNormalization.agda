@@ -176,3 +176,38 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
       substitute-square : (x : O.Raw) →
         normal-substitute (O.normalize x) ≡ B.normalize (I.substitute {A = A} θ x)
       substitute-square x = substitute-along x (λ δ → set _ _ _ _)
+
+  -- The normal action is unital and compositional on witnessed packages.
+  -- A first substitution may create a redex and its readback changes the
+  -- actual proof handed to the next substitution.
+  module Units {Γ a} (Ω : I.Context Γ) (A : I.Family Ω a) (set : isSet (D.Val a)) where
+    module U = Substitution (I.identity {Ω = Ω}) A
+    module V = U.O.WithSetValues set
+
+    normal-id : (n : U.O.Normal) → U.normal-substitute n ≡ n
+    normal-id n = V.assemble
+      (cong L.nf (St.subst-id (L.embed (fst n))) ∙ T.normal-stable (fst n))
+      (sym (U.B.observes (I.substitute {A = A} I.identity (U.O.emit n)))
+       ∙ sym (U.observe-substitute (U.O.emit n)))
+
+  module Composition {Γ Δ Ξ a} {Ω : I.Context Γ} {Θ : I.Context Δ} {Φ : I.Context Ξ}
+    (θ : I.Map Ω Θ) (τ : I.Map Θ Φ) (A : I.Family Ω a) (set : isSet (D.Val a)) where
+    module L₁ = Substitution θ A
+    module L₂ = Substitution τ (I.pull θ A)
+    module L₃ = Substitution (I.compose θ τ) A
+    module V = L₃.B.WithSetValues set
+
+    normal-compose : (n : L₁.O.Normal) →
+      L₂.normal-substitute (L₁.normal-substitute n) ≡ L₃.normal-substitute n
+    normal-compose n = V.assemble
+      (E.nf-invariant (St.subst-eq (I.syntax-map τ) (L.eq-sym (S.normalizes (fst once))))
+       ∙ cong L.nf (St.subst-comp (I.syntax-map θ) (I.syntax-map τ) (fst raw)))
+      (sym (L₂.B.observes (I.substitute {A = I.pull θ A} τ intermediate))
+       ∙ sym (L₂.observe-substitute intermediate)
+       ∙ (λ i δ → L₁.B.observes once (~ i) (I.on τ δ))
+       ∙ (λ i δ → L₁.observe-substitute raw (~ i) (I.on τ δ))
+       ∙ L₃.observe-substitute raw ∙ L₃.B.observes (I.substitute {A = A} (I.compose θ τ) raw))
+      where
+      raw = L₁.O.emit n
+      once = I.substitute {A = A} θ raw
+      intermediate = L₁.B.emit (L₁.normal-substitute n)
