@@ -31,7 +31,7 @@ def _cut_reader(store, graph, rows, prepared):
             methods[name] = method
             continue
         if isinstance(row, dict):
-            fields(row, ["query", "argument", "root", "claim"], ["ask", "carry"])
+            fields(row, ["query", "argument", "root", "claim"], ["ask", "carry", "row_maps"])
             address = graph.address(row["query"], row["argument"])
             if address[0] not in graph.leaves or graph.signatures[address[0]][1] != "Nat":
                 raise Refused("a Candle primitive query must return the chosen natural witness")
@@ -40,7 +40,7 @@ def _cut_reader(store, graph, rows, prepared):
             if "ask" in row:
                 environment_questions.check_route(store.world, row)
                 selected = offers
-            elif "carry" in row:
+            elif "carry" in row or "row_maps" in row:
                 raise Refused("a carried proof needs a receiving witness route")
         else:
             name, arg, root, method = sequence(row, "receiving query observation", 4)

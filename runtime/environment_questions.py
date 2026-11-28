@@ -1,9 +1,10 @@
 """Bind a query's waiting read to an addressed common-witness reply at its current cut."""
-from candle import transport
+from candle import rowmap, transport
 from calculus.notation import fields, nat
 from . import environment_witness as witness
 from .capsule_store import digest, packed
 from .language import decimal_text
+from .scoped_ground_candle import validate_maps
 from .vat import Refused
 
 
@@ -14,6 +15,31 @@ def check_route(owner, row):
     nat(donor["root"])
     if "carry" in row:
         nat(row["carry"])
+    if "row_maps" in row:
+        if "carry" not in row:
+            raise Refused("a row map must name a carried witness publication")
+        validate_maps(row["row_maps"], row["claim"]["cases"])
+
+
+def _projections(row, carried):
+    """Select the declared occurrence map or the exact matching row at the old root."""
+    old = {label: (index, options) for index, (label, options) in enumerate(carried["claim"]["cases"])}
+    declared = validate_maps(row.get("row_maps", []), row["claim"]["cases"])
+    edges = []
+    for label, options in row["claim"]["cases"]:
+        if label in declared:
+            edge = declared[label]
+            if (not isinstance(carried["certificate"], dict)
+                    or edge["origin"] != carried["certificate"].get("event_sha256")
+                    or edge["source"] not in old):
+                raise Refused("row map does not name a case of the selected witness proof")
+            index, prior = old[edge["source"]]
+            edges.append([0, index, rowmap.positions(prior, options, edge["positions"])])
+        elif label in old and old[label][1] == options:
+            edges.append([0, old[label][0], list(range(len(options)))])
+        else:
+            edges.append(None)
+    return edges
 
 
 def _plan(store, state):
@@ -29,16 +55,16 @@ def _plan(store, state):
     ticket = state["ticket"]
     question = {"caller": store.world, "branch": ticket["branch"], "slot": ticket["revision"],
                 **row["ask"], "claim": target}
-    carried = None
+    carried, edges = None, []
     if "carry" in row:
         carried = witness.at_root(store, row["carry"])
-        old = {packed(case) for case in carried["claim"]["cases"]}
-        residual = [case for case in target["cases"] if packed(case) not in old]
+        edges = _projections(row, carried)
+        residual = [case for case, edge in zip(target["cases"], edges) if edge is None]
         question.update(candidate=carried["witness"], claim={"scope": target["scope"], "cases": residual})
-    return row, question, carried
+    return row, question, carried, edges
 
 
-def _checked_content(store, row, question, carried, reply):
+def _checked_content(store, row, question, carried, edges, reply):
     # A positive remote answer and its certificate always travel together.
     target = row["claim"]
     sources = []
@@ -55,7 +81,14 @@ def _checked_content(store, row, question, carried, reply):
         if not question["claim"]["cases"]:
             raise Refused("a locally covered target has no remote premise")
         sources.append({"claim": question["claim"], "proof": reply["proof"]})
-    if len(sources) == 1 and packed(sources[0]["claim"]) == packed(target):
+    if row.get("row_maps"):
+        residual = iter(enumerate(question["claim"]["cases"]))
+        for i, edge in enumerate(edges):
+            if edge is None:
+                index, (_, options) = next(residual)
+                edges[i] = [1, index, list(range(len(options)))]
+        proof = transport.compose(target, value, sources, row_maps=edges)
+    elif len(sources) == 1 and packed(sources[0]["claim"]) == packed(target):
         proof = sources[0]["proof"]
     else:
         proof = transport.compose(target, value, sources)
@@ -91,7 +124,7 @@ def handle(store, req):
         before, duplicate = current()
         if duplicate:
             return dict(before["result"], duplicate=True)
-        row, question, carried = _plan(store, before)
+        row, question, carried, edges = _plan(store, before)
         if op == "question-environment-query":
             return {"question": question, "local": not question["claim"]["cases"]}
         if reply is not None and packed(reply["question"]) != packed(question):
@@ -99,7 +132,7 @@ def handle(store, req):
         if reply is not None and reply["witness"] is None:
             return dict(before["result"], offer="unavailable", duplicate=False)
 
-    content, answer = _checked_content(store, row, question, carried, reply)
+    content, answer = _checked_content(store, row, question, carried, edges, reply)
     installed = {key: row[key] for key in ("query", "argument", "root", "claim")}
     cut = [installed if r is row else r for r in before["cut"]]
     renew = {"op": "renew-environment-query", "branch": req["branch"], "ticket": before["ticket"], "cut": cut}
