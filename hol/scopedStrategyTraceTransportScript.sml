@@ -1,5 +1,6 @@
 Theory scopedStrategyTraceTransport
-Ancestors scopedStrategyQueries scopedOperationProgram rich_list list option pair combin
+Ancestors scopedStrategyQueries scopedStrategyOrdinal scopedOperationProgram
+          residentSource residentExpr rich_list list option pair combin numpair
 
 (* Recompute only the answer. The address contains the token ordinal, the
    typed query and its argument, which may depend on earlier answers. *)
@@ -155,4 +156,93 @@ QED
 Theorem sst_split_clean:
   sst_split v h = (kept,[]) <=> kept = h /\ EVERY (sst_matches v) h
 Proof simp[sst_split_def,SPLITP_NIL_SND_EVERY,o_DEF,EVERY_MEM]
+QED
+
+(* The token might move and its declared issuer cells might change. Compare
+   old questions with the *replacement* source's actual typed requests after
+   feeding it just their prefix of reply values. An accepted prefix does not
+   identify the new continuation in this more general case. *)
+Definition sst_expects_def:
+  (sst_expects e (SSQAwait read saved ev tail) <=> e = read) /\
+  (sst_expects e SSQFault <=> F) /\
+  (sst_expects e (SSQGrade b k) <=> F)
+End
+Definition sst_reasks_def:
+  (sst_reasks f aliases v owner cells p past [] <=> T) /\
+  (sst_reasks f aliases v owner cells p past (e::rest) <=>
+    sst_expects (sso_entry f e)
+      (ssq_observe aliases v owner (so_run cells [] past p)) /\
+    sst_reasks f aliases v owner cells p (past ++ [ssq_reply e]) rest)
+End
+
+Triviality sst_reply_reindex[simp]:
+  ssq_reply (sso_entry f e) = ssq_reply e
+Proof Cases_on `e` >> simp[ssq_reply_def,sso_entry_def]
+QED
+
+Triviality sst_reask_path:
+  !h past. ssq_replay aliases v owner (MAP (sso_entry f) h)
+    (ssq_observe aliases v owner (so_run cells [] past p)) =
+    if sst_reasks f aliases v owner cells p past h
+    then SOME (ssq_observe aliases v owner
+                 (so_run cells [] (past ++ MAP ssq_reply h) p))
+    else NONE
+Proof
+  Induct >> simp[sst_reasks_def,ssq_replay_def] >> rpt gen_tac >>
+  Cases_on `ssq_observe aliases v owner (so_run cells [] past p)` >>
+  simp[ssq_replay_def,sst_expects_def] >>
+  Cases_on `sso_entry f h' = s` >> simp[] >>
+  qpat_x_assum `ssq_observe _ _ _ _ = SSQAwait _ _ _ _`
+    (assume_tac o MATCH_MP ssq_resume_exact) >>
+  pop_assum (fn th => pure_rewrite_tac[th]) >>
+  `ssq_reply s = ssq_reply h'` by metis_tac[sst_reply_reindex] >>
+  fs[] >> pure_rewrite_tac[GSYM APPEND_ASSOC,APPEND] >> simp[]
+QED
+
+Theorem sst_reissued_inspect:
+  ssq_inspect aliases v (f old) newcells newprog (MAP (sso_entry f) h) =
+    if sst_reasks f aliases v (f old) newcells newprog [] h
+    then SOME (ssq_observe aliases v (f old)
+                 (so_run newcells [] (MAP ssq_reply h) newprog))
+    else NONE
+Proof simp[ssq_inspect_def,sst_reask_path]
+QED
+
+Theorem sst_reissued_grade:
+  sst_reasks f aliases v (f old) newcells newprog [] h ==>
+  (ssq_inspect aliases v (f old) newcells newprog (MAP (sso_entry f) h) =
+      SOME (SSQGrade b k) <=>
+   so_run newcells [] (MAP ssq_reply h) newprog =
+      SOValue (SOPair SOBool SONat) (npair (if b then 1 else 0) k))
+Proof simp[sst_reissued_inspect,ssq_grade_exact]
+QED
+
+Triviality sst_matches_map[simp]:
+  !h. EVERY (sst_matches v) (MAP (sso_entry f) h) = EVERY (sst_matches v) h
+Proof Induct >> simp[] >> Cases >> simp[sst_entry_def,sst_matches_def,sso_entry_def]
+QED
+
+Theorem sst_reindex_transport:
+  ssq_inspect aliases u old cells p h = SOME st ==>
+    ssq_inspect aliases v (f old) cells p (MAP (sso_entry f) h) =
+      if EVERY (sst_matches v) h then SOME (sst_refresh v (sso_status f st)) else NONE
+Proof
+  strip_tac >>
+  first_x_assum (mp_tac o Q.INST [`f` |-> `f`] o MATCH_MP sso_inspect) >>
+  strip_tac >> drule sst_inspect_transport >> disch_then (qspec_then `v` mp_tac) >> simp[]
+QED
+
+(* An issuer epoch can participate in the election after a perfectly reusable
+   question. The entire query history is identical for all values of epoch. *)
+Theorem sst_reused_query_new_grade:
+  ssq_inspect [SSQCovers] (SSQView [(41,[])] [] []) owner [epoch]
+    (SOPerform 0 SONat SOBool (SOExpr 0 [SOLit 41])
+      (SOReturn (SOPair SOBool SONat) (SOExpr 0 [SOLit 1; SOCell 0])))
+    [SSQEntry owner SSQCovers 41 1] = SOME (SSQGrade T epoch)
+Proof
+  simp[ssq_inspect_def,ssq_replay_def,ssq_observe_def,ssq_advance_def,
+       ssq_answer_def,ssq_dom_def,ssq_cod_def,so_run_def,so_run_with_def,
+       so_read_def,so_terms_def,so_lower_def,so_env_def,so_cell_def,so_one_def,so_take_def,
+       so_leaves_def,so_capture_def,so_bind_expression_def,interpret_def,read_field_def,
+       safe_index_def,oEL_THM]
 QED
