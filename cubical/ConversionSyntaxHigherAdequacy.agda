@@ -87,3 +87,6 @@ module Over {ℓ} (Atom : Type ℓ) (Edge : Atom → Atom → Type ℓ) where
       abstract
         whole-tree : executed ≡ source
         whole-tree = VM.adequate instructions γ ∙ E.compile-exact plan γ ∙ adequate t tt* tt* tt* γ
+
+        whole-tree-computes : whole-tree ≡ VM.adequate instructions γ ∙ E.compile-exact plan γ ∙ adequate t tt* tt* tt* γ
+        whole-tree-computes = refl
