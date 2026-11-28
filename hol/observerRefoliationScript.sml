@@ -76,6 +76,28 @@ Theorem oro_positive_exact:
   A SUBSET P ==> (B SUBSET P <=> oro_new A B SUBSET P)
 Proof simp[oro_new_def,SUBSET_DEF] >> metis_tac[]
 QED
+
+(* Decide survival of an individual assertion even when neither earlier
+   truth nor earlier falsity is available as a hypothesis. A shared
+   counterexample settles both universal tests; a shared witness settles
+   both existential tests. Otherwise only the lost and gained parts matter. *)
+Theorem oro_fixed_predicate:
+  ((A SUBSET P <=> B SUBSET P) <=>
+   (A INTER B SUBSET P ==>
+     (oro_new B A SUBSET P <=> oro_new A B SUBSET P))) /\
+  ((DISJOINT A P <=> DISJOINT B P) <=>
+   (DISJOINT (A INTER B) P ==>
+     (DISJOINT (oro_new B A) P <=> DISJOINT (oro_new A B) P)))
+Proof simp[oro_new_def,SUBSET_DEF,DISJOINT_ALT] >> metis_tac[]
+QED
+
+Theorem oro_all_predicates:
+  ((!P. A SUBSET P <=> B SUBSET P) <=> A = B) /\
+  ((!P. (?x. x IN A /\ x IN P) <=> ?x. x IN B /\ x IN P) <=> A = B)
+Proof
+  conj_tac >> reverse eq_tac >- simp[] >> strip_tac >>
+  metis_tac[oro_transfer,SUBSET_ANTISYM]
+QED
 Theorem oro_negative_exact:
   DISJOINT A P ==> (DISJOINT B P <=> DISJOINT (oro_new A B) P)
 Proof simp[oro_new_def,DISJOINT_ALT] >> metis_tac[]
