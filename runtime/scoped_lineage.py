@@ -31,15 +31,23 @@ def _ticket(value, prefix):
         _hash(value[key])
     if prefix and value["lineage"] != digest(prefix):
         raise Refused("scoped parent ticket differs from its edit history")
-    origin = value["origin"]
+
+
+def _custody(scope, origin, prefix, branch_depths):
+    address = [nat(scope["world"]), nat(scope["branch"])]
+    if prefix and (address == prefix[-1]["child"]) != (origin is None):
+        raise Refused("scoped fork birth differs from the claimed custody history")
     if origin is not None:
         fields(origin, ["world", "branch", "root"])
         for word in origin.values():
             nat(word)
-        if origin["world"] == value["world"]:
+        if origin["world"] == scope["world"]:
             raise Refused("scoped parent publication must come from another custodian")
-    elif prefix and [value["world"], value["branch"]] != prefix[-1]["child"]:
-        raise Refused("scoped parent ticket differs from the previous fork's child")
+    for endpoint in (scope, origin):
+        if endpoint is not None:
+            address = (endpoint["world"], endpoint["branch"])
+            if branch_depths.setdefault(address, len(prefix)) != len(prefix):
+                raise Refused("scoped branch has conflicting edit histories")
 
 
 def _known_origin(store, origin, image, prefix):
@@ -79,7 +87,7 @@ def _local_split(store, item, prefix, image):
         raise Refused("scoped fork differs from the local registration")
 
 
-def verify(store, image, lineage, replay_policy):
+def verify(store, image, lineage, replay_policy, *, archive=None):
     """Check today's whole run and unwind edits at their original receipt boundaries."""
     sequence(lineage, "scoped edit lineage")
     # A physical branch retains its edit history over its entire lifetime.
@@ -89,14 +97,15 @@ def verify(store, image, lineage, replay_policy):
         fields(item, ["ticket", "child", "prior_program", "new_program"])
         _hash(item["new_program"])
         ticket = item["ticket"]
-        _ticket(ticket, lineage[:index])
-        for address in (ticket, ticket["origin"]):
-            if address is not None and branch_depths.setdefault((address["world"], address["branch"]), index) != index:
-                raise Refused("scoped branch has conflicting edit histories")
+        prefix = lineage[:index]
+        _ticket(ticket, prefix)
+        _custody(ticket, ticket["origin"], prefix, branch_depths)
         child = tuple(map(nat, sequence(item["child"], "scoped fork child", 2)))
         if child[0] != ticket["world"] or child in branch_depths:
             raise Refused("invalid scoped fork child")
         branch_depths[child] = index + 1
+    if archive is not None:
+        _custody(archive, archive["parent"], lineage, branch_depths)
     scoped_checkpoint.verify(store.kernel, image, replay_policy)
     current = image
     for index in reversed(range(len(lineage))):
