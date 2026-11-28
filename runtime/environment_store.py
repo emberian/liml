@@ -17,13 +17,15 @@ def _state(store, branch):
 
 
 def _cut_reader(store, graph, rows, prepared):
-    from . import environment_fiber_store, environment_observation, environment_questions
+    from . import environment_fiber_store, environment_knowledge, environment_observation, environment_questions
     pins, witnesses, offers = {}, {}, {}
     methods, observation_cache, family_cache, exact_names = {}, {}, {}, set()
     for row in sequence(rows, "receiving query cut"):
-        if isinstance(row, dict) and ("observation" in row or "family" in row):
+        if isinstance(row, dict) and any(kind in row for kind in ("observation", "family", "knowledge")):
             if "family" in row:
                 name, method = environment_fiber_store.bind(store, graph, row, _cut_reader, family_cache)
+            elif "knowledge" in row:
+                name, method = environment_knowledge.bind(store, graph, row)
             else:
                 name, method = environment_observation.bind(store, graph, row, observation_cache)
             if name in methods or name in exact_names:
