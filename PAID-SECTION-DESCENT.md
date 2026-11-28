@@ -23,6 +23,20 @@ Choose the observation before choosing a retention rule. For a Boolean-only read
 
 The current class selector has three well-defined policies. `any` admits all retained rows of a class if one member is visible. `all` requires every member to be visible. `strict` rejects a class that straddles the mask and identifies a visible and hidden member. The internal summary also includes group sizes. For a frustum sent to a different principal, selecting a class does **not** by itself grant disclosure of its row identities, routes, cardinality or conflict explanations. Each of those can reveal an offstage participant. A sender can explicitly grant such a joint view, withhold the class, or return a separately permitted attestation of a predicate over it. A bare hash of a small set of possibilities offers little concealment. The trusted-mesh export currently checks the set of selected source classes, includes their referenced documents, commits every physical coordinate, and transfers the partition for receiver-authored alignment. Its envelope intentionally reveals the shape of the domain. A finer disclosure contract needs its own representation. [Custody and receiver alignment](runtime/clock_section_transfer.py) [Class selection](hol/presentedClockMergeFibersScript.sml) · [Native report interface](runtime/section_join.py)
 
+This example uses the shipped CakeML worker from the repository root. Class 0 contains one visible and one hidden occurrence, each with a distinct positive receipt. The fresh class 2 has no receipt.
+
+```python
+from runtime.section_join import collect
+
+classes = [0, 0, 2]
+mask = [True, False, True]
+payments = [(0, True, 0), (1, True, 1)]
+collect(classes, mask, "any", 2, payments)[0]["rows"]  # [[0, 1, 0], [1, 1, 1]]
+collect(classes, mask, "all", 2, payments)[0]["rows"]  # []
+```
+
+With `strict` the worker identifies points 0 and 1 as the two sides of the split. With `any`, changing the second payment to false gives a conflict while retaining both receipts.
+
 A source resident already distinguishes an exact receipt. Its `visit` asks for an ordinal and an expected token, acquires the row, checks the match, and dispatches through the origin and the chosen route step. Removing a preceding row can change the ordinal of the surviving one. Appending a port changes the token because the route is in its preimage. Two paths to the same endpoint can therefore give different application replies. [Authored inspection and dispatch](calculus/section_client.py)
 
 Here is a specification for transporting that selection. Mark the saved row by its physical occurrence, bit, full origin record and former route. Apply the named maps, append the actual itinerary and look for the resulting tuple in the destination's admitted rows. If found, its canonical position and token form the candidate selection for the **edited** resident. Any transfer of this selection also has to pass current disclosure. A resident that pinned the old token literally retains the right to report staleness. Replacing the row by an equal-valued receipt is meaningful only when the consumer explicitly allows reselection. If a permitted chart fixes the displayed class and exchanges its only two receipts, neither receipt can be selected uniformly from the displayed class alone. Sorting their encodings supplies a local convention that the chart can reverse. A saved receipt can break the symmetry for a continuation that genuinely holds it, subject to its current grant. [Equivariant strategies and pinned choices](CHART-SAFETY.md)
