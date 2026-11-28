@@ -208,6 +208,15 @@ module AtCut {e : Level} (J : ℕ → ℕ → ℕ → Type e) where
   Debt [] = Unit*
   Debt (t ∷ ts) = Need t × Debt ts
 
+  private
+    vars-ok : ∀ {n} (m : ℕ) (indices : F.Fin m → F.Fin n) →
+      Debt (tabulate m (λ i → var (indices i)))
+    vars-ok zero indices = tt*
+    vars-ok (suc m) indices = tt* , vars-ok m (λ i → indices (F.suc i))
+
+  identity-ok : (n : ℕ) → Debt (identity n)
+  identity-ok n = vars-ok n (λ i → i)
+
   Staged : ∀ {n m k} → Chart n m → Chart m k → Type e
   Staged σ τ = Debt σ × Debt τ
 
