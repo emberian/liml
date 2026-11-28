@@ -9,6 +9,7 @@ open import Cubical.Data.Bool.Base using (false)
 open import Cubical.Data.Sum.Base using (inl; inr)
 import Cubical.HITs.S1.Base as Circle
 import ConversionSyntaxReflected as C
+import ConversionSyntaxReplay
 import ReflectedParametricGrowth as Growth
 import ReflectedWinding
 
@@ -184,3 +185,57 @@ module At (F : Circle.S¹ → Type₀) where
     trace v u i = submit C.instrument Circle.base (M.val instrument-permit (env seed)) ∷
       travel Circle.base Circle.base (turn-readback n seed v i) ∷
       submit C.editor Circle.base (handoff v i) ∷ []
+
+module Replay = ConversionSyntaxReplay.Source.Growth Unit (λ _ _ → Unit)
+  Clock.Old (λ q → Circle.helix (Clock.reverse-clock q))
+module Old = At Circle.helix
+module Grown = At Clock.E.Grown
+
+module Changed (seed n : ℤ) where
+  module A = Old.Live seed n
+  module D = Grown.Live (inl seed) n
+
+  env-evidence : Replay.Core.envR Γ (Old.env seed) (Grown.env (inl seed))
+  env-evidence = tt* , refl
+
+  module Transfer = Replay.Runs (resident n) {Old.env seed} {Grown.env (inl seed)} env-evidence
+
+  -- This explicit pairing follows both requests and the travel acknowledgment.
+  inherited : (v u : ℤ) → Transfer.T.PlayR Transfer.comparison
+    (A.received v u) (D.received (inl v) (inl u))
+  inherited v u = refl , tt* , refl , tt*
+
+  inherited-replay : (v u : ℤ) →
+    Transfer.rerun (A.received v u) ≡ D.received (inl v) (inl u)
+  inherited-replay v u = cong fst (Transfer.replay (A.received v u) .snd (_ , inherited v u))
+
+  -- Both obligations identify the concrete first affected command. Growth
+  -- can be encountered for the first time in the installed editor after an
+  -- inherited instrument reply and a successful crossing.
+  instrument-fresh : (v : ℤ) (u : Clock.E.Grown Circle.base) →
+    Transfer.Coverage.FirstUnmatched Transfer.comparison (D.received (inr v) u)
+  instrument-fresh v u = inl λ { (a , p) → Clock.E.fresh-has-no-predecessor {x = Circle.base} refl a v p }
+
+  editor-fresh : (v u : ℤ) →
+    Transfer.Coverage.FirstUnmatched Transfer.comparison (D.received (inl v) (inr u))
+  editor-fresh v u = inr (Clock.E.unique-old-source {x = Circle.base} refl v ,
+    inr (((tt* , tt*) , (λ _ → refl)) ,
+    inl (λ { (a , p) → Clock.E.fresh-has-no-predecessor {x = Circle.base} refl a u p })))
+
+  -- The editor receives these different warrants before it chooses its
+  -- reply. This observation is made on the executed program's event list.
+  open import Cubical.Data.List.Base using (List; []; _∷_)
+
+  journal : Clock.E.Grown Circle.base → List Grown.Event
+  journal w =
+    Grown.submit C.instrument Circle.base (Grown.M.val instrument-permit (Grown.env (inl seed))) ∷
+    Grown.travel Circle.base Circle.base (cong W.observe (W.replay n)) ∷
+    Grown.submit C.editor Circle.base w ∷ []
+
+  old-warrant : (v : ℤ) (u : Clock.E.Grown Circle.base) →
+    Grown.events D.installed (D.received (inl v) u) ≡ journal (inl (v + n))
+  old-warrant v u = D.trace (inl v) u ∙ cong journal (Clock.old-winding n v)
+
+  fresh-warrant : (v : ℤ) (u : Clock.E.Grown Circle.base) →
+    Grown.events D.installed (D.received (inr v) u) ≡ journal (inr (v - n))
+  fresh-warrant v u = D.trace (inr v) u ∙ cong journal (Clock.fresh-winding n v)
