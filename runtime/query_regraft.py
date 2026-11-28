@@ -2,8 +2,7 @@
 from . import environment_store
 from .capsule_store import digest, packed
 from .language import decimal_text
-from .observation_arena import ExpiredSurvey
-from .vat import Refused
+from .vat import ExpiredCut, Refused
 
 
 def capture(store, branch):
@@ -26,7 +25,7 @@ def observe(store, gate):
         return {"op": "refused", "reason": "query-rebound"}, None
     try:
         environment_store.confirm_cut(store, query)
-    except ExpiredSurvey:
+    except ExpiredCut:
         return {"op": "refused", "reason": "query-revoked"}, None
     result = query["result"]
     if result["status"] == "pending":

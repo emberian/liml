@@ -25,6 +25,10 @@ class Refused(ValueError):
     """The vat refused this turn and retained its last image."""
 
 
+class ExpiredCut(Refused):
+    """A once-admitted observation no longer belongs to the receiving cut."""
+
+
 def named(value, names):
     if value not in names:
         raise Refused("invalid value, expected one of " + ", ".join(names))

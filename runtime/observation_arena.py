@@ -6,7 +6,7 @@ from .environment_queries import LeafAnswer
 from .environment_witness import insert
 from .language import decimal_text
 from .operation_program import OperationProgram
-from .vat import Refused
+from .vat import ExpiredCut, Refused
 
 
 KIND = "observation-safety-game/1"
@@ -71,7 +71,7 @@ def arena(kernel, report, changes):
     return states, charts, transports
 
 
-class ExpiredSurvey(Refused):
+class ExpiredSurvey(ExpiredCut):
     """The owner has moved beyond the surveyed cut."""
 
 
