@@ -14,7 +14,7 @@ import shutil
 import sys
 
 from cake.replay import TARGETS, native_worker
-from calculus import generative_frame, generative_source
+from calculus import generative_compact, generative_frame, generative_source
 from calculus.notation import fields, nat, sequence
 from .capsule_store import digest
 from .environment_witness import insert
@@ -152,19 +152,19 @@ def _steps(document, source, agda):
         submitted = [{"occurrence": document["occurrence"]}] if "occurrence" in document else []
     else:
         submitted = sequence(document["steps"], "key contractions")
-    steps = []
+    proposals = []
     for row in submitted:
         fields(row, ["occurrence"], ["intermediate"])
-        site = _words(row["occurrence"], "key occurrence")
+        proposal = {"occurrence": _words(row["occurrence"], "key occurrence")}
         if "intermediate" in row:
-            # A claimed residual becomes a checked witness only after _lower.
-            words = _words(row["intermediate"], "claimed intermediate term words")
-        elif not steps:
-            words = generative_source.park_frame(source, site, agda=str(agda))
-        else:
-            words = generative_source.advance_frame(source, steps, site, agda=str(agda))
-        steps.append({"occurrence": site, "intermediate": words})
-    return steps
+            proposal["intermediate"] = _words(row["intermediate"], "claimed intermediate term words")
+        proposals.append(proposal)
+    # Fully stated histories already go through the stamped _lower verifier.
+    # Expand a mixed or address-only proposal once, then subject the resulting
+    # full preimage to exactly the same independent admission before sealing.
+    if any("intermediate" not in row for row in proposals):
+        return generative_compact.expand_requests(source, proposals, agda=str(agda))
+    return proposals
 
 
 def _lower(source, steps, extension, regraft, agda):

@@ -1,0 +1,13 @@
+# observationPlanWorker compiler inputs and generated assembly.
+# HOL source: observationPlanTranslationTheory.opp_ast_def, exported by cake/observationPlanExport.sml.
+# CakeML v3400 driver entry: val inet_wire = opp_wire;
+# Check against the pinned compiler with CAKE_DIR=/path/to/v3400 cake/observationPlanWorker --check.
+# Check the stored files with shasum -a 256 -c cake/generated/observationPlan.sha256.
+# observationPlan-arm8.S (uncompressed) SHA-256: 191178120fcc3c53a3565b8eaa2dcd0e57bcf9c0872bf2807435a7ae57f51a0e
+# observationPlan-x64.S (uncompressed) SHA-256: 159f9a7fb2016b3e4f1a8c75de55c57d0236235a4a8230ef48b5d5e8e03630f6
+11011213c568a4feec0fe27641b717bb5a35c5077a36cbe03f54d261d79c54a9  cake/observationPlan.sexp
+f189e84924866f256982b232f3c4275b276679ecf5ee03a8efbb1ee7fdf4a649  cake/interactionNetHarness.cml
+e8b8c4f78e63e8d9087054c7af2ef3b94eb15ce8a3f4be8c41977b88ab83b93b  cake/compile-native.sh
+04da4d58c97ad7ea649bf94c9d6f1af8313913078330442a901b501d5289c735  cake/generated/basis_ffi.c
+fdde6ae84a5adb48d5b0a4d49c012681fa75142e5e106e45f4885143ca871be0  cake/generated/observationPlan-arm8.S.gz
+135b4da9d0a9a20d6a1eda73082430afc539a635faf327d981b6f3d8738b3e3f  cake/generated/observationPlan-x64.S.gz

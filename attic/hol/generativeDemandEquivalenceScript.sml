@@ -194,3 +194,74 @@ Theorem gde_distinguish_canonical:
     EVERY (λe. MEM e gde_events) w /\ LENGTH w <= MAX (gd_remaining s) (gd_remaining t)
 Proof PURE_REWRITE_TAC [gde_distinguish_def] >> MATCH_ACCEPT_TAC gde_search_canonical
 QED
+
+(* When several shortest experiments work, the solver returns the first
+   one in lexicographic order on numeric event triples. *)
+Definition gde_first_def:
+  (gde_first r p NONE <=> T) /\
+  (gde_first r p (SOME w) <=>
+     !v. p v /\ LENGTH v = LENGTH w ==> ~LLEX r v w)
+End
+
+Triviality gde_pick_first:
+  gde_shortest p x /\ gde_shortest q y /\ gde_first r p x /\ gde_first r q y /\
+  (!u v. p u /\ q v ==> ~LLEX r v u) ==>
+  gde_first r (λw. p w \/ q w) (gde_pick x y)
+Proof
+  Cases_on `x` >> Cases_on `y` >> rw[gde_pick_def,gde_first_def,gde_shortest_def] >>
+  gvs[] >> metis_tac[]
+QED
+
+Triviality gde_via_first:
+  ~r e e /\ gde_first r p x ==> gde_first r (gde_via e p) (OPTION_MAP (CONS e) x)
+Proof Cases_on `x` >> rw[gde_first_def,gde_via_def] >> gvs[]
+QED
+
+Triviality gde_front_cons_first:
+  (!e. MEM e (h::alphabet) ==> gde_shortest (p e) (f e)) /\
+  gde_first r (p h) (f h) /\ ~r h h /\
+  (!e. MEM e alphabet ==> e <> h /\ ~r e h) /\
+  gde_first r (gde_reaches alphabet p) (gde_front alphabet f) ==>
+  gde_first r (gde_reaches (h::alphabet) p) (gde_front (h::alphabet) f)
+Proof
+  simp[gde_front_def,gde_reaches_cons] >> rpt strip_tac >>
+  irule gde_pick_first >> simp[gde_via_shortest,gde_front_shortest,gde_via_first] >>
+  rw[gde_reaches_def,gde_via_def] >> gvs[] >> metis_tac[]
+QED
+
+Definition gde_before_def:
+  gde_before (tag:num,raw:num,a:num) (tag',raw',a') <=>
+    tag < tag' \/ (tag = tag' /\ (raw < raw' \/ (raw = raw' /\ a < a')))
+End
+
+Triviality gde_events_first:
+  (!e. MEM e gde_events ==> gde_shortest (p e) (f e) /\ gde_first gde_before (p e) (f e)) ==>
+  gde_first gde_before (gde_reaches gde_events p) (gde_front gde_events f)
+Proof
+  simp[gde_events_def,DISJ_IMP_THM,FORALL_AND_THM] >> strip_tac >>
+  rpt (irule gde_front_cons_first >> simp[DISJ_IMP_THM,FORALL_AND_THM,gde_before_def]) >>
+  simp[gde_front_def,gde_first_def]
+QED
+
+Theorem gde_search_first:
+  !n s t. gd_remaining s <= n /\ gd_remaining t <= n ==>
+    gde_first gde_before (gde_diff g s t) (gde_search n g s t)
+Proof
+  Induct >> rpt strip_tac
+  >- (rw[gde_search_def,gde_first_def] >> gvs[]) >>
+  Cases_on `s = t` >> gvs[gde_search_def,gde_first_def] >>
+  Cases_on `gd_observe s = gd_observe t`
+  >- (simp[Once gde_diff_front] >> irule gde_events_first >>
+      rw[] >> metis_tac[gde_search_shortest,gde_successor_bound]) >>
+  simp[gde_first_def]
+QED
+
+Theorem gde_distinguish_first:
+  gde_distinguish g s t = SOME es /\ LENGTH v = LENGTH es /\
+  gd_observe (gd_replay g s v) <> gd_observe (gd_replay g t v) ==>
+  ~LLEX gde_before v es
+Proof
+  `gde_first gde_before (gde_diff g s t) (gde_distinguish g s t)`
+    by simp[gde_distinguish_def,gde_search_first] >>
+  rw[] >> gvs[gde_first_def,gde_diff_def]
+QED

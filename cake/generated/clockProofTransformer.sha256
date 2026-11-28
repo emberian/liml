@@ -1,13 +1,13 @@
 # clockProofTransformerWorker compiler inputs and generated assembly.
-# HOL source: clockProofTransformerExecutionTheory.cpt_ast_def, exported by cake/clockProofTransformerExport.sml.
-# CakeML v3400 driver entry: val inet_wire = cpt_execute;
+# HOL source: clockProofChartEqualityExecutionTheory.cpe_ast_def, exported by cake/clockProofTransformerExport.sml.
+# CakeML v3400 driver entry: val inet_wire = cpe_execute;
 # Check against the pinned compiler with CAKE_DIR=/path/to/v3400 cake/clockProofTransformerWorker --check.
 # Check the stored files with shasum -a 256 -c cake/generated/clockProofTransformer.sha256.
-# clockProofTransformer-arm8.S (uncompressed) SHA-256: 381886e2280efe8b7d6325cf7a08b7a3d546216f3c23b7a02aa9f5c9c63b1451
-# clockProofTransformer-x64.S (uncompressed) SHA-256: 221a8bd54cbcc43193621303809483d4d4ed887af67b7559158cdb02fd00120d
-ae3c83f714c02d7d63e0333d81e84d25dd5b5ccac19d13f60e5dd23556142fa1  cake/clockProofTransformer.sexp
+# clockProofTransformer-arm8.S (uncompressed) SHA-256: 058ca08ec76f3549a6bf9cdca504ec0d647b1d356c5d73843c85a8c546f84337
+# clockProofTransformer-x64.S (uncompressed) SHA-256: 8bc492fa7687800e7115ddf9a4c8d55aa95daba02f28e0e9b5490578c1c223e6
+928178a4e2f11e189ddf4b2303fdebd3dc7e2df1451a4dadd6a6660668c46c4a  cake/clockProofTransformer.sexp
 f189e84924866f256982b232f3c4275b276679ecf5ee03a8efbb1ee7fdf4a649  cake/interactionNetHarness.cml
 e8b8c4f78e63e8d9087054c7af2ef3b94eb15ce8a3f4be8c41977b88ab83b93b  cake/compile-native.sh
 04da4d58c97ad7ea649bf94c9d6f1af8313913078330442a901b501d5289c735  cake/generated/basis_ffi.c
-1478c6b21294e9a06c3fbc78fea4dee8e1246bb7ed5276874f62b2cef020fcf5  cake/generated/clockProofTransformer-arm8.S.gz
-0fab5d3f739f3784ea66f1cffc2f2e5627ee405343c40be9582ed9af05e3c6e7  cake/generated/clockProofTransformer-x64.S.gz
+a88b5b99d1659014aabed227a65b89061af8241e062811f2cb6cdda2121a7381  cake/generated/clockProofTransformer-arm8.S.gz
+d32a8aa0bbaea1da990dc3cf9877e69838ce2fa505e5fc10c5ac14fde8249aaa  cake/generated/clockProofTransformer-x64.S.gz

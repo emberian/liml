@@ -25,8 +25,9 @@ def _split(rows, column):
 
 
 def _uniform(rows):
-    common = set(rows[0])
-    for admitted in rows[1:]:
+    present = (row for row in rows if row is not None)
+    common = set(next(present, ()))
+    for admitted in present:
         if not common:
             break
         common.intersection_update(admitted)
@@ -34,11 +35,13 @@ def _uniform(rows):
 
 
 def _necessary_reads(rows, count):
-    """A leaf at world zero must exclude every neighbor invalidating its answer."""
-    neighbors = [rows[1 << i] for i in range(count)]
-    if not rows[0]:
+    """A leaf at a live world must separate every live neighbor invalidating its answer."""
+    witness = next(i for i, row in enumerate(rows) if row is not None)
+    neighbors = [rows[witness ^ (1 << i)] for i in range(count)]
+    neighbors = [row for row in neighbors if row is not None]
+    if not rows[witness]:
         return sum(bool(row) for row in neighbors)
-    return min(sum(rank not in other for other in neighbors) for rank in rows[0])
+    return min(sum(rank not in other for other in neighbors) for rank in rows[witness])
 
 
 def synthesize(atoms, outcomes):
@@ -56,12 +59,30 @@ def synthesize(atoms, outcomes):
     assignments). It assumes stationary answers, and takes neither infinite
     tables nor weighted, noisy or dependent-cost queries as input.
     """
+    return _synthesize(atoms, outcomes, partial=False)
+
+
+def synthesize_partial(atoms, outcomes):
+    """Synthesize over the admitted valuations of a paid observation history.
+
+    None excludes a valuation. An empty list includes a valuation at which
+    every candidate is refused. All summaries and read costs range over
+    included valuations. An empty domain has inhabited=False, worldwise=True
+    (universal quantification), empty rank lists, and a zero-read empty leaf.
+    The total-table entry point requires an admission row for every mask.
+    """
+    return _synthesize(atoms, outcomes, partial=True)
+
+
+def _synthesize(atoms, outcomes, *, partial):
     keys = _numbers(atoms, "atoms")
     if len(set(keys)) != len(keys):
         raise ValueError("atom keys must be distinct")
     if not isinstance(outcomes, (tuple, list)) or len(outcomes) != 1 << len(keys):
         raise ValueError("one admission row is required for every Bool assignment")
-    table = tuple(frozenset(_numbers(row, "admission row")) for row in outcomes)
+    table = tuple(None if partial and row is None else frozenset(_numbers(row, "admission row"))
+                  for row in outcomes)
+    has_exclusions = None in table
 
     @lru_cache(maxsize=None)
     def best(remaining, rows):
@@ -79,6 +100,12 @@ def synthesize(atoms, outcomes):
             if low == high:
                 # Both answers leave exactly the same relation. Erase the read.
                 return best(rest, low)
+            if has_exclusions:
+                # Knowing the domain already settles a fact with just one live side.
+                if all(row is None for row in low):
+                    return best(rest, high)
+                if all(row is None for row in high):
+                    return best(rest, low)
             splits.append((atom, rest, low, high))
 
         depth, choice = len(remaining) + 1, None
@@ -121,5 +148,9 @@ def synthesize(atoms, outcomes):
     # before a later store request allocates its own.
     best.cache_clear()
     emit.cache_clear()
-    return {"nodes": nodes, "root": root, "depth": depth, "uniform": _uniform(table),
-            "worldwise": all(table), "possible": sorted(set().union(*table))}
+    present = tuple(row for row in table if row is not None) if has_exclusions else table
+    result = {"nodes": nodes, "root": root, "depth": depth, "uniform": _uniform(present),
+              "worldwise": all(present), "possible": sorted(set().union(*present))}
+    if partial:
+        result["inhabited"] = bool(present)
+    return result

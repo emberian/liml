@@ -2,10 +2,10 @@
 val _ = holpathdb.extend_db
   {vname = "CAKEMLDIR", path = OS.FileSys.fullPath (valOf (OS.Process.getEnv "CAKEMLDIR"))};
 val _ = loadPath := ["cake", "hol"] @ !loadPath;
-val _ = load "clockProofTransformerExecutionTheory";
+val _ = load "clockProofChartEqualityExecutionTheory";
 val _ = let
   open HolKernel
-  val ast = boolSyntax.rhs (concl clockProofTransformerExecutionTheory.cpt_ast_def)
+  val ast = boolSyntax.rhs (concl clockProofChartEqualityExecutionTheory.cpe_ast_def)
   val encode = prim_mk_const {Thy = "exportEncoding", Name = "serialize_kernel"}
   val bytes = stringSyntax.fromHOLstring
     (boolSyntax.rhs (concl (bossLib.EVAL (mk_comb (encode, ast)))))

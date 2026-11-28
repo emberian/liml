@@ -125,13 +125,15 @@ def publish(store, req):
     return save(store, root, recipe, rows)
 
 
-def save(store, root, binding, rows):
+def save(store, root, binding, rows, *, issuing_owners=()):
     """Publish one immutable projection under its exact receiving owner's current ticket."""
     private = dict(binding, rows=rows)
     public = {"kind": KIND, "world": store.world, "root": root}
     key = decimal_text(root)
     with store.transaction():
         observation_arena._current(store, private["owner"])
+        for owner in issuing_owners:
+            observation_arena._current(store, owner)
         previous = store.one("SELECT binding FROM section_views WHERE root=?", key)
         if previous is not None and packed(previous) != packed(private):
             raise Refused("the local view name is already bound")

@@ -28,7 +28,7 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
         left = Prog.route head yes e token warrant cut
         right = Prog.route head no e token warrant cut
 
-      open Grown.Branches cut a paid left right public using (pending; resume; Tail; complete-runs; module Post)
+      open Grown.Branches cut a paid left right public using (pending; resume; Tail; complete-runs; module Post; module Coverage)
 
       -- The pushout's tails are those of the original authored syntax.
       -- Every ordinary reply and every later inspection belongs to them.

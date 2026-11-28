@@ -100,6 +100,13 @@ def run(directory):
     # The resident decides which one to request from its own saved binder.
     completed = []
     with Mesh(mesh_config) as mesh:
+        bindings_to_compare = [{"world": WORLD, "branch": 20 + i, "selection": row["selection"]}
+                               for i, row in enumerate(offered)]
+        comparison = mesh.invoke(WORLD, {"op": "compare-generative-traces",
+                                         "left": bindings_to_compare[0], "right": bindings_to_compare[1]})
+        difference = comparison["first_difference"]
+        assert (difference["component"], difference["argument"]) == ("trace-child", [0, 0])
+        assert [difference[side]["value"] for side in ("left", "right")] == [[True, 0], [True, 1]]
         for which, (offer, paused) in enumerate(zip(offered, waiting)):
             chosen = mesh.invoke(WORLD, {"op": "select-generative", "branch": 20 + which,
                                          "ticket": offer["ticket"], "reply": REPLY})
@@ -116,7 +123,8 @@ def run(directory):
     assert completed[0]["native_receipt"] == completed[1]["native_receipt"] == [3, 10, 10, 9, 8, 8, 3]
     assert [row["value"] for row in completed] == [[True, 10], [True, 8]]
     return {"source_image": left["image"], "offer": offered[0]["offer"], "reply": REPLY,
-            "common_residual": left["steps"][-1]["intermediate"], "continuations": completed}
+            "common_residual": left["steps"][-1]["intermediate"], "first_difference": difference,
+            "continuations": completed}
 
 
 if __name__ == "__main__":

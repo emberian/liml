@@ -12,7 +12,7 @@ def _witness(worker, source, receiver, opening, laws, clock, mask, split):
     chain = clock.explain(split.inside, split.outside)
     if chain is None or not clock.verify(split.inside, split.outside, chain):
         raise RuntimeError("the proposed path between opposite graph bits failed replay")
-    for cell in chain:
+    for index, cell in enumerate(chain):
         x, y = clock.endpoints(cell)
         if mask[x] == mask[y]:
             continue
@@ -27,7 +27,9 @@ def _witness(worker, source, receiver, opening, laws, clock, mask, split):
         if (left == s) == (right == s):
             raise RuntimeError("the two native readbacks did not separate the reported source occurrence")
         return {"relator": cell["relation"], "prefix": prefix, "receiver": d, "source_probe": s,
-                "left": left, "right": right}
+                "left": left, "right": right,
+                "split": {"class": split.representative, "inside": split.inside, "outside": split.outside},
+                "cells": chain, "separating_cell": index}
     raise RuntimeError("a path between opposite bits exposed no separating relator")
 
 
