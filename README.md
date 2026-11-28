@@ -7,126 +7,138 @@ agentslop:
 
 # Live Image ML
 
-A resident can ask another world a question, inspect both the answer and the question it answered, and use those grounds to decide what to ask next. It can return an open program that someone else can change and run. Each world owns its journal. The implementation targets a cooperating cluster.
+This repository is the output of one overnight run (27 to 28 November 2026): a model supervisor and 556 subagents, about 2,080 commits and 310,000 lines. The goal was a verified, distributed live-image machine built from HOL4, CakeML and Candle. That machine does not exist here. What exists is:
 
-## What comes back to life in a screenshot?
+- twelve small CakeML programs ("workers"), each a pure function from a list of natural numbers to a list of natural numbers, translated from HOL4 with a certificate;
+- HOL4 theories about those functions and about models nothing runs (978 theories, 612 of them connected to a worker);
+- a Cubical Agda development (997 modules, 249 of them imported from the root);
+- a Python prototype (about 24,000 lines in `runtime/`) that holds all the state and runs the scenarios in `examples/`.
 
-A running interface offers a surface and accepts the events that surface permits. Its wiring has a continuation too. A button can carry a route, a click can install a new subscription, and a later click on the same pixels can reach a different resident. The source calculus lets a resident send a live component together with its current wire. In the runnable graph a capture includes port programs, pending messages, subscription cursors, and the incremental state of the view. [Interaction semantics](METATHEORY.md#live-interaction-and-wiring) · [Runnable ports](REACTIVE-PORTS.md)
+[LEDGER.md](LEDGER.md) takes each theorem the earlier version of this page leaned on and says what it states with the project's vocabulary removed. [OPEN.md](OPEN.md) lists what is not done. [METATHEORY.md](METATHEORY.md) gives the statements that carry weight. [records/BUILD.md](records/BUILD.md) says what was built, where, and what failed.
 
-Run `python3 examples/reactive_view.py --interactive` and enter `click rail` twice. Both clicks count. Run `python3 examples/membrane_interaction.py` for a three-vat source: the panel keeps one cited reply frozen, follows a changing upstream channel, and clears its displayed answer when its dependent query changes address. Reopening a fork checks new deliveries under that fork’s current grants. [Portable membranes](MEMBRANES.md) · [Certified incremental views](INCREMENTAL-VIEWS.md)
+## What is proved about code that runs
 
-A running component can replace the resident behind an occupied socket. The receiving vat replays its history under local grants and checks a certificate for its future public behavior. A clock change can preserve an observation while changing the proof needed to act on it. [Installing a running resident](RESIDENT-INSTALLATION.md) · [Clock transport and receiving warrants](CIRCLE-TRANSPORT.md)
+**A first-order calculus with a checker in the worker.** `rc_term` in [hol/residentCalculusScript.sml](hol/residentCalculusScript.sml) has variables, numerals, addition, `let`, and two forms for evidence. Its types are `RNat` and `RGround r q`, where `r` and `q` are terms; a closed value of type `RGround r q` is a row `(r, q, v)` of a fact table. There are no functions and no recursion. For this calculus HOL4 proves the substitution lemma, soundness of typing for the evaluator, that the type inference function accepts exactly the typable terms, that a checked term of ground type evaluates to a listed fact, preservation and progress for a step relation, and that stepping does not change the evaluator's result. The checker and the evaluator are opcodes 17 to 20 of `vat-worker`. `python3 -m calculus.check` runs them.
 
-## The language
+**One adequacy theorem that quantifies over every input.** `translated_move_observation_exact` in [cake/requestMoveExecutionScript.sml](cake/requestMoveExecutionScript.sml) says: for every list of numbers `ws`, the compiled closure applied to `22 :: ws` returns a success reply `[1; k; ...; v]` if and only if `ws` is the encoding of a request whose two keys type-check, have equal normal forms, are supported by listed facts at both ports, and whose body type-checks and evaluates to `v`. The host cannot obtain a success reply by sending words its encoder would never produce. The theorem is about the closure value under CakeML's source semantics. It does not cover the 24-line input harness, the C runtime, or the compiler (see "What is not connected").
 
-A saved continuation may depend on every answer that brought it to its current cut. The resident calculus gives that continuation a source telescope, lets another resident reconstruct it, and describes which evidence a change of fiber requires. The [metatheory](METATHEORY.md) starts with the formation rules and derives composition, suspension and reconstruction. The [ground-language reference](calculus/README.md) explains how to check and execute an authored program with the packaged CakeML worker.
+**Termination for the function worker's language.** `fc_term` in [hol/conversionFunctionScript.sml](hol/conversionFunctionScript.sml) is a simply typed lambda calculus with closures and two base types. `fc_fundamental` in [hol/conversionFunctionTotalScript.sml](hol/conversionFunctionTotalScript.sml) proves by a logical relation that every well-typed term evaluates to a value. `fc_received_computes` extends this to closures received from outside that pass a type check. `function-worker` runs this language. It still runs with a fuel counter; the termination theorem has not been used to remove it.
 
-A request key can change while the program is waiting for its reply. The source transports the warrant to the new key and moves the reply back into the saved continuation. The native worker exposes the chosen clock schedule to that continuation. [Equations and execution](EQUATIONS.md) · [Run a converted request](calculus/README.md)
+**Two small compiler-correctness results.** Conversion scripts (sequence and branch over actions) compile to a jump machine, and running the compiled code agrees with the source evaluator (`csc_small_step_exact`, `csw_compile_exact`; opcode 33). For instruction tables that can yield, running `n + m` steps equals running `n` steps, saving the tape at the yield, and running `m` more from the tape (`cr_sem_split`, a local lemma; opcode 27).
 
-When the reply fiber grows, the saved program can run an archived case immediately or suspend on one newly selected case. A second vat supplies the new callback. The owner checks it against the old callbacks on their shared cases and runs it under the authority at the current cut. The formal account also covers a change in which runs a viewport reveals and a merge between forks with different clock histories. [Growing and merging live requests](GROWTH.md)
+**A translator certificate for each worker.** For each of the twelve worker functions the CakeML translator produced a theorem that the generated closure computes the HOL function on every input, and a theorem that the exported declarations evaluate to an environment containing that closure. For `vat-worker` a further theorem says the bytes of `cake/kernel.sexp` parse back to those declarations under HOL's model of the s-expression parser.
 
-A change of instrument may itself be an interactive resident. It can issue several requests for one source question, pause between them, or expose a capability that lets its recipient intervene. A finite strategy solver checks what the recipient can enact using only its observations at each decision. [Transferring an unfinished computation](TRANSFER.md)
+## What is proved and does not run
 
-A receiving vat can now open a portable instruction table, replay its consumed replies against current evidence, and install a different continuation at the reached cut. A live editing experiment can distinguish two archives that return the same value from their original code. [Opening an unfinished resident](OPEN-IMAGES.md)
+**A normalizer.** [cubical/PureLambda.agda](cubical/PureLambda.agda) and the `PureLambda*` modules give normalization by evaluation for the simply typed lambda calculus with binary products over two base types, with beta and eta. It is sound (`normalizes`: a term is convertible to its normal form), complete (`nf-invariant`: convertible terms have equal normal forms), and yields `decide-conversion`. This is a standard result, done in full. Nothing compiles it or calls it.
 
-A request can also stop inside its key comparison or just after sending its warrant. A receiving vat can grow the reply family and use a callback selected by a previous run. Source conversion scripts can branch on an earlier clock and resume at a saved instruction after evidence changes. [Portable dependent requests](DEPENDENT-FRAMES.md) · [Conversion scripts](CONVERSION-SCRIPTS.md)
+**A dependent type checker for normal forms.** [cubical/GenerativeTelescope.agda](cubical/GenerativeTelescope.agda) defines type codes over those simply typed terms. A type may mention a term in one place: `reply k`, for a term `k` of the first base type. There are dependent function and pair types, telescopes, and a typing judgment with a conversion rule. [cubical/GenerativeNormalCheck.agda](cubical/GenerativeNormalCheck.agda) decides typing for terms in normal form, with a proof in the negative case that no derivation exists. It is the one place where dependent typing is done on real syntax. It was written near the end of the run, was unreachable from the root until this branch, and is not compiled to anything.
 
-A donor can send a proof about the next field of an open screenshot. The receiving vat checks the proof against a particular journal revision and its current warrants. Two archived runs that both show 47 today can verify different predictions for tomorrow's input. [Forecasts for a saved continuation](DEPENDENT-FRAMES.md#what-a-donor-can-predict-about-an-open-revision)
+**Standard facts.** The Agda and HOL trees also prove, under the project's names: the dependent universal property of a pushout; that the nontrivial double cover of the circle has no section; that an infinite run is the limit of its finite prefixes; a Cantor diagonal argument against a universal decoder; that a function factors through another exactly when it is constant on its fibres; that a function respecting a relation respects its equivalence closure. They are correct. The ledger names each.
 
-A resident can also declare an operation that did not exist when its caller started. In the survey example, two implementations give the same public clearance `88`. One continuation uses its saved calibration to call an instrument, the other finishes immediately. At a new vat an editor can grow the reply family mid-return. The receiver can reuse an archived proof for inherited cases, ask a donor about just one new case, or supply a checked map from an earlier case to a renamed case. A headless subscriber can select an unpaid case from the offer it actually received. [Resident-declared interfaces](INTERNAL-OPERATIONS.md) · [Warrants at a parked return](SCOPED-REPLY-FAMILIES.md) · [Receiving and editing the live offer](SCOPED-INTERACTIONS.md)
+**A "dependent source language" that is not syntax.** [cubical/DependentSyntax.agda](cubical/DependentSyntax.agda) indexes each term by the Agda function it denotes, and `meaning` returns that index. Soundness and adequacy statements about it hold by definition. [cubical/ResidentLanguage.agda](cubical/ResidentLanguage.agda) builds trees of requests over those terms; its adequacy theorems relate two functions defined by the same recursion. 140 of the 249 live Agda modules import one of these two files, directly or through others.
 
-A resident can also change which clock programs count as equivalent. Forked screenshots can pay the remaining predicate cases independently. Merging the branches preserves both contributing proofs when their readings agree, and exposes the two incompatible proofs when they disagree. [Clock equations, forked receipts and protected writes](PRESENTED-CLOCKS.md)
+## What the workers decide
 
-## Try changing the instrument
+Every worker is stateless. The Python host passes all state in on each call. `vat-worker` and `function-worker` are started once per call; the others serve one line per request.
 
-From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make. The packaged CakeML kernel links locally on supported arm64 and x86-64 hosts.
+`vat-worker` is a dispatcher on the first word ([cake/vatWireScript.sml](cake/vatWireScript.sml), `vat_wire_def`):
+
+| Opcodes | Function | What it computes |
+|---|---|---|
+| 0 to 3 | `candidates`, `issue`, `restore` | Moves on a board with three addresses and three events, and a check of a recorded path against the event list. |
+| 4 to 6 | `program_valid`, `run_program` | A stack-depth check and an evaluator for lists of five instructions (`home`, `first`, `tip`, `flip`, `if-arrival`). |
+| 7 | `admit_row` | Whether a row is a given 7-word prefix followed by one word. |
+| 8 | `eval_expr` | A stack evaluator for arithmetic over rows. |
+| 9 to 16 | clock, fibre, regraft, settlement, view, witness, transport | One finite check each. For example, 9 checks that a ranking respects a list of edges, and 11 compares a version number and two bits. |
+| 17 to 20 | `rc_decide`, `rc_inst_check`, `cv_decide`, `rc_run_inst` | Type checking, instantiation and evaluation for the ground calculus. |
+| 21 to 23 | `rq_run`, `rq_move`, `rg_run` | A request over the ground calculus: check two keys, compare their normal forms, look up support, evaluate the body. |
+| 24 to 26 | `ss_solve`, `ss_extend`, policy admission | A bounded search for a strategy and a check of one. |
+| 27 | `oi_wire` | A bounded run of an instruction table with ask, put, stop and yield. |
+| 28, 29, 32 to 38 | frames, reply protocol, conversion scripts, coordinates, regraft service, futures | One packet format and one decision function per scenario. |
+
+The other eleven workers:
+
+| Worker | Entry function | What it computes |
+|---|---|---|
+| `function-worker` | `fct_service` | Applies one typed closure package to another, with fuel. |
+| `interactionNetWorker` | `inet_wire`, which calls `iplan` | `if bound = incoming and allowed and prior < cursor then (2 if reacts else 1) else 0`. |
+| `interactionResidentWorker` | `rrx_wire` | Compiles a description of a finite process and replays a recorded run against it. |
+| `chartSafetyWorker` | `csw_wire` | Solves or checks a ranking certificate for a finite graph. |
+| `clockPartitionWorker`, `clockMergeWorker` | `pcp_wire`, `pcm_wire` | One check each over a table of rows (`pcp_words_check`, `pcmv_service`). |
+| `clockProofTransformerWorker` | `cpe_execute` | A bounded search for a point at which two encoded programs differ (`cpe_check`). |
+| `sectionViewWorker`, `generativeFrameWorker`, `observationPlanWorker`, `circleTransportWorker` | `saq_service`, `gpg_service`, `opp_wire`, `ct_wire` | Packet checks that this audit did not read. |
+
+## What is Python and unverified
+
+- All state: epochs, grants, revocation, custody, journals, SQLite stores, the dataflow graph, queues and callbacks. In `examples/reactive_view.py` the worker evaluates the three-line `iplan` rule; the graph is the 722 lines of `runtime/interaction_net.py`. In the membrane examples the native calls are row admission (opcode 7) and a version comparison (opcode 11); the membrane logic is 2,074 lines in `runtime/membrane_*.py`.
+- The choice of which question to ask a worker, and the encoding of strings as numbers.
+- The cluster: `cluster/host.py` is one trusted coordinator that serializes requests to each process.
+- Every example. An example is a script that builds its own programs and inputs and prints the result.
+
+HOL4 has theorems about epochs, revocation and custody (`replaced_route_never_reappears`, `revoked_never_resurrects`, `ec_step`). They are about HOL functions that are not translated and that Python does not call.
+
+`make mutation` measures how much the examples depend on a proved check. It replaces each native check's refusals by acceptance and reruns every example. On the build box, of 93 examples: 20 change their output, 34 never see a refusal from any worker, 1 never calls a worker, and 38 could not be run there (33 need a Candle binary, 3 need Agda, 2 need arguments). The table is [records/mutation/accept-mutation-bb2.log](records/mutation/accept-mutation-bb2.log).
+
+## What is not connected
+
+- **Agda and the binaries.** No Agda definition is compiled, extracted, or checked against a worker. Two Agda modules contain hand-written copies of `rc_term`; nothing proves the copies match the HOL definition.
+- **Agda and HOL.** The two developments share vocabulary and no theorems.
+- **The worker and the machine code.** The certificates are about a closure in CakeML's source semantics. The input harness is unverified CakeML. CakeML's compiler-correctness theorem is not instantiated for any shipped assembly file, and there is no theorem about a whole program, its I/O, or the C runtime.
+- **HOL models and the Python that plays their part.** See above.
+- **Candle.** `candle/` holds two HOL Light scripts with eleven small lemmas and Python that generates goals for a Candle process. According to `candle/README.md` they were checked once on another machine. No HOL4 theorem from this repository is checked by Candle, and no theorem is a value inside a running program. This audit did not run Candle.
+- **A language.** There are 22 datatypes of terms, expressions or programs in the live tree ([LANGUAGES](LANGUAGES)). The metatheory above is spread over five of them. No typed language with functions is compiled to a worker.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `hol/`, `cake/` | The 612 HOL4 theories that are ancestors of a root in [ROOTS](ROOTS): the theories translated into a worker, three loaded by the HOL interpreter at run time, and the theories that state what a worker's closure returns. `cake/` also holds the exported programs, the bundled assembly and the link scripts. |
+| `cubical/` | The 249 Agda modules imported, directly or not, by `cubical/Resident.agda`. |
+| `attic/` | 366 HOL4 theories and 748 Agda modules that nothing above depends on, moved here unedited. They include a second copy of the normalizer generalized over base types (`ConversionLambda*`) and 374 `Generative*` modules. |
+| `runtime/`, `calculus/`, `cluster/`, `candle/`, `examples/`, `tests/` | Python. |
+| `notes/` | The 39 topic documents the run wrote. They are in the run's vocabulary and have not been audited. Where they disagree with this page or the ledger, they are wrong. |
+| `scripts/`, `records/` | The gates below, and the records of the builds and the mutation run. |
+
+## Run it
+
+Python 3.10 or later, a C compiler and GNU Make. The bundled assembly links on arm64 and x86-64, Linux and macOS.
 
 ```sh
-make halfway    # Transfer a partially converted request and receive a run-selected callback
-make historical # Resume a conversion script that compares two actual clock histories
-make handoff    # Carry and edit an unfinished resident, then resume with its donor offline
-make observe    # Receive a reader, change what it observes, run it on two captures
-make grow       # Reopen two vats and resume a new reply under two clock schedules
-make refoliate  # Run an emitted clock on a suspended builder after a new event arrives
-make witness    # Reopen a screenshot waiting for a proof from another vat (requires Candle)
-make transport  # Carry a checked proof through a new clock and two platform births
-make spatial    # Inspect and extend a live cut in your browser on localhost
-make escrow     # Settle a maintenance quote using a transported witness
-make resident   # Fork an open program, fill it differently and reopen both journals
-make demo       # Original address machine and cross-process handoff
+make demo        # examples/living_image.py: the three-address board, across two processes
+make observe     # examples/revise_instrument.py
+make grow        # examples/growing_request.py: a request over the ground calculus (opcode 23)
+make handoff     # examples/capsule_handoff.py: an instruction table stopped at a yield (opcode 27)
+make halfway     # examples/halfway_conversion.py
+make historical  # examples/historical_conversion.py
+make refoliate   # examples/refoliate.py
+make resident    # examples/resident_query.py
+python3 examples/reactive_view.py
+python3 examples/membrane_interaction.py
+python3 -m calculus.check --help
 make test
 ```
 
-In `make observe`, the two original snapshots both report Left. Every program in the original five-instruction language agrees on them. An authored computation now emits the instrument that took its measurement. A recipient replaces one of its reads with a protocol. First a navigator names a cut, then an archive reads the selected recording at that cut. At cut 2 the answers are Left and Right. The recipient's previous write instruction picks up the new measurement and cites the statement that supplied it.
+`make witness`, `make transport` and `make escrow` need a Candle binary. `make spatial` serves a page on localhost. `make test` was not run for this audit.
 
-The source programs and changes of instrument are in [the example](examples/revise_instrument.py). The [resident protocol and foundation status](RESIDENTS.md) describes what can cross worlds, what is kernel-checked, and which parts of the research design still need an implementation.
+## Check it
 
-In `make refoliate`, a build has evidence for a platform at one toolchain root. A second platform report becomes visible while the build is waiting. A resident asks another world for a calendar, then computes a new causal grading from its answer. One builder has promised that **every** visible platform is covered. Another needs **some** covered platform. The same edit to their clocks has different consequences for those promises. One builder can commit immediately after its outstanding question returns. The other must obtain the second report and can still lose the right to write. See [resident clocks, evidence and regraft](FOLIATIONS.md).
-
-In `make witness`, the cut contains the same three platforms throughout. Refoliation changes which platforms must share one deployment decision. A resident asks another vat for an image and a Candle proof that every member of the merged class accepts it. Both vats restart while the proof is in flight. The continuation rechecks its hole against the live class and eventually installs a different image. See [the guarded-hole protocol and replay instructions](WITNESSES.md).
-
-In `make transport`, the registry sends the release vat a program. The release vat fills its open parameter, runs it, and disconnects from the registry. The program can still change its own clock and derive a theorem for the new observation. When another platform joins, it sends the registry just that platform’s acceptance table and the image it already carries. The [transport guide](TRANSPORT.md) includes a resumable capture, the composition law, a spatial view of the actual journal, and an escrow whose payment consumes a transported quote.
-
-The earlier vat remains the source of both recordings. Each address image contains code, a captured slot, an ordered history and its settlement state. The vat can move under a stable reference or fork with a fresh one. Run `python3 examples/living_image.py members.json` to place those vats on configured members. See [cluster setup](cluster/README.md).
-
-## What survives a chronoport?
-
-At departure the board has left and right ports. A chronoport adds an arrival that restricts to the left port of the immediately preceding board. A saved left slot can now have two lifts. The growth law permits one such event per history. The receipt records the port at each step. Its receiver checks each edge against the receiver's own history before running the continuation.
-
-Which questions about the grown board can the old board still answer? HOL4 proves that a predicate `Q` on grown addresses descends exactly when `Q(arrival) = Q(old-left)`. The old board then uses the explicit decoder `p ↦ Q(old p)`. “Descends from the left” survives. “Is the new arrival” distinguishes two addresses with the same ancestor. A program running on a carried image can use that distinction.
-
-Both columns below start from the **same saved program and left slot**. Both have the **same entire function restricting final addresses back to departure**.
-
-| | Straight branch | Crossed branch |
-|---|---|---|
-| Events in time order | idle, idle, grow | swap, swap, grow |
-| Candidates before growth | old left | old left |
-| Candidates after growth | old left, arrival | old left, arrival |
-| Selected destination | arrival | arrival |
-| Validated trail in time order | old left, old left, arrival | old right, old left, arrival |
-| Program result | **old left** | **old right** |
-
-The program is `["tip", "first", "home", "if-arrival"]`. It tests the destination. For an arrival it returns the first post-departure position in the validated trail. For a retained port it returns home. It never inspects a straight/crossed flag. The HOL theorem `no_composite_only_resume` shows why an endpoint-only serializer loses information. Even an observer that knows the saved image, target, all candidates and the entire composite restriction cannot reproduce every successful result. A forged intermediate port on the correct route is refused.
-
-## Author a continuation
-
-The instruction stream starts with an empty stack and must finish with one address. `home`, `first` and `tip` push the captured, first post-departure and destination addresses respectively. A zero-step run uses home for all three. The theorem `program_observations_exact` characterizes the language. Two carries return identical results for every valid program exactly when these three addresses agree in the address instruction language. If any one differs, its single push instruction distinguishes the carries. `flip` exchanges the two old positions and fixes arrival. Postfix `if-arrival` pops an else value, a then value, and a test, and pushes the chosen value. The runtime also accepts `echo` and `other` for the original continuations. At installation and before evaluation the kernel validates submitted code. Each vat process keeps the image and launches the native CakeML kernel for semantic operations. The image format supports this five-instruction language. Importing an arbitrary Standard ML heap or native closure requires a different representation and a new adequacy proof.
-
-For an interactive session run `python3 cluster/host.py`, send one JSON object per line, and retain the reference returned by `spawn`. The worker's `snapshot` is a JSON string that can be saved and installed in a fresh process. The encoded histories and trails in receipts run newest-first; the user-facing event list and the table above run oldest-first.
-
-## Mechanized layers
-
-| Layer | Checked contract |
-|---|---|
-| [Carry algebra](hol/carryAlgebraScript.sml) | For partial restrictions, carrying directly and carrying in two stages give a bijection of successful lifts, including under a run index. |
-| [Two ports and growth](hol/portViewScript.sml) | Renaming an ordinary board and filling a selected port commute. Once growth marks left, no injective relabeling of the grown board can implement the old swap over that fixed restriction. |
-| [Images and paths](hol/liveVatScript.sml) and [composition](hol/vatCompositionScript.sml) | The receiver accepts exactly the valid trails the issuer can construct. Constructing and checking a trail compose at an arbitrary cut in the event list. A pending image has a candidate exactly when its history satisfies the growth rule. |
-| [Programs](hol/vatProgramScript.sml) and [turns](hol/vatTurnsScript.sml) | Stack validation checks that the program returns an address. In a serial mailbox, an accepted settlement is absorbing. Every settled result has a matching accepted receipt. |
-| [Wire function](cake/vatWireScript.sml) and [CakeML translation](cake/vatTranslationScript.sml) | A translator certificate covers the worker function on every list of naturals. Separate theorems identify its closure in the translated environment and recover the translated declarations from the compiler input. The differential test compares native I/O against HOL evaluation. |
-| [Candle](candle/) | An independent HOL Light development restates carry and path laws. Candle has its own theorem-export boundary. |
-| [Cluster host](cluster/host.py) | One trusted coordinator serializes requests to each vat. Independent vats can run concurrently. Move installs the image before switching the route. Fork makes a new branch. Process tests exercise these protocol decisions. |
-
-The [cubical source calculus](cubical/ResidentLanguage.agda) gives a proof-relevant interpretation of open programs alongside this HOL4 model. HOL4 represents run paths, intermediate positions and the action of a renaming explicitly as data and functions. The set-level carry theorem here concerns valid lifts of partial functions. General univalence and homotopy fibers of arbitrary types are stronger than that theorem.
-
-## Recheck the proof and compiler boundaries
-
-`make test` exercises the normal executable without a prover installation. For HOL proofs use a built HOL4 checkout. For translation also build the CakeML translator and its `misc/cakeml-heap`, HOL4’s `examples/formal-languages/context-free/simpleSexpParseTheory.uo`, and CakeML’s `compiler/parsing/fromSexpTheory.uo`. If the parser theories were built in a separate directory, set `CAKE_SEXP_LIB` to it. The pins used for this development are HOL4 `a9846ebe221d7c6617188a6bf66f30d5d8136b84` and CakeML `ed31510b3b0d0523283b68ef7066882526d77df9`.
+Pins: HOL4 `a9846ebe221d7c6617188a6bf66f30d5d8136b84`, CakeML `ed31510b3b0d0523283b68ef7066882526d77df9`, Agda 2.8.0, the cubical library v0.9, and CakeML compiler release v3400 for the assembly.
 
 ```sh
 export HOLDIR=/absolute/path/to/HOL
-export CAKEMLDIR=/absolute/path/to/cakeml
-make proof
-make differential
+export CAKEMLDIR=/absolute/path/to/cakeml   # with translator/, misc/cakeml-heap, compiler/parsing/fromSexpTheory
+make proof          # hol/
+make translation    # cake/, then compare the regenerated kernel.sexp with the checked-in file
+make cubical        # AGDA=..., CUBICAL_DIR=...
+make static-gates   # seconds; no prover
+make mutation       # minutes; links the workers
+make metatheory     # static-gates, translation, cubical
+make attic-proof attic-cubical   # the attic, against the live tree
 ```
 
-Translation also checks the saved compiler input byte for byte on a warm proof cache. The translator and serializer run serially with a Poly/ML heap cap of 5120 MiB. Override it with `HOL_HEAP_MB` when rebuilding on a different host. To update the generated files after editing the kernel, run `VAT_REGENERATE_KERNEL=1 make translation` and then `python3 cake/replay.py --regenerate` with `CAKE_DIR` set.
+`make static-gates` runs three checks. `scripts/reachability.py` fails if an Agda module in `cubical/` is not imported from the root or a theory in `hol/` or `cake/` is not an ancestor of a root. `scripts/object_languages.py` fails if a term datatype appears that `LANGUAGES` does not list. `scripts/doc_checks.py` fails on a broken link, on a malformed `OPEN.md`, and on a sentence in this page or `METATHEORY.md` that calls something open without pointing at its `OPEN.md` item.
 
-The bootstrap compiler used for the native artifacts is CakeML v3400. To obtain it in a fresh directory, run `cake/compile-native.sh --bootstrap /path/to/new-toolchain`. With its release directory in `CAKE_DIR`, `make check-assembly` recompiles the exported declarations and stdin harness for both bundled targets and compares the assembly. Compiler inputs, the small C FFI, assembler/linker, OS, JSON host, and the cluster coordinator each have their own trust boundary. The address-image service trusts the coordinator for ownership and validates structural carries. Its reference directory is volatile. The resident service instead recovers pending questions, statements and local effects from each custodian's store. Both profiles assume cooperating members.
+A passing `make metatheory` means the proofs type-check and those three checks pass. It does not mean a statement says anything; the ledger is where that is recorded, by hand.
 
-Portable conversion functions use a separate CakeML executable. `make function-worker` links the bundled code for the current machine. `python3 -m calculus.conversion_functions apply FUNCTION.json ARGUMENT.json --backend native` applies two published packages and prints the resulting package. The word interface at `cake/function-worker` accepts a staging depth followed by a counted batch of two length-prefixed package rows. A successful reply starts with `1` and contains the entire result package. An empty line records a rejected input or an exhausted staging budget.
-
-`make function-translation` verifies `cake/function.sexp` against the HOL4 export. To regenerate this executable after editing its semantics, run `FUNCTION_REGENERATE_KERNEL=1 make function-translation` and `cake/function-worker --regenerate` with the same v3400 `CAKE_DIR`. `cake/function-worker --check` compares the two shipped assembly archives with fresh compiler output.
-
-## Continuing the machine
-
-A guarded edit now has a checked correspondence from its selected event fiber and admitted statements to its write decision. Extending this to whole suspended protocols means transporting their remaining choices, reads and effects together. The [research gates](RESIDENTS.md#research-gates) give concrete cases that can refute such a correspondence.
+`make check-assembly` recompiles the exported declarations with the v3400 compiler (`CAKE_DIR`) and compares the result with the bundled assembly. `cake/compile-native.sh --bootstrap DIR` fetches that compiler.

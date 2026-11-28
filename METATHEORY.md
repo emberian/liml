@@ -1,121 +1,124 @@
-# The resident calculus
+# Metatheory
 
-A living image contains an open program, a term naming its current cut, and a type family describing what it can return at the cut where it finishes. A resident that restores another image must be able to supply the archived program's variables. Its own run can determine both their values and the path from the reconstructed cut to the live one. [Language entry point](cubical/Resident.agda) · [Executable ground language](calculus/README.md)
+This page states the theorems in this repository that carry weight, in ordinary terms, and says for each language whether anything runs it. Everything else the run proved is graded in [LEDGER.md](LEDGER.md). Problems that are not solved are in [OPEN.md](OPEN.md). There is no single calculus here: sections 1 to 3 are three unrelated HOL4 languages and sections 5 and 6 are two Agda ones.
 
-## Form a program
+## 1. The ground calculus (HOL4; runs in `vat-worker`)
 
-Fix a type of names and cuts `X`, a family of evidence `F : X → Type`, and a policy `gate : X → X → X` naming the authority required for a request. A deployment can include the root, statement and version in a name. Work in a telescope Γ in which each declaration may use the declarations to its left. The mutually defined judgments form a telescope, a type, a term and a simultaneous substitution. Their constructors include dependent functions and pairs, Boolean elimination, paths, coercion along a path of names, coercion over a square, and contextual quotation/splicing. Substitution under a binder lifts the substitution and preserves the newly bound variable. Their semantic indices live in Cubical Agda. [Pure judgments and conversion](cubical/DependentSyntax.agda)
+Source: [hol/residentCalculusScript.sml](hol/residentCalculusScript.sml), [hol/residentCheckerScript.sml](hol/residentCheckerScript.sml), [hol/residentReductionScript.sml](hol/residentReductionScript.sml).
 
-For terms in Γ, write `b : Body Γ x A` when the body starts at cut `x` and may return an `A` at its final cut. There are three instructions.
+Terms, with de Bruijn indices: `RVar i`, `RLit n`, `RAdd a b`, `RLet t u`, `RKnown r q p` (three numerals), `RSeal r q p`. Types: `RNat` and `RGround r q`, where `r` and `q` are terms. Typing `rc_has J G t A` is parameterized by a relation `J` on triples of numbers:
 
-| Instruction | Typing rule |
-| --- | --- |
-| `finish e` | At cut `x`, supply a term of `A x`. |
-| `choose f arms` | Supply a Boolean term and a body for each answer. The two branches can perform different subsequent interactions. |
-| `demand q permit route k` | Supply a name `q` and a warrant of type `F (gate x q)`. Under the new binder `reply : F q`, compute the next cut with `route` and type `k` at that cut. |
+- a variable has the type the context gives it; a numeral and a sum have type `RNat`;
+- `RKnown r q p` has type `RGround (RLit r) (RLit q)` when `J r q p` holds;
+- `RSeal r q p` has type `RGround r q` when `r` and `q` have type `RNat` and `p` has type `RGround r q`;
+- `RLet t u` has the type of `u` with `t` substituted.
 
-An `Image` packages the body with its typed cut and its result-family derivation. Instantiating an image acts under every request binder. Instantiating it twice denotes the same open program as supplying the composite substitution. Completed runs have the same receipt space in the source and in the interaction semantics. The return-value comparison lies over the path relating their endpoints. [Rules, instantiation and adequacy](cubical/ResidentLanguage.agda)
+The evaluator `rc_eval` maps a term and an environment to a number. A type denotes a predicate on numbers: `RNat` is always true, and `RGround r q` holds of `x` when `J (rc_eval e r) (rc_eval e q) x`. So the only dependency is that a type can name two arithmetic expressions and assert that a table contains a row for their values. There are no functions, no recursion and no user-defined types.
 
-## Keep the continuation at the run that owns it
+What is proved:
 
-`Following B b` gives each returning leaf of `b` another source body, written in that leaf's telescope. In a program that asks twice, the second reply's type can depend on the first. The continuation can inspect both. Execution composes by `graft`. The language proves
+| Theorem | Statement |
+|---|---|
+| `rc_substitution` | If `t` has type `A` in `G` and `s` is a well-typed substitution from `G` to `D`, then `t[s]` has type `A[s]` in `D`. |
+| `rc_soundness` | If `t` has type `A` in `G` and `e` satisfies `G`, then `rc_eval e t` satisfies the predicate `A` denotes at `e`. |
+| `rc_infer_exact`, `rc_unique_type` | The inference function returns `A` exactly when `t` has type `A`; types are unique. |
+| `rc_checker_cites_admitted_fact` | If the checker accepts `t` at type `RGround r q` against a list of facts, then `(rc_eval e r, rc_eval e q, rc_eval e t)` is in the list. |
+| `rc_step_preservation`, `rc_closed_progress` | A step preserves the type. A closed well-typed term is a value or steps. The step relation has five rules: `let`, unsealing, adding two numerals, and the two congruences for addition. |
+| `rc_step_eval`, `rc_normalize_total` | A step does not change `rc_eval`. `rc_normalize` reaches a term with no next step. |
+| `cv_step_preserves_type` | Preservation for an extension in which two types are interchangeable when their index terms agree as affine expressions ([hol/residentConversionScript.sml](hol/residentConversionScript.sml)). |
+
+What runs: `rc_decide` (opcodes 17 and 19), instantiation and evaluation (18, 20), and requests built on them (21 to 23) are translated into `vat-worker`. The worker runs `rc_eval`, not the step relation; `rc_step_eval` is the link between them.
+
+## 2. The function language (HOL4; runs in `function-worker`)
+
+Source: [hol/conversionFunctionScript.sml](hol/conversionFunctionScript.sml) and the `conversionFunction*` theories.
+
+`fc_term` is a simply typed lambda calculus with de Bruijn variables, typed abstraction, application, two base types (scripts and addresses), and five constructors for script and address values. Values are closures: a body with a list of values. Evaluation is a big-step relation `fc_eval`, and `fc_run` is the same evaluator with a fuel argument.
+
+| Theorem | Statement |
+|---|---|
+| `fc_fundamental` | If `fc_infer G t = SOME A` and the environment is related to `G` by the logical relation, then `t` evaluates to some value `v`, and `v` is in the relation at `A`. The relation at an arrow type says: applied to a related argument, the closure body evaluates to a related value. |
+| `fc_received_computes` | A value that passes the recursive type check `fc_value_type` is in the logical relation. This covers closures that arrive from outside. |
+| `fc_checked_eventually` | For a checked environment and a typed term there is a fuel bound beyond which `fc_run` returns the value. |
+| `fc_eval_deterministic` | Evaluation has at most one result. |
+| `fce_fundamental` ([hol/conversionFunctionExtensionalScript.sml](hol/conversionFunctionExtensionalScript.sml)) | The binary version: a typed term evaluated in two related environments gives related values. |
+
+This is the standard termination proof for the simply typed lambda calculus, carried out for a call-by-value language with closures. What runs: `function-worker` applies one checked closure to another with a fuel argument supplied by the host. `translated_cfe_typed_call` in [cake/conversionFunctionExecutionNativeScript.sml](cake/conversionFunctionExecutionNativeScript.sml) carries `fc_checked_eventually` up to the worker's reply: for well-typed inputs there is a depth beyond which the worker returns the packet.
+
+## 3. Two small machines (HOL4; run in `vat-worker`)
+
+**Conversion scripts** ([hol/conversionSourceScript.sml](hol/conversionSourceScript.sml), [hol/conversionSourceCodeScript.sml](hol/conversionSourceCodeScript.sml)). Source programs are `CSId`, an action, sequence, and a branch on a comparison. They compile to a list of instructions with guards and jumps. `csc_small_step_exact`: the compiled code reaches a terminal state with result `r` under the small-step relation exactly when the source evaluator returns `r`. `csw_compile_exact` ([hol/conversionScriptMachineScript.sml](hol/conversionScriptMachineScript.sml)) states the same for the function the worker runs (opcode 33).
+
+**Instruction tables with yield** ([hol/openImageScript.sml](hol/openImageScript.sml), [cake/capsuleResumeExecutionScript.sml](cake/capsuleResumeExecutionScript.sml)). `cr_sem_split`, a local lemma: if a run of `n` steps ends in a yield at `pc` with tape `tape`, then a run of `n + m` steps from the start equals a run of `m` steps from `tape`. `ome_drive_simulates` ([hol/openMethodExecutionScript.sml](hol/openMethodExecutionScript.sml)): a table compiled from a set of methods computes what a direct interpreter of the methods computes, under a boundedness invariant. Opcode 27.
+
+The tape is a list of numbers and the program is a table of numbers. Nothing here captures a heap, a closure or a stack.
+
+## 4. From a HOL function to a reply
+
+For `vat-worker` ([cake/vatTranslationScript.sml](cake/vatTranslationScript.sml)):
+
+1. `worker_certificate`: `(LIST_TYPE NUM --> LIST_TYPE NUM) vat_wire vat_wire_v`. The CakeML closure value `vat_wire_v`, applied to the encoding of any list of numbers, evaluates under CakeML's source semantics to the encoding of `vat_wire` of that list. There is no precondition.
+2. `kernel_declarations`: the extracted declaration list evaluates to an environment in which `vat_wire` names that closure.
+3. `kernel_input_roundtrip`: the serialized declarations parse back to the same list under HOL's definition of the s-expression parser. `make translation` compares the serializer's output with `cake/kernel.sexp` byte for byte.
+4. `worker_returns_exact` ([cake/requestMoveExecutionScript.sml](cake/requestMoveExecutionScript.sml)): the closure returns `out` on `ws` if and only if `vat_wire ws = out`.
+5. `translated_move_observation_exact`: the instance for opcode 22 described in the README. Its right-hand side is a specification in terms of typing, normal forms and evaluation, and it holds for every input list.
+
+Step 5 is the shape an adequacy theorem should have. About 390 other statements, in 90 theories under `cake/`, say what a worker's closure returns. Most have the form of step 4 composed with an unfolding of one opcode's definition, so their right-hand sides restate the decision function. Their theories are listed in section 4 of [ROOTS](ROOTS) and have not been read one by one ([OPEN.md](OPEN.md), O16).
+
+The chain stops at the closure. Not covered: `cake/harness.cml` (reads numbers, calls the function, prints numbers), the basis library and its C FFI, the compiler release that produced `cake/generated/*.S.gz`, and the assembler and linker. CakeML's compiler-correctness theorem is not instantiated ([OPEN.md](OPEN.md), O5).
+
+## 5. Normalization for simply typed terms (Agda; does not run)
+
+Source: [cubical/PureLambdaSyntax.agda](cubical/PureLambdaSyntax.agda) and the modules [cubical/PureLambda.agda](cubical/PureLambda.agda) re-exports.
+
+Intrinsically typed terms over base types `key` and `ticket`, with functions and binary products. Conversion `_≈_` is the congruence generated by beta and eta for both type formers. Normal and neutral forms are separate datatypes.
+
+| Theorem | Statement |
+|---|---|
+| `normalizes` | `t ≈ embed (nf t)`. |
+| `nf-invariant` | `t ≈ u → nf t ≡ nf u`. |
+| `readback-complete` | `nf t ≡ nf u → t ≈ u`. |
+| `normal-stable` | `nf (embed a) ≡ a` for a normal form `a`. |
+| `nfDiscrete` | Equality of normal forms is decidable. |
+| `decide-conversion` | `Dec (t ≈ u)`, from the three lines above. |
+
+This is normalization by evaluation with a Kripke logical relation, a known proof. It is complete and has no gaps.
+
+**Dependent telescopes over these terms.** [cubical/GenerativeTelescope.agda](cubical/GenerativeTelescope.agda) adds type codes `name`, `reply k` (for a term `k` of type `key`), `pi` and `sigma`, with renaming and substitution on codes, telescopes, a formation judgment `Form`, a typing judgment `Has` on the simply typed terms, and a conversion rule that compares `reply k` and `reply l` by `k ≈ l`. [cubical/GenerativeNormalCheck.agda](cubical/GenerativeNormalCheck.agda) proves
 
 ```text
-Run (graft b k) γ  ≃  Σ (ρ : Run b γ). Play (residual b k γ ρ).
+check : Valid T → Form T A → (n : Nf Γ a) → Dec (Has T A (embed n))
 ```
 
-Both round trips act on the full receipts. The left side can be split without supplying a guessed intermediate state. The source-level associativity proof permits regrouping multiple grafts. A path between histories acts on the remaining program, and a square between such paths acts on those comparisons. With two anonymous ports, a resident transports its warrant out along a path, asks, then transports the reply back. Changing the higher input changes which port a second resident can read from the result. [Sequencing and continuation transport](cubical/ResidentLanguage.agda) · [Transported request and reply](cubical/TypedHandoff.agda)
+so typing of a normal form is decidable, and a rejection is a proof that no derivation exists. The supporting modules prove substitution for the judgment, uniqueness of the synthesized type of a neutral term up to conversion, and decidability of code conversion. The dependency is thin (types mention terms only through `reply`), terms that are not normal are not checked, and there is no evaluator for the dependent layer ([OPEN.md](OPEN.md), O1).
 
-## Restore an image by running another image
+**An intrinsic dependent syntax with no normalizer.** [cubical/ReflectedCalculus.agda](cubical/ReflectedCalculus.agda) defines contexts, types, substitutions and terms mutually, with types indexed by contexts and terms by types, and with the conversion equations as path constructors. It is a definition. No normalization or decidability result exists for it.
 
-A `Landing Γ x Δ y` supplies a typed substitution from the live telescope into the archived telescope and an object-language path from the reconstructed old cut to the current cut. Substitution may identify or discard variables. The path accounts for how to interpret the instantiated program at its new cut. The theorem `two-landings` composes the substitutions and the two chosen paths and identifies the resulting program interpretations.
+## 6. The meaning-indexed development (Agda; does not run)
 
-A repair computes such a landing at every successful leaf. It can ask for more evidence and choose its route based on the reply. `restore repair evidence saved` constructs a source program. Each of its runs decomposes into a run of the repair and a run of the archived code at that particular arrival. `at-arrival` identifies the continuation with the archived code applied to the recovered environment and transported along the actual path. `chain` allows the image being restored to be another repair. The warrant for dispatch and the reply type are supplied by the signature. An application that needs Candle admission in a reply must put the statement, its cut and the checked witness into that interpretation. [Reconstruction and composition](cubical/ResidentReconstruction.agda)
+[cubical/DependentSyntax.agda](cubical/DependentSyntax.agda) declares
 
-A source term witnessing equality of two clock comparisons induces a path between the two rebuilt bodies. A term comparing such witnesses acts one dimension higher. Transporting an actual run along the resulting body path also transports its returned value over the changing final cut. See `HigherLanding.square`, `cube` and `carry-return` in the reconstruction module.
+```text
+data Tm : (G : Type ℓ) → (A : Fam G) → Section A → Type (ℓ-suc ℓ)
+meaning {u = u} _ = u
+```
 
-## Persist across turns
+A context is an Agda type, a type is a family over it, and a term carries, as an index, the Agda function it denotes. A term can contain an arbitrary function `ℕ → Bool`, so these terms have no decidable equality and there is nothing to normalize. `NormalizationOmniscience.agda` proves that a normalizer for them would decide a property of every Boolean sequence; that is a fact about this encoding.
 
-A persistent image exposes a finite source body and the next image at each returning leaf. The successor's environment contains the replies and the returned value. A completed turn has a syntax-derived bound on requests. A session can keep yielding turns indefinitely. Its full finite observations comprise a tower, with paths specifying how each longer observation restricts to the previous one. Compatible towers reconstruct sessions with the original compatibility evidence. The proof uses full observations, which include information absent from a screenshot's public display. HOL4 gives a corresponding reconstruction theorem for streams of local machine steps, accepted offers, and restarts from actual return values. Neither model assumes that a particular peer will reply. [Source turns and inverse limit](cubical/PersistentImage.agda) · [HOL4 machine checkpoints](hol/persistentResidentScript.sml)
+[cubical/ResidentLanguage.agda](cubical/ResidentLanguage.agda) defines trees over these terms with three nodes: return a value, branch on a Boolean, and make a request whose reply type depends on the request. This is the free monad on an indexed container. Its theorems are the standard ones for that structure:
 
-## Calculate the residual when the fiber changes
+| Name here | What it is |
+|---|---|
+| `run-adequacy`, `stop-adequacy`, `result-adequacy` | `Run b` and `Play (denote b)` are defined by the same recursion on `b`; the equivalence between them is the identity on each component. |
+| `resume-adequacy` | A path through `t >>= k` is a path through `t` followed by a path through `k` at the leaf reached. |
+| `graft-assoc` | Associativity of `>>=`. |
+| `two-landings` (`ResidentReconstruction.agda`) | Transport along a composite path is the composite of the transports. |
+| `displayed-source-initial`, `sections-contractible` (`SourceInitiality.agda`, `ProtocolInitiality.agda`) | A function out of an inductive type that satisfies the fold equations is equal to the fold. |
+| `joint-initial`, `language-initial` (`LanguageInitiality.agda`) | A Σ-type of two contractible types is contractible. The proof term is `isContrΣ` applied to the two hypotheses. |
+| `demand-paths` (`SourceEquations.agda`) | A path between two applications of a constructor is a tuple of paths between the arguments. |
 
-Suppose a new chart is glued to the old chart along an overlap, and `s` is the saved section. The fiber of restriction over `s` is equivalent to a section over the new chart together with a dependent path agreeing with `s` at each shared boundary point. Empty overlap removes the compatibility obligation. Nontrivial overlaps can make an entire extension impossible even when every new point has witnesses.
+The modules on growth, universes, cell signatures and live interaction build on this. Their headline statements are the dependent universal property of a pushout, the fact that the double cover of the circle has no section, the description of an infinite sequence by its finite prefixes, the eliminator of a higher inductive type, and a diagonal argument. Each is correct. [LEDGER.md](LEDGER.md) gives the statement and location of each.
 
-The source language implements the two stages as demands. Its first reply selects the type of the second request. It applies the pushout eliminator, supplied as a typed parameter, to the two replies. The evaluator itself is the forward map from runs to extensions of `s`. With two ports and two seams, one seam can require equality while the other swaps the ports. Neither local choice completes a run. This distinguishes absence of a global reconstruction from a temporary network wait. [Source program and equivalence](cubical/GrowthResident.agda) · [Growth, recharting and composition](cubical/FiberGrowth.agda)
+## 7. Building
 
-## Change what a program can observe
-
-Different foliations can supply different worlds, admissible questions, reply families and observation types. In `ViewChange.Along`, a change of protocol maps worlds and commands forward, reconstructs an old reply from each new reply, and supplies a path comparing the two successor worlds. A separate result map sends values to the new result family. Every run in the new protocol then determines an old run, and its answer compares to the *mapped* old answer at the computed endpoint. Choosing that comparison is part of the program's interpretation. A missing reconstruction at a new reply is an obligation. [Interpretation between protocols](cubical/ProtocolInitiality.agda)
-
-For a restriction of set-valued cases, coverage is the exact condition for both existential and universal quantification to commute for every pulled-back predicate. Recovering selected witnesses also depends on the space of lifts. Two new labels can both restrict to the same old one; exchanging them preserves every old truth and moves either candidate for a preferred lift. Even complete visible *traces* can forget when a choice became available. An early commitment and a later choice admit the same two completed observations, but only one program has a common intermediate cut from which both continuations remain possible. A policy that must succeed against another vat is consequently a stronger object than a set of successful runs. [Quantifier and witness comparisons](hol/fiberComprehensionScript.sml) · [Branching cuts](hol/dynamicBranchingScript.sml) · [Policy and observation](hol/dynamicGameScript.sml)
-
-## Interpret and execute
-
-For fixed names, evidence families and gate, the raw four-sort syntax has a displayed induction principle. A model specifies a method for each constructor and its typed recursive premises. The whole-source interpretation then supplies the return, choice and dependent-demand methods over the chosen pure interpretation. `language-initial` states contractibility of this joint interpretation space, including its computation witnesses. One can count source constructors and distinguish a term from explicit substitution by the identity, even though a generated conversion relates them. The raw universal property retains that distinction. [Pure structural induction](cubical/PurePresentation.agda) · [Raw algebra and conversion](cubical/PureAlgebra.agda) · [Combined language](cubical/LanguageInitiality.agda)
-
-For the indexed interaction signature, any interpretation is determined by what it does on return and on a dependent request. For the source effect grammar the operations are return, choice and demand under its typed extension. In both cases the respective space of interpreters *including their computation proofs* is contractible. In the source result the pure operations and semantic indices are fixed. A path between two interpreted requests is precisely a path of keys, compatible warrants, compatible routes over the changing replies, and compatible continuations over those routes. [Protocol interpreters](cubical/ProtocolInitiality.agda) · [Source interpreters](cubical/SourceInitiality.agda) · [Request equality](cubical/SourceEquations.agda)
-
-A generated lexical declaration extends the current signature with a local operation whose reply determines its successor cut. Finishing the method returns a path to the actual cut and evidence for the operation’s law along that path. Capture-free substitution, independent declaration exchange, replacing a pending caller and composition with an existing resident backend are proved for whole dependent programs. [Lexical declaration and its semantic boundary](SCOPED-OPERATIONS.md#dependent-source-laws)
-
-At a fixed telescope, cut and result family, an untruncated higher-inductive presentation takes source bodies as points. Boolean branch reductions give paths. A specified square relates reducing independent branches in either order. The map-out theorem requires the corresponding point, edge and square methods, and the protocol interpreter supplies them. This licenses those equations even when observers carry higher information. Each additional effect equation requires its own boundary and coherence argument. For example, proving that two programs return the same value does not give a square exchanging their permission checks. [Presented images](cubical/PresentedImage.agda)
-
-HOL4 defines the finite executable calculus and checks its source typing, substitution, operational semantics and exact canonical ground receipts. The CakeML translation executes the finite ground checker and closed instantiation. In the finite dynamic model, an archived derivation stays at its original address through any run. Using it at a new cut still checks the current scope, grant and statement. A rejected regraft retains the proof without writing. [HOL4 foundations](calculus/FOUNDATIONS.md) · [Wire adequacy](cake/calculusPacketCanonicalScript.sml) · [Dynamics and guarded resumption](hol/dynamicMachineScript.sml)
-
-There is a mechanized overlap. For the symbolic ground return/await-bind fragment, `compile-correct` constructs a source image and preserves the space of successful receipts and the result observed on them. It specializes open derivations in an admissible environment at a fixed profile. It mirrors the native syntax inside Cubical Agda. The HOL4 translator certificate covers the actual numeric checker in CakeML. A refinement relating the two prover encodings all the way to machine code, including changing cuts and denial, remains open. [Ground embedding](cubical/GroundEmbedding.agda) · [HOL4 translation](cake/vatTranslationScript.sml)
-
-A resident can also request a lower-universe code and use a typed resolver to ask for data of its decoded type. The signature has two predicative Tarski universes with dependent functions, pairs and identity codes. The program's complete receipt space decodes to a pair consisting of a code and data at that code. These universes are supplied by the signature. Initiality and univalence for universe codes as primitive syntax remain open. [Universe formation and decoding](cubical/ResidentUniverse.agda)
-
-A resident can request a published declaration of a higher reply fiber. Its vertex, step and face parameters are types in the reflected calculus. Four terms in the context of a vertex and face select the sides of each square. At every vertex the declaration freely generates a point, the specified loops and squares, retaining their higher paths. A dependent handler supplies a value at the point, a transport along each step and a square over each face. Such handlers form a space equivalent to all sections of the declared family. Substituting into the declaration preserves this equivalence. The generic handler clauses live in Cubical Agda. The scoped declaration and its captured substitution are source data. [Declarations and dependent elimination](cubical/ReflectedCellularSignature.agda)
-
-Attaching more faces preserves every existing point and generator. A saved handler extends exactly when each new face admits a dependent square whose four sides are the old handler’s actions. For example, let one step complement the first bit of an address and another exchange the two bits. Requiring those steps to commute adds a single face. The two orders send `(false,false)` to different addresses, so the old handler cannot extend. The resident can still fetch the grown signature and return a point in its new fiber. This construction runs in the Cubical resident model. [Exact obligations](cubical/CellularSignatureGrowth.agda) · [Resident code installation](cubical/ResidentCellularSignature.agda) · [Two-bit separation](cubical/ResidentCellularInterchange.agda)
-
-One written patch takes its face parameters from the reply family at the captured cut. Supply the cut by reading the same warrant and reply, both false, through an archived two-port path. The space of ways to reopen the old handler is equivalent to a proof that the bit returned through that path is false. The stationary run admits a continuation. Swapping the ports activates the interchange obligation and rules out every continuation carrying that handler. [Reopening at the actual clock path](cubical/ResidentCellularHandoff.agda)
-
-A transport between two such declarations is itself a written program. It computes the receiving parameter cut and vertex, relabels each step and face, and supplies four reflected identity terms aligning the boundaries before it carries a square. Programs compose, so a policy on the destination can run on any source point, path or square. In a concrete transfer two old clock generators acquire the same label. A saved family that flips an address on one and fixes it on the other has no downstream policy whose pullback recovers it, even up to homotopy. [Authored transport and missing witnesses](cubical/ReflectedCellularTransport.agda) · [Compiled boundary proofs and observable collapse](cubical/ReflectedCellularTransferExample.agda)
-
-A simultaneous presentation across contexts would need a conversion of a request key to change the types of its warrant, reply, route and continuation coherently under substitution. The request-equality theorem gives those semantic boundary data. A syntax that generates all the intended equations together, its normalization theorem and a decision procedure for its judgmental conversion remain open. A concrete custodian is responsible for providing the finite profile that the native checker consumes. Candle checks its statements and the vat checks authority at use. The higher semantics supplies source judgments about what a custodian would have to implement.
-
-## Equations inside an image
-
-A resident can ask for a source body and then for a proof that quoting the returned body gives the archived code. The complete receipts characterize exactly which re-quotation paths present the archive. A second theorem characterizes when one body accounts for its splice experiments in every receiving context. Rebuilding that body along a sequence of substitutions preserves its dependent type through composition. [Contextual quotation, proof-carrying reads and their limits](CONTEXTUAL-QUOTATION.md)
-
-The reflected request calculus now has a separate Boolean completion with a mapping property and a substitution-stable readback for open guards. Every original command returning a ticket at its final cut maps to a guarded normal tree, including commands with an unresolved guard under a reply binder. Its semantics agrees with the original in every substituted environment. Relative pure normalization covers exposed computation rules. A full dependent term normalizer, an internal universe of normal forms, and a category-with-families structure on all completed types remain open. [Guarded normalization and exact scope](EQUATIONS.md#open-boolean-guards-under-substitution)
-
-The [equational calculus](EQUATIONS.md) gives the normalization theorems and their scope, the action of conversion on a dependent request, and the native callback interface. It also describes the generated higher inductive-inductive syntax and its reflective tower. [Public metatheory](cubical/Resident.agda)
-
-## Live interaction and wiring
-
-At a world `s`, a live resident chooses an outward offer `o` and accepts inputs of type `Answer s o`. Each accepted input determines the next world. A wire publishes the inner offer, routes an outer event back to an admissible inner event, and supplies a residual wire between the two successor worlds. This allows a click to reconfigure the wiring that will handle the next click. Attaching a composite wire agrees with attaching its constituents through the entire reactive future. At every finite prefix, capture reconstructs the actual inner event history and the residual wire needed to reopen it. The finite resident language can acquire and install a live component. This generalizes the position, direction and residual maps of polynomial-tree morphisms to our world-indexed Cubical interfaces. [Public interface](cubical/LiveInteraction.agda) · [Live residents and capture](cubical/InteractionMachine.agda) · [Mobile sockets](cubical/InteractionSocket.agda) · [Spivak, definition 6.5](https://arxiv.org/html/2602.17917v1)
-
-A client can receive an object whose private protocol changes during an interaction. A shipment names its private language in a typed registry and carries its world, running process and wire to the public interface. At any later ordinary cut the receipt recovers the actual private replies. Two shipments agree through every public experiment, including subsequent replacements, exactly when their exposed live behaviors agree. Permission to install them can still differ. A checked example has two implementations of the same button with identical entire public futures. Only one has a registered private origin, so even complete observation of the button cannot reconstruct that warrant. Moving to a stricter receiver commutes with execution when its warrants map to the old ones at the exact offer and proposed shipment. [Protocol passing, representation independence and the origin counterexample](cubical/InteractionProtocolPass.agda)
-
-Which of those residents can a vat send? Given a family of machine codes closed under every admitted event, an interpreter, and a packet codec with a left inverse, every finite capture of a represented resident has a packet that recovers its whole remaining behavior. Two words suffice for the example button, storing its current display and its next routing choice. The screen alone cannot distinguish the two possible choices. For any enumeration of single-button behaviors there is a live behavior that differs from entry `n` after `n` clicks. Even a one-event limit can defeat a universal decoder when the input itself can carry an arbitrary packet. These constructive obstructions give the compiler a concrete obligation for every supported source form. [Archiving theorem and diagonal arguments](cubical/InteractionArchive.agda)
-
-Running independent residents side by side exposes both offers. An addressed event advances one continuation, and opposite independent deliveries commute. A general joint resident can listen to the right port and change the left view. Running it twice with one port silent constructs candidate local programs. They recover the joint behavior exactly when their interleaving agrees with it. The distinction also appears in evidence: two copies of a fixed parallel screen admit a joint identification whose left display makes one circle turn after a right click. No pair of identifications of the local programs induces that path. Thus separating the programs and separating a proof about how they were transported are two obligations. [Local reconstruction and the winding obstruction](cubical/InteractionLocality.agda)
-
-A generated event in the host enters the next FIFO batch. Two source changes delivered separately can cause an intermediate patch. The certified feed-forward evaluator offers an atomic turn on a typed acyclic graph, with both patches available where they meet. In its equality lamp, incrementing two equal counters together leaves the lamp lit. Two observable turns switch it off and on. A separate theorem closes guarded recursive callbacks, including a capture inside a multi-event callback. Comparing a queued execution to an atomic one requires choosing which intermediate cuts the observer may see. [Incremental graph and cache semantics](INCREMENTAL-VIEWS.md) · [Guarded callbacks](cubical/InteractionFeedback.agda) · [Host delivery contract](REACTIVE-PORTS.md)
-
-The Cubical carrier admits higher values such as wires, live components and endpoint identifications. The host currently encodes a finite vocabulary of processes, payloads and route handles. The native checker can decide delivery to a slot and a separate CakeML observer can carry its suspended program over these ports. For finite machines with state-dependent offers, the shipped CakeML worker compiles a source process and a stack of first-class wires into a single process. Its replay operation checks every reaction against its offer and its receiving cut. Covering arbitrary dependent Cubical machines and proof-bearing callbacks remains open. [Source-authored dispatch](examples/mounted_dispatch.py) · [Native compiler and replay](cake/interactionResidentWorker) Typed local names also need an ownership discipline before delegating a wire can transfer an exclusive right. [Checked observer](RESIDENT-EXPERIMENTS.md) · [Quoting and reopening contextual code](CONTEXTUAL-QUOTATION.md)
-
-Two constructors already have a compositional implementation in the source model. Mounting a process on a wire stores its private world, its process register, and its routing register. Joining two wires stores their intermediate world and both routing registers. The compiled transitions implement the semantic attachment and composition through all future interactions. Codecs for the constituents assemble into a decoder for the mounted process: reading its private world determines how to read both dependent registers. For any admitted event history, that decoder opens a packet realizing the actual suspended composite. The theorem takes concrete component codes and codecs as inputs. [Compilation and capture of composed residents](cubical/InteractionCompilation.agda)
-
-When a chronoport adds a new event to a live surface, a wire can run a resident program to obtain a reconstruction. The adapter exposes an offer before recurring, so each reaction makes observable progress even if its repair takes arbitrarily many interactions. Old events resume immediately. A new event reaches a world indexed by that exact case, where the donor must return an old answer and grounds for choosing it. A screenshot taken during the conversation retains the unfinished repair and the original continuation. If the obligation strengthens in transit, the space of ways to reuse a particular old receipt is equivalent to the extra evidence required over that receipt, including its original proof. A donor that supplies it resumes the original resident on the certified answer. [Live handlers, capture, and exact evidence for growth](cubical/InteractionHandler.agda)
-
-Two growing interfaces can owe evidence at the same time. Installing their adapters one after the other or compiling them into a single resident gives the same live behavior after every future event. A capture during the outer donor conversation reopens with both adapters' remaining work. Distinct repair histories can return the same answer and private memories. In the worked example a direct authorization and a delegated authorization ending three replies later agree on the next resident. Keeping the repair receipt lets the recipient distinguish how it got there. [Fusion and reopening](cubical/InteractionHandlerFusion.agda) · [Nested donor example](cubical/InteractionHandlerFusionExample.agda)
-
-## A proof carried by a changing interface
-
-Take a parked return, fix its reached journal, and change the operation's reply family. At the source level the question is which *extensions of this particular return* exist. For an ordered extension that preserves the old cases, the fiber over the original return is equivalent to the evidence for its added cases. Keeping the original return fixes its path and all its old evidence. If two labels demand the same atomic fact, sharing a single payment models arbitrary evidence for the two positions uniformly only when the atomic evidence is propositional. [Finite families and the extension theorem](cubical/InternalOperationFiniteFamily.agda)
-
-The executable ground language describes each case by its label, guard, root, question and expected answer. The last three expressions may read the actual nested journal. A receiver at a parked return can compute its active cases, check which ones its standing facts or cut-local certificates cover, and expose what it still needs to a subscriber. Edits refer to an exact receiver, image, edition and observation. Two owners holding identical rows can have different obligations after the next edit. [Current-cut credit](hol/scopedDebtCreditScript.sml) · [Observer and native protocol](SCOPED-INTERACTIONS.md)
-
-A receiving proof rule can name the prior theorem and map every position in an old menu to an equal alternative in a new menu. The map acts forward on a recorded membership choice. It acts backward on the assumptions under which this receiver accepts the choice. Candle checks both transformations and produces a closed theorem in the receiving scope. HOL4 proves the position maps compose even with duplicate alternatives. The destination can retain an old proof across a rename, permutation, or enlargement of a menu; at an uncovered case it can issue a fresh request. The trusted vat still checks the live call and return grants before it admits payment. [Map composition](hol/commonWitnessTableMapScript.sml) · [Parametric acceptance](hol/commonWitnessInterpretationScript.sml) · [Reopen the transported proof](examples/scoped_ground_row_map.py)
-
-The code that crosses the wire here is a finite descriptor and a bounded proof graph. The general Cubical construction permits higher evidence and dependent closures. HOL4 connects the finite language to the CakeML operations, and Candle checks the concrete certificate. The general higher interpretation currently has a separate formalization from those two executable proof boundaries. [Source and execution boundary](INTERNAL-OPERATIONS.md)
-
-## Build
-
-Use the HOL4 and CakeML settings in the [repository build instructions](README.md#recheck-the-proof-and-compiler-boundaries). Set `AGDA` to Agda 2.8.0 and `CUBICAL_DIR` to the cubical v0.9 source directory (or register that library locally). `make metatheory` checks all HOL4 theories, checks the CakeML translation against the shipped compiler input, and checks the safe cubical modules. The public ground checker runs with the packaged native worker through `python3 -m calculus.check`.
-
-The four-sort induction is the expensive cold step. On the development host Agda reached about 31 GB RSS while checking `PurePresentation.agda`. Keeping its compiled interface makes subsequent changes to handlers and models substantially cheaper. The combined initiality theorem checked with a 4 GiB heap limit against the cached pure proof.
+Pins and commands are in the [README](README.md#check-it). The build of the tree at `1392cbf` and the check of this branch are recorded in [records/BUILD.md](records/BUILD.md).
