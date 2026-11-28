@@ -3,7 +3,7 @@ from calculus.check import check
 from calculus.conversion import conversion_packet
 from calculus.notation import fields, nat, sequence
 from calculus.requests import growth_branch
-from . import conversion_replies, growing_requests as growth, json_words
+from . import conversion_evidence, conversion_replies, growing_requests as growth, json_words
 from .capsule_store import digest, first_event, packed
 from .language import decimal_integer, decimal_text
 
@@ -161,9 +161,16 @@ def tick(store, branch, state):
     if state["completed"] is not None:
         return dict(state["completed"], duplicate=True)
     cut = growth.current_cut(store)
-    decision = check(judgment(state, cut["facts"]), kernel=store.kernel)
+    facts, proofs = conversion_evidence.effective(store, branch, state, cut)
+    decision = check(judgment(state, facts), kernel=store.kernel)
     status = decision["status"]
     result = dict(decision, op="conversion-" + status, cut_version=cut["version"], duplicate=False)
+    if proofs:
+        result["fact_proofs"] = proofs
+    if status == "missing-facts":
+        q = conversion_evidence.outstanding(store, branch, state, cut, result["missing_facts"])
+        if q is not None:
+            return dict(result, op="ask-fact", question=q)
     if status == "awaiting":
         case = result["missing"][0]
         pin = next((p for p in state["providers"] if p["case"] == case), None)
@@ -241,13 +248,15 @@ def handle(store, branch, state, req):
         if op == "tick":
             return dict(state["completed"], duplicate=True)
         raise ValueError("unknown conversion source operation")
+    if op == "set-conversion-proof-rule":
+        return conversion_evidence.configure(store, branch, state, req)
     if op == "conversion-origin":
         origin = state["origin"]
         return store.one("SELECT archive FROM conversion_archives WHERE world=? AND root=?",
                          decimal_text(origin["world"]), decimal_text(origin["root"]))
     if op in ("deliver-callback", "deliver-flight"):
         return deliver(store, branch, state, op.removeprefix("deliver-"), req["reply"])
-    if op in ("tick", "callback-question", "flight-question"):
+    if op in ("tick", "callback-question", "flight-question", "fact-question"):
         result = tick(store, branch, state)
         if op != "tick" and result["op"] != "ask-" + op.removesuffix("-question"):
             raise ValueError("conversion is not issuing that question")

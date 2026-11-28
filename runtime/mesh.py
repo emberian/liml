@@ -54,7 +54,8 @@ class Mesh:
                 "deliver-capsule", "answer-capsule", "recall-capsule",
                 "seal-capsule", "install-capsule", "seal-conversion", "install-conversion",
                 "seal-script", "install-script",
-                "deliver-flight", "answer-flight", "recall-flight"):
+                "deliver-flight", "answer-flight", "recall-flight",
+                "deliver-fact", "answer-fact", "recall-fact"):
             raise ValueError("use the mesh to route private member operations")
         return self._send(world, request)
 
@@ -113,6 +114,14 @@ class Mesh:
     def receive_capsule_query(self, ticket):
         """Deliver the issued reply against the capsule owner's current cut."""
         return self._receive_offer(ticket, "capsule")
+
+    def send_conversion_fact(self, world, branch):
+        """Request a Candle proof for a live conversion obligation."""
+        return self._send_offer(world, branch, "fact")
+
+    def receive_conversion_fact(self, ticket):
+        """Recheck the donor's issued proof at the custodian's current cut."""
+        return self._receive_offer(ticket, "fact")
 
     def send_conversion_reply(self, world, branch):
         """Obtain the concrete reply to a request issued by a conversion resident."""
@@ -214,6 +223,10 @@ def main():
                     value = mesh.send_capsule_query(request["world"], request["branch"])
                 elif op == "receive-capsule-query":
                     value = mesh.receive_capsule_query(request["ticket"])
+                elif op == "send-conversion-fact":
+                    value = mesh.send_conversion_fact(request["world"], request["branch"])
+                elif op == "receive-conversion-fact":
+                    value = mesh.receive_conversion_fact(request["ticket"])
                 elif op == "send-conversion-reply":
                     value = mesh.send_conversion_reply(request["world"], request["branch"])
                 elif op == "receive-conversion-reply":

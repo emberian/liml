@@ -6,7 +6,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import capsule_evidence, capsule_store, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
+from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
 from . import script_store
 
 
@@ -315,7 +315,7 @@ class Store:
             return foliation_store.publish_history(self, req)
         if op == "publish-witnesses":
             return hole_provider.publish(self, req["root"], req["candidates"])
-        if op == "recall-witness":
+        if op in ("recall-witness", "recall-fact"):
             return hole_provider.recall(self, req["caller"], req["branch"], req["slot"])
         if op == "target":
             return foliation_store.target(self, req["key"])
@@ -437,11 +437,13 @@ class Store:
     def turn(self, req):
         if not isinstance(req, dict) or not isinstance(req.get("op"), str):
             raise ValueError("expected a request object")
-        if req["op"] == "answer-witness":
+        if req["op"] in ("answer-witness", "answer-fact"):
             return hole_provider.answer(self, req["question"])
+        if req["op"] == "deliver-fact":
+            return conversion_evidence.receive(self, language.decimal_text(nat(req["branch"])), req["reply"])
         if req["op"] == "deliver-witness":
             return guarded_holes.deliver(self, language.decimal_text(nat(req["branch"])), req["reply"])
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-callback", "recall-capsule", "recall-flight", "conversion-origin", "capsule-origin", "escrow-ledger")):
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "conversion-origin", "capsule-origin", "escrow-ledger")):
             result = self.dispatch(req)
         if req["op"] == "tick" and result["op"] == "compose-witness":
             # The issued local job is durable. Replaying a Candle certificate
