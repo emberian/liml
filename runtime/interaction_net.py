@@ -88,6 +88,14 @@ def signature(op, options):
         if op == "hold":
             return {"value": feed}, protocol(feed[0])
         return {"value": feed}, feed
+    if op == "demand" and set(options) == {"provider", "listeners", "kind", "mode"}:
+        listeners = options["listeners"]
+        if (not identifier(options["provider"]) or not isinstance(listeners, (list, tuple))
+                or not listeners or not all(identifier(x) and x != "value" for x in listeners)
+                or len(set(listeners)) != len(listeners)):
+            raise Refused("demand needs a provider and distinct named interest inputs")
+        data = protocol(options["kind"], options["mode"])
+        return {"value": data, **{s: protocol("bool") for s in listeners}}, data
     if op == "resident" and set(options) == {"resident", "wires", "entry"}:
         return {"signal": protocol("words"), "event": protocol("words", "event")}, protocol("words")
     if op == "lookup" and set(options) == {"kind", "result_kind", "rows"}:
@@ -197,6 +205,7 @@ class InteractionNet:
         self._permit = permit
         self._machine = machine
         self._residents = {}
+        self._demands = {}
         self._ticket_origins = {}
         self._ports = {}
         self._folds = {}
@@ -211,7 +220,11 @@ class InteractionNet:
             raise Refused("choose a fresh port name")
         inputs, output = signature(op, options)
         port = Port(op, deepcopy(options), *output, {s: Slot(*t) for s, t in inputs.items()})
-        if op == "resident":
+        if op == "demand":
+            if self.protocol(options["provider"]) != (port.kind, port.mode):
+                raise Refused("demand provider protocol mismatch")
+            self._demands[name] = port
+        elif op == "resident":
             if not callable(self._machine):
                 raise Refused("installing a resident requires a machine worker")
             machine = interaction_machine.Mounted.install(name, options, self._machine)
@@ -227,6 +240,44 @@ class InteractionNet:
             port.revision = 1
         self._ports[name] = port
         return name
+
+    def demand(self, name, provider, *, listeners):
+        """A shared, typed boundary. Accepted Boolean interest opens its data route."""
+        kind, mode = self.protocol(provider)
+        return self.node(name, "demand", provider=provider, listeners=listeners,
+                         kind=kind, mode=mode)
+
+    def _wanted(self, name, update=None):
+        gate = self._demands[name]
+        for listener in gate.options["listeners"]:
+            if update is not None and listener == update[0]:
+                interested = update[1] is True  # control delivery already passed admission
+            else:
+                binding = self._slot(name, listener)
+                route = self.route(name, listener)
+                interested = binding.value is True and route is not None and self._permit(route) is True
+            if interested:
+                data = self.route(name) or Route(gate.options["provider"], name, "value",
+                                                 gate.slots["value"].epoch + 1, self.origin)
+                return self._permit(data) is True
+        return False
+
+    def _set_interest(self, name, wanted):
+        port = self._demands[name]
+        route = self.route(name)
+        if wanted and route is None:
+            self._rebind(port.options["provider"], name, "value")
+        elif not wanted and route is not None:
+            self._rebind(None, name, "value")
+            if port.mode == "signal":
+                self._emit(name, None)
+
+    def recheck_interest(self, name):
+        """Use after a policy change while idle. Fork and restore also recheck leases."""
+        if name not in self._demands:
+            raise Refused("unknown demand boundary")
+        self._set_interest(name, self._wanted(name))
+        return self.route(name)
 
     def mount(self, name, resident, *, wires=(), entry=0):
         """Compile a guarded process and private wire stack into a live graph node."""
@@ -330,6 +381,8 @@ class InteractionNet:
         return route
 
     def connect(self, provider, sink, slot="value"):
+        if sink in self._demands and slot == "value":
+            raise Refused("demand controls its own data binding")
         binding = self._slot(sink, slot)
         if self.protocol(provider) != (binding.kind, binding.mode):
             raise Refused("route endpoints have different payload types")
@@ -338,6 +391,8 @@ class InteractionNet:
         return route
 
     def disconnect(self, sink, slot="value"):
+        if sink in self._demands and slot == "value":
+            raise Refused("demand controls its own data binding")
         self._rebind(None, sink, slot)
         self._compute(sink, slot)
 
@@ -355,6 +410,12 @@ class InteractionNet:
     def _compute(self, name, changed, *, occurrence=False):
         port = self._ports[name]
         data = port.slots
+        if port.op == "demand":
+            if changed == "value":
+                self._emit(name, data["value"].value)
+            else:
+                self.recheck_interest(name)
+            return
         if port.op == "resident":
             # Connecting, withdrawing or changing the input alone never executes
             # the machine. Only an admitted addressed message can advance it.
@@ -402,11 +463,21 @@ class InteractionNet:
             occurrence = slot.mode == "event"
             react = occurrence or slot.value != event.value
             try:
-                allowed = bound == r and self._permit(r) is True
+                gate = self._demands.get(r.sink)
+                demand_change = None
+                if gate is not None and r.slot == "value" and bound == r:
+                    allowed = self._wanted(r.sink)
+                    if not allowed:
+                        self._set_interest(r.sink, False)
+                        bound = None
+                else:
+                    allowed = bound == r and self._permit(r) is True
                 decision = self._admission(bound, r, allowed, slot.cursor, event.cursor, react)
                 if (type(decision) is not int or decision not in (0, 1, 2)
                         or not allowed and decision != 0):
                     raise Refused("invalid routing decision")
+                if gate is not None and r.slot != "value" and decision:
+                    demand_change = self._wanted(r.sink, (r.slot, event.value))
                 advanced = False
                 machine = self._residents.get(r.sink)
                 if machine is not None and decision == 2:
@@ -420,6 +491,9 @@ class InteractionNet:
                 slot.cursor = event.cursor
                 if decision == 2:
                     slot.value = event.value
+                if demand_change is not None:
+                    self._set_interest(r.sink, demand_change)
+                elif decision == 2:
                     if advanced:
                         self._ticket_origins[r.sink] = self.origin
                         self._emit(r.sink, machine.ticket(self.origin))
@@ -509,6 +583,12 @@ class InteractionNet:
                 expected.remove(r)
             if expected:
                 raise Refused("incomplete saved subscriptions")
+            for name, gate in net._demands.items():
+                provider = gate.options["provider"]
+                binding = net.route(name)
+                if (net.protocol(provider) != (gate.kind, gate.mode)
+                        or binding is not None and binding.provider != provider):
+                    raise Refused("invalid demand provider or saved data binding")
             for row in data["queue"]:
                 r = Route(**row["route"])
                 net.reply(r, row["cursor"], read(net._port(r.provider).kind, row["value"]))
@@ -516,6 +596,8 @@ class InteractionNet:
                 if net._port(patch["view"]).op != "view":
                     raise Refused("invalid pending view patch")
                 net._patches.append({"view": patch["view"], "value": read("text", patch["value"])})
+            for name in net._demands:
+                net.recheck_interest(name)
         except (KeyError, AttributeError, TypeError) as error:
             raise Refused("malformed interaction image") from error
         return net
