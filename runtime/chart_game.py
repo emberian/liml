@@ -236,9 +236,12 @@ def check_loss_report(states, charts, certificate):
 
 def solve(kernel, states, charts):
     """Validate the synthesis against the compiled HOL4 game certificate checker."""
-    from .chart_safety_native import check_native
+    from .chart_safety_native import ChartSafetyWorker, check_native
     result = analyze(states, charts)
-    if not check_native(states, charts, result):
+    # The vat's scalar kernel and its chart-game checker have separate protocols.
+    checked = (kernel.check(states, charts, result) if isinstance(kernel, ChartSafetyWorker)
+               else check_native(states, charts, result))
+    if not checked:
         raise ValueError("the native chart safety checker rejected the synthesized certificate")
     if not check_loss_report(states, charts, result):
         raise ValueError("the chart game refusal report did not replay")
