@@ -81,3 +81,16 @@ module Chain {w₀ c₀ r₀ w₁ c₁ r₁ w₂ c₂ r₂ w₃ c₃ r₃ s t u}
       carry : ∀ {v} (Q : Flat → Type v) (h : Left) →
         Q (left-flat .fst h) → Q (right-flat .fst (associate .fst h))
       carry Q h = subst Q (sym (preserves h))
+
+      -- Recover the entries with the two actual binary factorizations.
+      read-left : (h : Left) → left-flat .fst h ≡
+        (let γ , both , last = outerL .fst h
+             β , first , middle = InnerL.factor n d e α γ .fst both
+         in β , γ , first , middle , last)
+      read-left _ = refl
+
+      read-right : (h : Right) → right-flat .fst h ≡
+        (let β , first , both = outerR .fst h
+             γ , middle , last = InnerR.factor n e f β δ .fst both
+         in β , γ , first , middle , last)
+      read-right _ = refl
