@@ -238,3 +238,167 @@ Theorem soa_observed_allocation:
          else SOME(s,names)
 Proof metis_tac[soa_conditional_mint,soa_test_cell_returns,combinTheory.K_THM]
 QED
+
+Theorem soa_published_declared:
+  soa_declared (soa_publish s i A B) (soa_mint s i A B)
+Proof simp[soa_declared_def,soa_publish_def,soa_mint_def,sod_signature_def]
+QED
+
+(* Both occurrences refer to the newly evaluated declaration in the same
+   lexical slot. On the false branch neither counter nor binding changes. *)
+Theorem soa_observed_installation:
+  let opid = soa_mint s i A B; published = soa_publish s i A B;
+      b = soa_binding published i opid in
+  soa_run (K T) (K T) (soa_native so_terms [if bit then 1 else 0] [] []) i names s
+    (SOAChoose soa_test_cell
+      (SOALet alias A B (SOAInstall alias alias pre post links body SOADone)) SOADone) =
+  if bit then SOME (soa_install published i opid pre post links body,
+                    (alias,SOACall b)::(alias,SOADecl opid)::names)
+         else SOME (s,names)
+Proof
+  Cases_on `bit` >> simp[soa_run_def,soa_native_def,
+    SIMP_RULE (srw_ss()) [] (Q.INST [`bit` |-> `T`] soa_test_cell_returns),
+    SIMP_RULE (srw_ss()) [] (Q.INST [`bit` |-> `F`] soa_test_cell_returns),
+    ALOOKUP_def,soa_published_declared]
+QED
+
+Definition soa_retired_def:
+  soa_retired s i opid e <=>
+    e < s.nextEpoch i /\ !h. s.serving i opid = SOME h ==> sod_bound h <> SODBinding opid i e
+End
+Theorem soa_epoch_retired:
+  s.serving i opid = SOME h /\ sod_bound h = SODBinding opid i e /\ soa_wf s ==>
+  soa_retired (soa_unbind s i opid) i opid e /\
+  soa_retired (soa_install s i opid pre post links body) i opid e
+Proof
+  strip_tac >>
+  `?k. sod_bound h = SODBinding opid i k /\ k < s.nextEpoch i` by metis_tac[soa_wf_def] >>
+  `e < s.nextEpoch i` by gvs[] >>
+  simp[soa_retired_def,soa_unbind_def,soa_install_def,soa_binding_def,sod_bound_def] >>
+  decide_tac
+QED
+Theorem soa_retired_step:
+  soa_retired s i opid e /\ soa_step s t ==> soa_retired t i opid e
+Proof
+  rw[soa_step_def] >>
+  gvs[soa_retired_def,soa_publish_def,soa_install_def,soa_drop_def,soa_unbind_def] >>
+  rpt strip_tac >> gvs[AllCaseEqs(),soa_binding_def,sod_bound_def] >>
+  BasicProvers.every_case_tac >> gvs[soa_binding_def,sod_bound_def] >> res_tac >> decide_tac
+QED
+Theorem soa_retired_forever:
+  soa_retired s i opid e /\ RTC soa_step s t ==> soa_retired t i opid e
+Proof
+  `!u v. soa_retired u i opid e /\ RTC soa_step u v ==> soa_retired v i opid e`
+    by (ho_match_mp_tac RTC_lifts_invariants >> metis_tac[soa_retired_step]) >>
+  metis_tac[]
+QED
+Theorem soa_retired_no_replay:
+  soa_retired s i opid e /\ RTC soa_step s t ==>
+  ~sod_open route (soa_cut t ambient) stack caller names alias A B arg (SODBinding opid i e) h past q out
+Proof
+  strip_tac >> drule_all soa_retired_forever >>
+  simp[soa_retired_def,sod_open_def,sod_live_def,soa_cut_def,sod_site_def,sod_name_def] >>
+  metis_tac[]
+QED
+
+Definition soa_withdrawn_def:
+  soa_withdrawn s opid <=> soa_wf s /\ ~s.offered opid /\ IS_SOME (s.catalog (sod_method opid))
+End
+Theorem soa_withdraw_step:
+  soa_withdrawn s opid /\ soa_step s t ==> soa_withdrawn t opid
+Proof
+  strip_tac >>
+  `soa_wf s /\ ~s.offered opid /\ ?ab. s.catalog (sod_method opid) = SOME ab`
+    by fs[soa_withdrawn_def,IS_SOME_EXISTS] >>
+  `soa_wf t /\ t.catalog (sod_method opid) = SOME ab` by metis_tac[soa_step_wf,soa_catalog_step] >>
+  simp[soa_withdrawn_def] >> gvs[soa_step_def,soa_publish_def,soa_install_def,soa_drop_def,soa_unbind_def] >>
+  metis_tac[soa_fresh,NOT_SOME_NONE]
+QED
+Theorem soa_withdrawn_forever:
+  soa_wf s /\ soa_declared s opid /\ RTC soa_step (soa_drop s opid) t ==> ~soa_declared t opid
+Proof
+  `!u v. soa_withdrawn u opid /\ RTC soa_step u v ==> soa_withdrawn v opid` by
+    (ho_match_mp_tac RTC_lifts_invariants >> metis_tac[soa_withdraw_step]) >>
+  strip_tac >>
+  `soa_withdrawn (soa_drop s opid) opid` by
+    (fs[soa_withdrawn_def,soa_wf_def,soa_declared_def,soa_drop_def] >> metis_tac[]) >>
+  metis_tac[soa_withdrawn_def,soa_declared_def]
+QED
+
+(* A declaration shadowing an older callable name hides that binding.
+   Dispatch receives only the callable part of the present lexical scope. *)
+Definition soa_links_def:
+  soa_links [] = [] /\
+  soa_links ((k,SOADecl opid)::xs) = ADELKEY k (soa_links xs) /\
+  soa_links ((k,SOACall b)::xs) = (k,b)::soa_links xs
+End
+Theorem soa_links_lookup:
+  !names. ALOOKUP (soa_links names) k = SOME b <=> ALOOKUP names k = SOME (SOACall b)
+Proof
+  Induct >> simp[soa_links_def,ALOOKUP_def] >> gen_tac >> PairCases_on `h` >>
+  Cases_on `h1` >> simp[soa_links_def,ALOOKUP_ADELKEY,ALOOKUP_def] >> rw[]
+QED
+
+(* A routed computation can supply the guard as well. The claimed bit
+   must be the result of the exact checked receipt tree and journal.
+   cuts s describes the cuts actually served during this execution. *)
+Definition soa_receipted_def:
+  soa_receipted eval route admit cuts caller cells rows evidence s names test =
+    case evidence s names test of NONE => NONE | SOME (bit,receipts,journal) =>
+      if sod_exec eval route admit (cuts s) [] caller (soa_links names) cells rows test
+                  SOBool (if bit then 1 else 0) receipts journal
+      then SOME bit else NONE
+End
+Theorem soa_receipted_exact:
+  soa_receipted eval route admit cuts caller cells rows evidence s names test = SOME bit <=>
+  ?receipts journal. evidence s names test = SOME(bit,receipts,journal) /\
+    sod_exec eval route admit (cuts s) [] caller (soa_links names) cells rows test
+             SOBool (if bit then 1 else 0) receipts journal
+Proof simp[soa_receipted_def,AllCaseEqs(),EXISTS_PROD] >> metis_tac[]
+QED
+Theorem soa_allocate_after_dispatch:
+  evidence s names test = SOME(bit,receipts,journal) /\
+  sod_exec eval route admit (cuts s) [] caller (soa_links names) cells rows test
+           SOBool (if bit then 1 else 0) receipts journal /\ grant (soa_mint s caller A B) ==>
+  soa_run grant allow (soa_receipted eval route admit cuts caller cells rows evidence)
+    caller names s (SOAChoose test (SOALet alias A B SOADone) SOADone) =
+    if bit then SOME (soa_publish s caller A B,(alias,SOADecl (soa_mint s caller A B))::names)
+           else SOME(s,names)
+Proof Cases_on `bit` >> simp[soa_run_def,soa_receipted_def]
+QED
+
+Theorem soa_counters_step:
+  soa_step s t ==> s.nextName i <= t.nextName i /\ s.nextEpoch i <= t.nextEpoch i
+Proof rw[soa_step_def] >> simp[soa_publish_def,soa_install_def,soa_drop_def,soa_unbind_def] >>
+      BasicProvers.every_case_tac >> simp[]
+QED
+Theorem soa_counters_monotone:
+  !s t. RTC soa_step s t ==> s.nextName i <= t.nextName i /\ s.nextEpoch i <= t.nextEpoch i
+Proof ho_match_mp_tac RTC_INDUCT >> simp[] >> metis_tac[soa_counters_step,LESS_EQ_TRANS]
+QED
+
+Theorem soa_sibling_declarations:
+  i <> j ==>
+  let a = soa_mint s i A B; b = soa_mint s j C D;
+      both = soa_publish (soa_publish s i A B) j C D in
+  sod_method a <> sod_method b /\ soa_declared both a /\ soa_declared both b
+Proof simp[soa_mint_def,soa_publish_def,soa_declared_def,sod_generative,sod_signature_def] >>
+      metis_tac[]
+QED
+
+(* A grant for this binding and its actual outbound route suffices to open
+   the freshly installed handler. No prior rows or stacked obligations are
+   needed for this first performance. *)
+Theorem soa_open_minted:
+  let opid = soa_mint s i A B; pub = soa_publish s i A B; b = soa_binding pub i opid;
+      ready = soa_install pub i opid pre post links body;
+      q = sod_question caller (ambient.serial caller) b arg in
+  ambient.knows caller b /\ ambient.allowed F caller i b /\
+  ambient.channels F caller i = SOME r /\ ambient.permitted r /\ ambient.prior r = NONE ==>
+  sod_open sod_event (soa_cut ready ambient) [] caller ((alias,b)::names) alias A B arg b
+    (SODHandler b pre post links body) [] q (SODTransit caller i r n (sod_packet q []))
+Proof
+  simp[sod_open_def,sod_routed_exact,sod_suspended_def,sod_share_def,sod_rows_def,ALOOKUP_def,
+       soa_cut_def,sod_live_def,soa_binding_def,soa_publish_def,soa_install_def,
+       soa_mint_def,soa_declared_def,sod_name_def,sod_site_def,sod_bound_def,sod_signature_def]
+QED
