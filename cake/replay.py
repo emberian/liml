@@ -29,6 +29,8 @@ PROGRAMS = {
     "chartSafetyWorker": ("chartSafety.sexp", "chartSafety", "interactionNetHarness.cml", "val inet_wire = csw_wire;"),
     "clockPartitionWorker": ("clockPartition.sexp", "clockPartition",
                              "interactionNetHarness.cml", "val inet_wire = pcp_wire;"),
+    "clockMergeWorker": ("clockMerge.sexp", "clockMerge",
+                         "interactionNetHarness.cml", "val inet_wire = pcm_wire;"),
     "circleTransportWorker": ("circleTransport.sexp", "circleTransport",
                               "interactionNetHarness.cml", "val inet_wire = ct_wire;"),
 }
