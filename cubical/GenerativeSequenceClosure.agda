@@ -6,7 +6,7 @@ import GenerativeTelescope as G
 import GenerativeSequencePacket
 
 -- Reuse the original packet/archive implementation for a resident with
--- arbitrary checked inspection trees and any number of outstanding turns.
+-- arbitrary checked inspection trees and arbitrarily many subsequent turns.
 module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type ℓ) where
   private module Seq = GenerativeSequencePacket.Model Addr K T Answers using (module Ports; module Sem; module Installed)
 

@@ -80,6 +80,23 @@ A screenshot retains its actual prefix and the path of its residual through late
 
 The word receiver above is a Cubical definition with decidable admission. Native execution of the entire word format requires a lowering that preserves its two fresh output bindings per turn. The existing CakeML service consumes a single four-selector plan, and opcode 27 offers repeated numeric method reads. [Single-frame service](cake/generativeFrameServiceTranslationScript.sml) · [Method worker](cake/methodWorkerExecutionScript.sml)
 
+## One image can return or issue another ordinary demand
+
+The branching calculus gives each inspection arm its own continuation. A leaf can return a paid result immediately, or enter a new ordinary demand with the selected address and ticket in scope. Each independent arriving reply pays the family of its own request. The earlier sequence calculus embeds with equality of its complete open program. Counting ordinary arrivals proves a strict increase in what authors can express. Every old sequence issues its structural length on every successful play, regardless of scope, warrants or method installation. [Source and substitution](cubical/GenerativeBranchSource.agda) · [Evaluator](cubical/GenerativeBranchRun.agda) · [Embedding](cubical/GenerativeBranchEmbedding.agda) · [Depth theorem](cubical/GenerativeBranchDepth.agda)
+
+A 38-word image asks the left address for a unit token carrying Boolean evidence. After a permitted read of that evidence, its two histories reach the same physical cut. The machine exposes different next actions.
+
+| First reply warrant | Action after the read | Terminal physical cut | Terminal paid result |
+|---|---|---|---|
+| True | Return immediately | False | True address, unit warrant |
+| False | Ask the left address again | False | False address, independently arriving Boolean warrant |
+
+Every successful check of the literal words has these futures. Their ordinary-call counts are one and two. The argument ranges over complete plays and rules out an equivalent fixed-length sequence even in another lexical scope. [38-word image and receive theorem](cubical/GenerativeBranchWordImage.agda) · [Dependent results and separation](cubical/GenerativeBranchRouting.agda)
+
+Growing the first reply fiber by identifying its two old replies at one new case creates an impossible obligation. Their continuation spaces are equivalent to Boolean and unit respectively. Any regraft that agreed with both old cases on the seam would give an equivalence between those spaces. This obstruction survives fresh independent verification of the normalized packet and every additional portable-archive clock. [Growth obstruction](cubical/GenerativeBranchMerge.agda) · [Physical packet agreement](cubical/GenerativeBranchPacketAgreement.agda)
+
+A vat can also reopen a screenshot after any finite number of events, including in a deeply chosen block. It checks the same words, supplies a path of paid environments and its physical clock, and recovers the reached cut, residual program and every compatible future. A predicate may depend on both the full run and the proof that its prefix equals the captured history. [Historical completion equivalence](cubical/PortableHistory.agda) · [Word-level screenshot](cubical/GenerativeBranchScreenshot.agda)
+
 ## Related constructions and open boundaries
 
 | Construction | What can be inspected |

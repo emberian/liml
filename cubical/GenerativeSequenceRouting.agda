@@ -54,7 +54,7 @@ right-out : (u : Unit) → Run.observation program (right-play u) ≡ (true , tr
 right-out tt = refl
 
 -- Equal final cuts do not determine equal callback results. Even after
--- the Fst request and authorized read have run, either new reply is live.
+-- the first request and authorized read have run, either new reply is live.
 independent : P.value program (left-play false) ≡ P.value program (left-play true) → ⊥
 independent p = false≢true (cong read p)
   where
