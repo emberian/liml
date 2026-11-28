@@ -12,6 +12,7 @@ import InteractionMachine as I
 import ResidentProtocol as RP
 import InteractionFoliationClock as Clock
 import InteractionFoliationRecovery as Recovery
+import InteractionFoliation as Editing
 
 -- The draft is editable between selection and confirmation. One branch
 -- grants a two-way confirmation, whereas the other only admits acknowledge.
@@ -184,3 +185,19 @@ old-denial-replays = tt , refl
 
 old-consent-rejected : ¬ Replay other false
 old-consent-rejected p = false≢true (snd p)
+
+-- Every old boundary is in the lobby. Admitting fine-grained editing
+-- creates a genuine counterexample to that saved universal assertion.
+module Edit = Editing.Edits.With.By.At S (λ _ → Unit) two z
+
+draft-is-new : (b : Bool) → Edit.Interior
+draft-is-new b = one b , λ { (k , fits) → cannot-stop b k (cong M.Cut.cut fits) }
+
+module Settled = Edit.Policy (λ h → M.Cut.cut h ≡ lobby)
+
+old-settled : Settled.Old
+old-settled k = cong fst (A.boundary k) ∙ all-boundaries k
+
+cannot-export-settled : ¬ fiber Settled.restrict old-settled
+cannot-export-settled preserved = true≢false
+  (cong phase (fst (Settled.extensions old-settled) preserved (draft-is-new true)))
