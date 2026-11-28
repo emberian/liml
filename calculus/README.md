@@ -42,3 +42,31 @@ python3 -m calculus.run calculus/examples/await-growth.json --carry calculus/exa
 `--carry` executes the authored prefix on every branch, then enters the continuation with the prefix's answer in variable 0. The two histories in this file both return 23 at the same public cut. After the fiber grows, the direct branch parks on ticket 1 and the visiting branch writes 23 using the extra row in its proof journal. Suspended or refused prefixes have no resumption. The default registries for the prefix and continuation are online and offline, respectively.
 
 `calculus.run` evaluates the authored effect program in HOL4 and reports each trace, outcome and final write. These runs exercise the finite dock semantics. The SQLite vats and Candle verifier are exercised separately by the repository's transport example.
+
+## Convert a request key under an observable clock
+
+```sh
+python3 -m calculus.check calculus/examples/convert-request.json
+```
+
+The request has an open key `q + 1`. The destination uses `1 + q`. The checker compares them for every value of `q`, then evaluates the key in the supplied environment. With `q = 12` both name statement 13. The example starts at port 0, crosses two swaps, and returns to port 0. The continuation seals its warrant and its reply at their respective indices, then returns the clock code. The result contains `key = 13`, `port = 0`, `clock_code = 7`, and `value = 7`. Set `suffix` to `[]` and the same continuation returns 1. Both executions use the same evidence table and result type.
+
+A clock has a starting port, the previously carried `prefix`, and the proposed `suffix`. Each step is `"idle"` or `"swap"`. A warrant ticket must be admitted under the pair (port, key), and a reply ticket under (2 + port, key), at both the end of the prefix and the end of the full route. To run the example across a single swap, the destination additionally needs the rows `[1, 13, 41]` and `[3, 13, 23]`. This operation models a caller-supplied fact profile at the two ends of a finite transport.
+
+The continuation’s newest-first telescope contains the reply, the warrant, the code of the entire clock, the live port, then the ambient natural variables. Before entering either let binder, `var 0` has type `Ground(2 + port, key)` and `var 1` has type `Ground(port, key)`. Each let shifts the outer variables by one. The code of an empty clock is 1. Prepending a step doubles the code of the tail and adds 1 for a swap or 0 for an idle. The checked continuation can therefore observe even an idle step or a pair of swaps. [Request semantics](../hol/requestTransportScript.sml)
+
+The optional top-level `schedule` selects what the continuation observes. The default `"exact"` sends the steps in their authored order. With `"exchange"`, the JSON frontend puts idles before swaps within the prefix and within the suffix. Keeping the cut between the two words preserves both ports where evidence is checked. For example, with `["swap", "idle"]` on both sides of the cut, the exact observation has code 21 and the exchange observation has code 26. Both runs go from port 0 through port 1 back to port 0 and need the same four evidence rows. The continuation above returns its observed code in each run.
+
+A prefix or suffix may itself contain a list of words. Use this form to retain cuts from previous transports. For example, in exchange mode the archived prefix `[["swap"], ["idle"]]` has code 5 with an empty suffix. The flat prefix `["swap", "idle"]` is a single block and has code 6. Moving a cut can change what the continuation returns. In exact mode both spellings have code 5.
+
+The wire carries the two chosen words for its prefix and suffix. The clock code in a receipt records their concatenation and omits the boundaries. Keep the authored blocks to recover the original order and cuts on a later transport. This policy identifies binary schedules with the same two counts in each corresponding block. Establishing a homotopy between two source-language reductions additionally requires an independence square for their actions.
+
+## Carry a warrant forward and a reply back
+
+```sh
+python3 -m calculus.check calculus/examples/transport-request.json
+```
+
+`transport-request` takes a warrant held at the source and a reply received at the destination. A swap exchanges the two tickets in each adjacent even/odd pair, and an idle preserves each ticket. The kernel carries the warrant along the suffix and pulls the reply back along it. Admission requires the appropriate warrant and reply in the evidence tables at both ports. The continuation runs in the source context with its returned reply, original warrant, full observed clock, source port and ambient values. The optional `schedule` has the same block semantics as `convert-request`.
+
+In the example, statement 13 travels from port 0 to port 1. Warrant 100 arrives as 101. The destination supplies reply 201, which the continuation receives as 200. It seals the source warrant, then returns the source reply as a value of `Ground(2 + source_port, q + 1)`. The receipt reports `source_warrant = 100`, `warrant = 101`, `source_reply = 200`, `reply = 201`, and `value = 200`. The ticket permutation describes this two-port model. [Ticket transport](../hol/requestTicketMoveScript.sml)

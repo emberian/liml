@@ -7,6 +7,7 @@ of a live turn before resolving them to natural literals for the CakeML worker.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 import os
 from pathlib import Path
 import subprocess
@@ -259,6 +260,19 @@ def witness_reads_at(program, pc):
     return [] if pc == len(instructions) else _witness_reads(instructions[pc])
 
 
+def decimal_integer(text):
+    """Parse the integer token exactly, including long replay clocks."""
+    digits = text.removeprefix("-")
+    if not digits.isascii() or not digits.isdigit():
+        raise ValueError("expected a decimal integer")
+    return int(Decimal(text))
+
+
+def decimal_text(value):
+    """Format an integer exactly without changing Python's decimal digit limit."""
+    return str(Decimal(value)) if type(value) is int else str(value)
+
+
 class NativeKernel:
     def __init__(self, executable=None):
         default = Path(__file__).resolve().parents[1] / "cake" / "vat-worker"
@@ -266,14 +280,14 @@ class NativeKernel:
 
     def packet(self, tokens):
         """Send one natural-list request to the compiled semantic worker."""
-        request = " ".join(map(str, tokens)) + "\n"
+        request = " ".join(map(decimal_text, tokens)) + "\n"
         reply = subprocess.run([self.executable], input=request, text=True, capture_output=True)
         if reply.returncode:
             raise RuntimeError(f"CakeML worker exited {reply.returncode}: {reply.stderr.strip()}")
         fields = reply.stdout.split()
         if not fields or any(not word.isascii() or not word.isdigit() for word in fields):
             raise RuntimeError(f"invalid CakeML response {reply.stdout!r}")
-        return [int(word) for word in fields]
+        return [decimal_integer(word) for word in fields]
 
     def admits(self, question, row):
         """Bind a trusted return to its exact pending question; custody is checked by the host."""

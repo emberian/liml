@@ -1,0 +1,22 @@
+{
+  "op": "convert-request",
+  "environment": [12],
+  "clock": {"start": 0, "prefix": [], "suffix": ["swap", "swap"]},
+  "key": {
+    "from": {"add": [{"var": 0}, {"lit": 1}]},
+    "to": {"add": [{"lit": 1}, {"var": 0}]}
+  },
+  "warrant": 41,
+  "reply": 23,
+  "facts": [[0, 13, 41], [2, 13, 23]],
+  "continuation": {
+    "term": {"let": [
+      {"seal": [{"var": 3}, {"add": [{"var": 4}, {"lit": 1}]}, {"var": 1}]},
+      {"let": [
+        {"seal": [{"add": [{"lit": 2}, {"var": 4}]}, {"add": [{"lit": 1}, {"var": 5}]}, {"var": 1}]},
+        {"var": 4}
+      ]}
+    ]},
+    "type": "Nat"
+  }
+}

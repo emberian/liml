@@ -1,5 +1,7 @@
 """Quoted evidence in a telescope, checked by the native resident-calculus worker."""
+from decimal import Decimal
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -66,12 +68,85 @@ class ResidentCalculusTests(unittest.TestCase):
         data["type"]["ground"][1]["add"][0] = {"lit": 7}
         self.assertFalse(check(data)["accepted"])
 
+    def test_key_conversion_transports_evidence_with_visible_clock(self):
+        data = load(EXAMPLES / "convert-request.json")
+        empty = {**data, "clock": {**data["clock"], "suffix": []}}
+        for doc, code in ((data, 7), (empty, 1)):
+            result = check(doc)
+            self.assertEqual((result["key"], result["port"], result["clock_code"], result["value"]),
+                             (13, 0, code, code))
+
+        crossed = {**data, "clock": {**data["clock"], "suffix": ["swap"]}}
+        # An authorized warrant alone cannot supply the reply at the destination.
+        crossed["facts"] = [*data["facts"], [1, 13, 41]]
+        self.assertFalse(check(crossed)["accepted"])
+        crossed["facts"].append([3, 13, 23])
+        self.assertEqual(check(crossed)["value"], 3)
+
+        # This key agrees at q=12 alone. The conversion is an open judgment.
+        only_here = {**data, "key": {**data["key"], "to": {"lit": 13}},
+                     "continuation": {"term": {"var": 2}, "type": "Nat"}}
+        self.assertFalse(check(only_here)["accepted"])
+
+    def test_exchange_schedule_preserves_the_cut_between_the_words(self):
+        data = load(EXAMPLES / "convert-request.json")
+        data["clock"] = {"start": 0, "prefix": ["swap", "idle"], "suffix": ["swap", "idle"]}
+        data["facts"].extend([[1, 13, 41], [3, 13, 23]])
+        for schedule, code in (("exact", 21), ("exchange", 26)):
+            result = check({**data, "schedule": schedule})
+            self.assertEqual((result["key"], result["port"], result["clock_code"], result["value"]),
+                             (13, 0, code, code))
+            # The warrant at the prefix endpoint is still required in both modes.
+            missing = [row for row in data["facts"] if row != [1, 13, 41]]
+            self.assertFalse(check({**data, "schedule": schedule, "facts": missing})["accepted"])
+
+    def test_swapped_request_moves_warrant_forward_and_pulls_reply_back(self):
+        request = load(EXAMPLES / "transport-request.json")
+        result = check(request)
+        names = ("key", "source_port", "port", "clock_code", "source_warrant",
+                 "warrant", "source_reply", "reply", "value")
+        self.assertEqual(tuple(result[name] for name in names), (13, 0, 1, 3, 100, 101, 200, 201, 200))
+
+        # Keep all the other facts, but try the untransported ticket at one endpoint.
+        for moved, copied in (([1, 13, 101], [1, 13, 100]), ([2, 13, 200], [2, 13, 201])):
+            with self.subTest(ticket=copied):
+                facts = [copied if row == moved else row for row in request["facts"]]
+                self.assertFalse(check({**request, "facts": facts})["accepted"])
+
+    def test_long_clock_survives_library_and_json_round_trip(self):
+        doc = load(EXAMPLES / "convert-request.json")
+        steps = 14285
+        doc["clock"]["suffix"] = ["idle"] * steps
+        expected = 1 << steps
+        limit_before = getattr(sys, "get_int_max_str_digits", lambda: None)()
+        self.assertEqual(check(doc)["clock_code"], expected)
+        self.assertEqual(getattr(sys, "get_int_max_str_digits", lambda: None)(), limit_before)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "long-clock.json"
+            path.write_text(json.dumps(doc))
+            result = subprocess.run([sys.executable, "-m", "calculus.check", str(path)], cwd=ROOT,
+                                    env={**os.environ, "PYTHONINTMAXSTRDIGITS": "640"}, text=True,
+                                    capture_output=True, check=True)
+        output = json.loads(result.stdout, parse_int=lambda text: int(Decimal(text)))
+        self.assertEqual((output["clock_code"], output["value"]), (expected, expected))
+
     def test_surface_distinguishes_bad_input_from_an_uninhabited_judgment(self):
         data = {"op": "check", "context": [], "term": {"var": True}, "type": "Nat"}
         with self.assertRaises(ValueError):
             packet(data)
         data["term"] = {"var": 0}
         self.assertFalse(check(data)["accepted"])
+
+    def test_resuming_exchange_keeps_boundaries_in_archived_prefix(self):
+        data = load(EXAMPLES / "convert-request.json")
+        data["facts"].extend([[1, 13, 41], [3, 13, 23]])
+        data["schedule"] = "exchange"
+        data["clock"] = {"start": 0, "prefix": [["swap"], ["idle"]], "suffix": []}
+        self.assertEqual(check(data)["value"], 5)
+        data["clock"]["prefix"] = ["swap", "idle"]
+        self.assertEqual(check(data)["value"], 6)
+        data["schedule"] = "exact"
+        self.assertEqual(check(data)["value"], 5)
 
 
 if __name__ == "__main__":

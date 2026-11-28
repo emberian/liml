@@ -1,0 +1,26 @@
+{
+  "op": "transport-request",
+  "environment": [12],
+  "clock": {"start": 0, "prefix": [], "suffix": ["swap"]},
+  "key": {
+    "from": {"add": [{"var": 0}, {"lit": 1}]},
+    "to": {"add": [{"lit": 1}, {"var": 0}]}
+  },
+  "warrant": 100,
+  "reply": 201,
+  "facts": [[0, 13, 100], [1, 13, 101], [2, 13, 200], [3, 13, 201]],
+  "continuation": {
+    "term": {"let": [
+      {"seal": [{"var": 3}, {"add": [{"var": 4}, {"lit": 1}]}, {"var": 1}]},
+      {"seal": [
+        {"add": [{"lit": 2}, {"var": 4}]},
+        {"add": [{"lit": 1}, {"var": 5}]},
+        {"var": 1}
+      ]}
+    ]},
+    "type": {"ground": [
+      {"add": [{"lit": 2}, {"var": 3}]},
+      {"add": [{"var": 4}, {"lit": 1}]}
+    ]}
+  }
+}

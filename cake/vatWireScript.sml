@@ -1,7 +1,7 @@
 Theory vatWire
 Ancestors
   liveVat vatTurns vatProgram residentExpr foliationClock fiberEvidence regraftGuard observerRepair
-  commonWitness clockClass witnessFrames witnessTransport calculusWire residentConvertedTyping natFrames list option
+  commonWitness clockClass witnessFrames witnessTransport calculusWire requestConversionWire requestTransport requestTicketMove residentConvertedTyping natFrames list option
 
 (* The socket host and the compiled worker share a tiny natural-list alphabet.
    Histories and trails preserve the order of the HOL datatypes. *)
@@ -327,6 +327,8 @@ Definition vat_wire_def:
         else if cmd = 18 then rc_inst_wire args
         else if cmd = 19 then rc_check_wire_with cv_decide args
         else if cmd = 20 then rc_inst_wire_with rc_run_inst args
+        else if cmd = 21 then rq_wire_with rq_run args
+        else if cmd = 22 then rq_wire_with rq_move args
         else image_wire tokens
 End
 
@@ -353,6 +355,32 @@ Theorem wire_contextual_run:
   vat_wire (20::rc_inst_packet fs D G args t A B) = rc_run_inst fs D G args t A B
 Proof
   simp[vat_wire_def,rc_inst_packet_with]
+QED
+
+Theorem wire_request_transport:
+  vat_wire (21::rq_packet fs vals start prefix suffix lhs rhs warrant reply body B) =
+    rq_run fs vals start prefix suffix lhs rhs warrant reply body B
+Proof
+  simp[vat_wire_def,rq_packet_with]
+QED
+
+Theorem wire_request_malformed:
+  rq_parse args = NONE ==> vat_wire (21::args) = [2]
+Proof
+  simp[vat_wire_def,rq_wire_with_def]
+QED
+
+Theorem wire_request_move:
+  vat_wire (22::rq_packet fs vals start prefix suffix lhs rhs warrant reply body B) =
+    rq_move fs vals start prefix suffix lhs rhs warrant reply body B
+Proof
+  simp[vat_wire_def,rq_packet_with]
+QED
+
+Theorem wire_request_move_malformed:
+  rq_parse args = NONE ==> vat_wire (22::args) = [2]
+Proof
+  simp[vat_wire_def,rq_wire_with_def]
 QED
 
 Theorem split_prefix_append:
@@ -392,7 +420,7 @@ Proof
 QED
 
 Theorem wire_image_compatible:
-  (cmd < 7 \/ 20 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
+  (cmd < 7 \/ 22 < cmd) ==> vat_wire (cmd::args) = image_wire (cmd::args)
 Proof
   rw[vat_wire_def] >> fs[]
 QED

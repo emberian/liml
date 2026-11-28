@@ -1,6 +1,6 @@
 Theory vatTranslation
 Ancestors
-  liveVat vatTurns vatProgram residentExpr residentExecution vatWire std_prelude exportEncoding
+  liveVat vatTurns vatProgram residentExpr residentExecution vatWire requestKeyNormal std_prelude exportEncoding
 Libs
   preamble ml_translatorLib
 
@@ -84,7 +84,32 @@ val _ = map translate [
   (PURE_REWRITE_RULE [pred_fun] residentConversionTheory.cv_support_def), residentConversionTheory.cv_index_equal_def,
   residentConversionTheory.cv_type_equal_def, residentConvertedTypingTheory.cv_infer_def,
   residentConvertedTypingTheory.cv_wft_def, residentConvertedTypingTheory.cv_wfctx_def,
-  residentConvertedTypingTheory.cv_decide_def
+  residentConvertedTypingTheory.cv_decide_def,
+  requestKeyNormalTheory.rq_key_coords_def, requestKeyNormalTheory.rq_key_nf_def,
+  transportHolonomyTheory.odd_swaps_def, requestTransportTheory.rq_bit_def,
+  requestTransportTheory.rq_port_def, requestTransportTheory.rq_clock_code_def,
+  requestTransportTheory.rq_env_def, requestTransportTheory.rq_context_def,
+  (* Compare canonical coordinate vectors at the shared ambient width. Each
+     free variable has one coordinate regardless of its multiplicity in the
+     reified affine expression. Type conversion retains its support-based check. *)
+  requestTransportTheory.rq_supported_def, requestKeyNormalTheory.rq_run_normal_eq,
+  requestTicketActionTheory.rq_flip_ticket_def
+];
+
+(* The low-bit toggle subtracts a remainder from one. Its natural-number
+   subtraction therefore always meets the translator's integer guard. *)
+Theorem rq_flip_ticket_total:
+  !t. rq_flip_ticket_side t
+Proof
+  rw[DB.fetch "-" "rq_flip_ticket_side_def"] >> `t MOD 2 < 2` by simp[] >> decide_tac
+QED
+val _ = update_precondition rq_flip_ticket_total;
+
+val _ = map translate [
+  requestTicketActionTheory.rq_ticket_move_def,
+  requestTicketMoveTheory.rq_move_normal_eq,
+  requestConversionWireTheory.rq_bool_def, requestConversionWireTheory.rq_read_bits_def,
+  requestConversionWireTheory.rq_parse_def, requestConversionWireTheory.rq_wire_with_def
 ];
 
 val _ = next_ml_names := ["vat_wire"];

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if __package__ in (None, ""):
     sys.path.insert(0, str(ROOT))
 
-from runtime.language import NativeKernel
+from runtime.language import NativeKernel, decimal_integer, decimal_text
 
 
 def load(path):
@@ -23,7 +23,25 @@ def load(path):
             result[key] = value
         return result
 
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique, parse_int=decimal_integer)
+
+
+def result_json(value, depth=0):
+    """Render a judgment as JSON, preserving unbounded naturals as number tokens."""
+    if type(value) is int:
+        return decimal_text(value)
+    if isinstance(value, dict):
+        left, right = "{", "}"
+        entries = [json.dumps(k) + ": " + result_json(v, depth + 1) for k, v in value.items()]
+    elif isinstance(value, list):
+        left, right = "[", "]"
+        entries = [result_json(v, depth + 1) for v in value]
+    else:
+        return json.dumps(value)
+    if not entries:
+        return left + right
+    indent = "  " * (depth + 1)
+    return left + "\n" + indent + (",\n" + indent).join(entries) + "\n" + "  " * depth + right
 
 
 def fields(value, required, optional=()):
@@ -77,6 +95,39 @@ def profile(facts):
     return [nat(n) for row in sequence(facts, "facts") for n in sequence(row, "fact", 3)]
 
 
+def clock_steps(value, schedule):
+    codes = {"idle": 0, "swap": 1}
+    steps = sequence(value, "clock steps")
+    blocks = steps if all(isinstance(step, list) for step in steps) else [steps]
+    observed = []
+    for block in blocks:
+        if any(type(step) is not str or step not in codes for step in block):
+            raise ValueError("expected a clock word of 'idle'/'swap', or a list of such words")
+        word = [codes[step] for step in block]
+        observed.extend(sorted(word) if schedule == "exchange" else word)
+    return observed
+
+
+def request_packet(doc, facts, triples):
+    fields(doc, ["op", "environment", "clock", "key", "warrant", "reply", "continuation"], ["facts", "schedule"])
+    env = [nat(v) for v in sequence(doc["environment"], "environment")]
+    clock = fields(doc["clock"], ["start", "prefix", "suffix"])
+    start = nat(clock["start"])
+    if start > 1:
+        raise ValueError("clock start must be port 0 or 1")
+    schedule = doc.get("schedule", "exact")
+    if schedule not in ("exact", "exchange"):
+        raise ValueError("schedule must be 'exact' or 'exchange'")
+    prefix = clock_steps(clock["prefix"], schedule)
+    suffix = clock_steps(clock["suffix"], schedule)
+    key = fields(doc["key"], ["from", "to"])
+    body = fields(doc["continuation"], ["term", "type"])
+    opcode = 22 if doc["op"] == "transport-request" else 21
+    return [opcode, len(facts), len(env), start, len(prefix), len(suffix),
+            nat(doc["warrant"]), nat(doc["reply"]), *triples, *env, *prefix, *suffix,
+            *term(key["from"]), *term(key["to"]), *term(body["term"]), *ty(body["type"])]
+
+
 def packet(doc):
     """Compile just the notation. The wire worker performs substitution and all checks."""
     if not isinstance(doc, dict):
@@ -84,11 +135,13 @@ def packet(doc):
     op = doc.get("op")
     facts = doc.get("facts", [])
     triples = profile(facts)
+    if op in ("convert-request", "transport-request"):
+        return request_packet(doc, facts, triples)
     if op in ("check", "quote", "check-convert"):
         fields(doc, ["op", "context", "term", "type"], ["facts"])
         return [19 if op == "check-convert" else 17, len(facts), *triples, *telescope(doc["context"]), *term(doc["term"]), *ty(doc["type"])]
     if op not in ("instantiate", "run"):
-        raise ValueError("expected op check, check-convert, quote, instantiate, or run")
+        raise ValueError("expected op check, check-convert, quote, instantiate, run, convert-request, or transport-request")
     fields(doc, ["op", "context", "quote", "arguments", "type"], ["facts"])
     q = fields(doc["quote"], ["context", "term", "type"])
     args = sequence(doc["arguments"], "arguments")
@@ -135,12 +188,12 @@ def hol_reply(words):
         raise RuntimeError("set CAKEMLDIR to the built CakeML tree to evaluate this judgment in HOL4")
     heap = Path(os.environ["CAKEMLDIR"]) / "misc/cakeml-heap"
     proc = subprocess.run([os.environ.get("HOL", default), "run", "-q", "-b", str(heap), "calculus/eval.sml"], cwd=ROOT,
-                          input=" ".join(map(str, words)) + "\n", text=True, capture_output=True)
+                          input=" ".join(map(decimal_text, words)) + "\n", text=True, capture_output=True)
     verdicts = [line.removeprefix("CALCULUS_RESULT ") for line in proc.stdout.splitlines()
                 if line.startswith("CALCULUS_RESULT ")]
     if proc.returncode or len(verdicts) != 1:
         raise RuntimeError(f"HOL evaluation failed: {(proc.stderr or proc.stdout)[-500:]}")
-    return [int(n) for n in verdicts[0].split()]
+    return [decimal_integer(n) for n in verdicts[0].split()]
 
 
 def check(doc, *, backend="native", receipt=None, quotation=None):
@@ -159,22 +212,33 @@ def check(doc, *, backend="native", receipt=None, quotation=None):
         doc["facts"] = [[slots[k] for k in ("$root", "$statement", "$proof")]]
     doc = resolve_slots(doc, slots)
     words = packet(doc)
-    running = doc["op"] == "run"
+    op = doc["op"]
     if backend == "native":
         reply = NativeKernel().packet(words)
     elif backend == "hol":
         reply = hol_reply(words)
     else:
         raise ValueError("unknown backend")
-    accepted = len(reply) == (2 if running else 1) and reply[0] == 1
+    reply_size = {"run": 2, "convert-request": 5, "transport-request": 10}.get(op, 1)
+    accepted = len(reply) == reply_size and reply[0] == 1
     if not accepted and reply != [0]:
         raise RuntimeError(f"unexpected calculus kernel result {reply}; build the current worker")
     result = {"accepted": accepted, "op": doc["op"], "backend": backend}
+    if op in ("convert-request", "transport-request"):
+        result["schedule"] = doc.get("schedule", "exact")
     if receipt is not None:
         result["event_sha256"] = f"{slots['$proof']:064x}"
-    if accepted:
+    if accepted and op == "convert-request":
+        _, key, port, clock_code, value = reply
+        result.update(key=key, port=port, clock_code=clock_code, value=value, type=doc["continuation"]["type"])
+    elif accepted and op == "transport-request":
+        _, key, src, dst, code, old_warrant, new_warrant, old_reply, new_reply, value = reply
+        result.update(key=key, source_port=src, port=dst, clock_code=code,
+                      source_warrant=old_warrant, warrant=new_warrant,
+                      source_reply=old_reply, reply=new_reply, value=value, type=doc["continuation"]["type"])
+    elif accepted:
         result["type"] = doc["type"]
-        if running:
+        if op == "run":
             result["value"] = reply[1]
         if doc["op"] == "quote":
             result["quote"] = {k: doc[k] for k in ("context", "term", "type")}
@@ -193,7 +257,7 @@ def main():
         result = check(load(args.judgment), backend=args.backend, receipt=args.receipt, quotation=quotation)
     except (KeyError, TypeError, ValueError, OSError, RuntimeError, RecursionError) as exc:
         parser.exit(2, f"Cannot check judgment: {exc}\n")
-    print(json.dumps(result, indent=2))
+    print(result_json(result))
     return 0 if result["accepted"] else 1
 
 
