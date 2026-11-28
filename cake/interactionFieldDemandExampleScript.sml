@@ -1,5 +1,6 @@
 Theory interactionFieldDemandExample
-Ancestors interactionFieldDialogue replyAdaptive framedFuture fieldRegraftFlight
+Ancestors interactionFieldDialogue interactionFieldNative fieldJournalExecution fieldJournal
+          replyAdaptive framedFuture fieldRegraftFlight
           replyProtocolExecution replyProtocolService replyProtocolObservation replyProtocolCut
           replyProtocol residentCalculus holeFutureWords dependentFrame list pred_set
 
@@ -88,4 +89,49 @@ Proof
   pure_rewrite_tac[translated_reply_fields] >>
   drule frg_resume_at_cut >> disch_then (fn th => rewrite_tac[th]) >>
   simp[dependentFrameDemandTheory.df_missing_empty]
+QED
+
+(* Reopening the question and submitting its answer use different cuts of
+   the same evidence. The actual wrapper needs only the pinned flight to
+   offer the natural; releasing the return also needs its ground witness. *)
+Theorem ifx_wrapper:
+  frg_flight flight a = SOME (G,env,origin,receipt,need) ==>
+  let p = ifx_program root key value; machine = fj_machine a p flight in
+    ifw_call T machine fs [] [] =
+      (if set need SUBSET set fs then SOME (8::(receipt ++ [0] ++ rp_archive a [] p flight))
+       else NONE) /\
+    ifw_call F machine fs [] [x] =
+      (if set ((root,key,value)::need) SUBSET set fs then SOME (9::(receipt ++ [1;root;key;value]))
+       else NONE)
+Proof
+  strip_tac >> drule ifw_call_exact >> disch_then (fn th => simp[th,ifx_initial,ifx_after_input,
+    ff_render_def,hfw_address_def,CONJ_COMM,GSYM APPEND_ASSOC,Excl "APPEND_ASSOC"])
+QED
+
+Triviality ifx_machine_words:
+  frg_flight flight a = SOME (G,env,origin,receipt,need) /\ set need SUBSET set fs ==>
+  fj_machine a (ifx_program root key value) flight fs [] [x] =
+    if MEM (root,key,value) fs then 9::(receipt ++ [1;root;key;value])
+    else [6;1;root;key;value]
+Proof
+  strip_tac >> pure_rewrite_tac[fj_machine_def,GSYM translated_reply_words] >>
+  drule_all ifx_native_exact >> disch_then (fn th => rewrite_tac[th])
+QED
+
+(* The journal keeps the old cursor at an unpaid return. Retrying the same
+   resolved intent at a funded cut commits the answer, stamp and receipt. *)
+Theorem ifx_journal:
+  frg_flight flight a = SOME (G,env,origin,receipt,need) /\ set need SUBSET set fs /\
+  resolve intent = SOME x ==>
+  let machine = fj_machine a (ifx_program root key value) flight;
+      initial = FJState [] NONE entries;
+      words = 9::(receipt ++ [1;root;key;value]) in
+  fj_supply machine resolve stamp fs 0 intent initial =
+    if MEM (root,key,value) fs then
+      (FJState [x] (SOME (stamp,words)) ((0,intent,stamp,words)::entries),
+       FJAccepted stamp words)
+    else (initial,FJRefused [6;1;root;key;value])
+Proof
+  strip_tac >> drule_all ifx_machine_words >> disch_then (fn th => simp[fj_supply_def,th]) >>
+  Cases_on `MEM (root,key,value) fs` >> simp[fj_success_def]
 QED
