@@ -44,8 +44,9 @@ class InstalledContract(unittest.TestCase):
         self.machine = CheckedResidentMachine()
         self.addCleanup(self.machine.close)
 
-    def graph(self, origin, wire=DISPATCH):
-        net = InteractionNet(allow, origin=origin, admission=self.routing, machine=self.machine.exchange)
+    def graph(self, origin, wire=DISPATCH, *, exchange=None):
+        net = InteractionNet(allow, origin=origin, admission=self.routing,
+                             machine=self.machine.exchange if exchange is None else exchange)
         net.mount("desk", DESKS, wires=[wire])
         net.source(INGRESS, "words", mode="event")
         net.source("button", "words", mode="event")
@@ -143,3 +144,32 @@ class InstalledContract(unittest.TestCase):
                 self.assertEqual(self.serve(registry, 501, [4]), 81)
                 self.assertEqual(self.serve(registry, 502, [2]), 70)
                 self.assertEqual(self.serve(registry, 501, [4]), last)
+
+    def test_install_retries_same_receipt_when_native_certificate_worker_returns(self):
+        available = True
+
+        def exchange(request):
+            if request[0] == 7 and not available:
+                return []
+            return self.machine.exchange(request)
+
+        net = self.graph("station", exchange=exchange)
+        package = net.capture_resident("desk")
+        station = Registry(net, StationOffice(package, ()))
+        self.publish_desk(station)
+        target = station.cut(SOCKET)
+        packet = station.request(SOCKET, package)
+        net.publish(INGRESS, packet)
+        available = False
+        with self.assertRaisesRegex(RuntimeError, "opcode 7"):
+            station.advance()
+        self.assertEqual(station.active(SOCKET), "desk")
+        self.assertEqual(station.cut(SOCKET), target)
+        self.assertEqual(station.receipts(SOCKET), ())
+
+        available = True
+        station.advance()
+        self.assertEqual([outcome.status for outcome in station.outcomes], ["installed"])
+        receipt, = station.receipts(SOCKET)
+        self.assertEqual(receipt.value, packet)
+        self.assertEqual(station.cut(SOCKET).generation, target.generation + 1)
