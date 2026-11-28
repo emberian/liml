@@ -15,7 +15,8 @@
 
   The three-clause characterisation of itree_of_sem (itree_of_sem_spec_goal)
   is NOT proved here.  It is a hypothesis of every theorem below that needs
-  it, written out as itree_of_sem_spec_goal applied to the state in question.
+  it, written out as itree_of_sem_spec_goal applied to the state in question;
+  evalFinalTheory discharges it with oracleSpecTheory.itree_of_sem_spec.
 *)
 Theory evalItree
 Ancestors

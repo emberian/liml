@@ -10,14 +10,14 @@
 
   Hypothesis.  Every theorem here that goes through the compiler theorem
   assumes itree_of_sem_spec_goal (eval_init_state ev) start_env prog, the
-  three-clause characterisation of the Eval tree, which is not proved in
-  this directory.
+  three-clause characterisation of the Eval tree.  evalFinalTheory restates
+  them without it, using oracleSpecTheory.itree_of_sem_spec.
 
   Both machines are loaded with the same ev.  When ev = SOME ci this is a
   real restriction: opt_eval_config_wf fixes ci.compiler_fun to the
   incremental compiler for the machine's asm_conf and ci.init_state to the
-  compiler state c' the load produced, so A and B have the same target
-  configuration and the same c'.  The source semantics of Eval consults that
+  compiler state c' the load produced, so A and B were loaded with the same
+  incremental compiler and the same c' (in practice: the same target).  The source semantics of Eval consults that
   compiler state, so two machines with different compilers do not run the
   same source tree.  With ev = NONE there is no restriction and the tree is
   upstream's (itree_semantics_eval_NONE).
