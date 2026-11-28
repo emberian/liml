@@ -3,7 +3,6 @@ module GenerativeTelescopeContext where
 
 open import Cubical.Foundations.Prelude hiding (Sub)
 import PureLambdaSyntax as L
-import PureLambdaStructure as S
 open import GenerativeTelescope
 import GenerativeTelescopeActions as C
 import GenerativeTelescopeSubstitution as W
@@ -55,9 +54,36 @@ private
 redeclare : ∀ {T U : Tel Γ} → Valid T → T ≋ U → W.SubFit T U L.idS
 redeclare {T = T} V p = entries {T = T} (variables V p)
 
-retelescopeForm : ∀ {T U : Tel Γ} {A : Ty Γ a} → Valid T → T ≋ U → Form T A → Form U A
-retelescopeForm V p = move-form (variables V p)
+-- A changed declaration converts only the lookup at the same position.
+-- Its later binders weaken that conversion; neither lookup nor its key
+-- acquires a new term when a telescope is presented differently.
+lookup-back : ∀ {T U : Tel Γ} → T ≋ U → (v : L.Var Γ a) → lookup U v ≅ lookup T v
+lookup-back (same-snoc p q) L.vz = C.ren-eq L.wk (C.eq-sym q)
+lookup-back (same-snoc p q) (L.vs v) = C.ren-eq L.wk (lookup-back p v)
 
-retelescopeHas : ∀ {T U : Tel Γ} {A : Ty Γ a} {t} → Valid T → T ≋ U → Has T A t → Has U A t
-retelescopeHas {U = U} {A} {t} V p d =
-  subst (Has U A) (S.subst-id t) (W.retag (C.sub-id A) (W.substituteHas (redeclare V p) d))
+under : ∀ {T U : Tel Γ} {A : Ty Γ a} → T ≋ U → snoc T A ≋ snoc U A
+under {A = A} p = same-snoc p (C.eq-refl A)
+
+-- Rebuild the original derivation at the identical term. In particular
+-- its binder, argument and projection evidence still computes directly
+-- after re-declaration, without round trips through an identity term
+-- substitution and paths of compound terms.
+mutual
+  retelescopeForm : ∀ {T U : Tel Γ} {A : Ty Γ a} → Valid T → T ≋ U → Form T A → Form U A
+  retelescopeForm V p nameF = nameF
+  retelescopeForm V p (replyF k) = replyF (retelescopeHas V p k)
+  retelescopeForm V p (piF A B) = piF (retelescopeForm V p A) (retelescopeForm (snocV V A) (under p) B)
+  retelescopeForm V p (sigmaF A B) = sigmaF (retelescopeForm V p A) (retelescopeForm (snocV V A) (under p) B)
+
+  retelescopeHas : ∀ {T U : Tel Γ} {A : Ty Γ a} {t} → Valid T → T ≋ U → Has T A t → Has U A t
+  retelescopeHas V p (var v) =
+    conv (lookup-back p v) (move-form (variables V p) (W.lookupForm V v)) (var v)
+  retelescopeHas V p (lam A t) = lam (retelescopeForm V p A) (retelescopeHas (snocV V A) (under p) t)
+  retelescopeHas V p (app B f x) = app (retelescopeForm (snocV V (W.formation V x)) (under p) B)
+    (retelescopeHas V p f) (retelescopeHas V p x)
+  retelescopeHas V p (pair B x y) = pair (retelescopeForm (snocV V (W.formation V x)) (under p) B)
+    (retelescopeHas V p x) (retelescopeHas V p y)
+  retelescopeHas V p (first A q) = first (retelescopeForm V p A) (retelescopeHas V p q)
+  retelescopeHas V p (second A B q) = second (retelescopeForm V p A)
+    (retelescopeForm (snocV V A) (under p) B) (retelescopeHas V p q)
+  retelescopeHas V p (conv e F h) = conv e (retelescopeForm V p F) (retelescopeHas V p h)
