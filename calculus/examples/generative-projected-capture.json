@@ -1,0 +1,23 @@
+{
+  "spine": ["key", "ticket", ["arrow", "ticket", "ticket"], "key", "ticket"],
+  "declarations": [
+    ["reply", ["slot", 0]], "name",
+    ["pi", ["reply", ["slot", 1]], ["reply", ["slot", 2]]],
+    ["reply", ["slot", 0]], "name"
+  ],
+  "frame": {
+    "key": ["slot", 4], "permit": ["slot", 3],
+    "destination": ["slot", 5],
+    "callback": ["app", "ticket", ["slot", 3], ["slot", 0]]
+  },
+  "capture": {
+    "spine": ["key", "ticket", "key", "ticket"],
+    "declarations": [["reply", ["slot", 0]], "name", ["reply", ["slot", 0]], "name"],
+    "arguments": [
+      ["slot", 0], ["slot", 1],
+      ["lam", ["reply", ["slot", 3]], ["slot", 3]],
+      ["slot", 2], ["slot", 3]
+    ]
+  },
+  "values": [10, 4, 20, 6], "home": false, "clock": [true]
+}

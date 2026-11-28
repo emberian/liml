@@ -169,7 +169,7 @@ def main(argv=None):
             phase.add_argument("symbol")
         elif command == "compile":
             phase.add_argument("--projected-source", action="store_true",
-                               help="pay the full ground source cut, then retain the source's lexical dependencies")
+                               help="check the source and capture, pay the full receiving cut, then retain their lexical dependencies")
         elif command in ("park", "advance"):
             phase.add_argument("--at", nargs="*", type=decimal_integer, default=[], metavar="CHILD",
                                help="path from the request key root (default root)")

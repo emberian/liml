@@ -127,12 +127,13 @@ def _source(data, *, checkpoints=None, occurrence=None, extension=(), regraft=No
     cursor_import = ""
     guarded = ""
     if projection_facts is not None:
-        if capture is not None or checkpoints is not None:
-            raise ValueError("source projection requires a ground source at its initial cut")
+        if checkpoints is not None:
+            raise ValueError("source projection must be compiled at its initial cut")
         triples = ("(" + " , ".join(_node("nat", n) for n in sequence(fact, "fact", 3)) + ")"
                    for fact in projection_facts)
-        cursor_import = "open import Cubical.Data.Sigma.Base using (_,_)\nimport GenerativeNativeSliceImage as Projection"
-        evaluate = f"Projection.Table.open-words {_list(triples)} {home} incoming {ground} {values} {original_clock}"
+        projected = "GenerativeNativeSliceCapture" if capture is not None else "GenerativeNativeSliceImage"
+        cursor_import = f"open import Cubical.Data.Sigma.Base using (_,_)\nimport {projected} as Projection"
+        evaluate = f"Projection.Table.open-words {_list(triples)} {home} incoming {ground}{closure} {values} {original_clock}"
     elif checkpoints is None:
         evaluate = original
     else:

@@ -63,19 +63,21 @@ module Table (facts : List Cut.Fact) (home : Bool) where
   ... | yes _ | no missing = no (λ p → missing (snd p))
   ... | yes paid | yes grant = yes (paid , grant)
 
+  audited : ∀ {Γ} (s : C.ScopeCode Γ) (d : A.Operands Γ) (w : C.Well s)
+    (r : A.At.Receipt (C.scope s) (C.valid s w) d) (g : Q.Ground Γ) (ρ : St.D.Env Γ) → List Bool → List ℕ
+  audited s d w r g ρ route = send (pay I.store)
+    where
+    module I = Image s d w r g ρ
+    send : Dec (At.Paid I.store) → List ℕ
+    send (no _) = []
+    send (yes paid) = I.packet (Cut.In facts) home paid route
+
   opened : (im : W.Image) (g : Q.Ground (W.Image.spine im)) (o : W.Origin im)
     (ρ : St.D.Env (W.Image.spine im)) → List Bool → List ℕ
-  opened im g o ρ route with pay I.store
+  opened im g o = audited Src.scope Src.operands Src.formed
+    (W.Fields.seal (C.scope Src.scope) Src.operands Src.valid Src.checked) g
     where
     module Src = W.Origin o
-    module I = Image Src.scope Src.operands Src.formed
-      (W.Fields.seal (C.scope Src.scope) Src.operands Src.valid Src.checked) g ρ
-  ... | no _ = []
-  ... | yes paid = I.packet (Cut.In facts) home paid route
-    where
-    module Src = W.Origin o
-    module I = Image Src.scope Src.operands Src.formed
-      (W.Fields.seal (C.scope Src.scope) Src.operands Src.valid Src.checked) g ρ
 
   open-words : (im : W.Image) → Q.Ground (W.Image.spine im) → List ℕ → List Bool → List ℕ
   open-words im g vals route with W.open-image im | N.read-world g (rev vals)
