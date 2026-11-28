@@ -4,6 +4,7 @@ module PureLambdaEmbedding where
 open import Cubical.Foundations.Prelude hiding (Sub)
 open import Cubical.Foundations.Equiv using (fiber; _≃_; _∙ₑ_)
 open import Cubical.Foundations.Univalence using (pathToEquiv)
+open import Cubical.Data.Sigma.Base using (_×_)
 import FiberGrowth
 import DependentSyntax
 import ResidentLanguage
@@ -20,6 +21,7 @@ module AtCut {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   At L.key _ = X
   At L.ticket k = F k
   At (A L.⇒ B) k = At A k → At B k
+  At (A L.⊗ B) k = At A k × At B k
 
   world : L.Ctx → Σ[ G ∈ Type ℓ ] (G → X)
   world L.∅ = D.One , snd
@@ -44,6 +46,9 @@ module AtCut {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   typeAt {k = k} t (A L.⇒ B) =
     D.piT {A = λ g → At A (k g)} {B = λ z → At B (k (fst z))}
       (typeAt t A) (typeAt (D.inst t D.wk) B)
+  typeAt {k = k} t (A L.⊗ B) =
+    D.sigmaT {A = λ g → At A (k g)} {B = λ z → At B (k (fst z))}
+      (typeAt t A) (typeAt (D.inst t D.wk) B)
 
   context : (Γ : L.Ctx) → D.Con (World Γ)
   context L.∅ = D.extend D.empty D.name
@@ -63,6 +68,9 @@ module AtCut {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   run (L.var v) g = lookup v g
   run (L.lam t) g a = run t (g , a)
   run (L.app f t) g = run f g (run t g)
+  run (L.pairT u v) g = run u g , run v g
+  run (L.firstT t) g = fst (run t g)
+  run (L.secondT t) g = snd (run t g)
 
   resident : {Γ : L.Ctx} {A : L.Ty} → (t : L.Term Γ A) →
     D.Tm (World Γ) (λ g → At A (cut Γ g)) (run t)
@@ -73,6 +81,13 @@ module AtCut {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   resident {Γ} (L.app {A} {B} f u) =
     D.app {A = λ g → At A (cut Γ g)} {B = λ g → At B (cut Γ (fst g))}
       (resident f) (resident u)
+  resident {Γ} (L.pairT {A} {B} u v) =
+    D.pair {A = λ g → At A (cut Γ g)} {B = λ z → At B (cut Γ (fst z))}
+      (typeAt (D.inst (cutTerm Γ) D.wk) B) (resident u) (resident v)
+  resident {Γ} (L.firstT {A} {B} t) =
+    D.first {A = λ g → At A (cut Γ g)} {B = λ z → At B (cut Γ (fst z))} (resident t)
+  resident {Γ} (L.secondT {A} {B} t) =
+    D.second {A = λ g → At A (cut Γ g)} {B = λ z → At B (cut Γ (fst z))} (resident t)
 
   -- A redex compiles to the actual betaPi equation. Its right side is an
   -- explicit telescope substitution, as required by the resident calculus.
@@ -83,6 +98,18 @@ module AtCut {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   application-beta {Γ} {A} {B} body u =
     D.betaPi {A = λ g → At A (cut Γ g)} {B = λ z → At B (cut Γ (fst z))}
       (typeAt (cutTerm Γ) A) (resident body) (resident u)
+
+  first-beta : ∀ {Γ A B} (u : L.Term Γ A) (v : L.Term Γ B) →
+    D.Conv (World Γ) (resident (L.firstT (L.pairT u v))) (resident u)
+  first-beta {Γ} {A} {B} u v =
+    D.betaFst {A = λ g → At A (cut Γ g)} {B = λ z → At B (cut Γ (fst z))}
+      (typeAt (D.inst (cutTerm Γ) D.wk) B) (resident u) (resident v)
+
+  second-beta : ∀ {Γ A B} (u : L.Term Γ A) (v : L.Term Γ B) →
+    D.Conv (World Γ) (resident (L.secondT (L.pairT u v))) (resident v)
+  second-beta {Γ} {A} {B} u v =
+    D.betaSnd {A = λ g → At A (cut Γ g)} {B = λ z → At B (cut Γ (fst z))}
+      (typeAt (D.inst (cutTerm Γ) D.wk) B) (resident u) (resident v)
 
   -- A valuation fixes the outer cut but ranges over all inhabitants of its
   -- fiber. This permits substitution beneath binders of arbitrary order.
@@ -97,6 +124,9 @@ module AtCut {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   interp (L.var v) γ = γ v
   interp (L.lam b) γ a = interp b (extend γ a)
   interp (L.app f t) γ = interp f γ (interp t γ)
+  interp (L.pairT u v) γ = interp u γ , interp v γ
+  interp (L.firstT t) γ = fst (interp t γ)
+  interp (L.secondT t) γ = snd (interp t γ)
 
   rename-semantics : ∀ {Γ Δ A k} (r : L.Ren Γ Δ) (t : L.Term Γ A)
     (γ : Valuation Γ k) (δ : Valuation Δ k)
@@ -108,6 +138,10 @@ module AtCut {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
       λ { L.vz → refl ; (L.vs v) → h v }
   rename-semantics r (L.app f t) γ δ h i =
     rename-semantics r f γ δ h i (rename-semantics r t γ δ h i)
+  rename-semantics r (L.pairT u v) γ δ h i =
+    rename-semantics r u γ δ h i , rename-semantics r v γ δ h i
+  rename-semantics r (L.firstT t) γ δ h = cong fst (rename-semantics r t γ δ h)
+  rename-semantics r (L.secondT t) γ δ h = cong snd (rename-semantics r t γ δ h)
 
   substitution-semantics : ∀ {Γ Δ A k} (θ : L.Sub Γ Δ) (t : L.Term Γ A)
     (γ : Valuation Γ k) (δ : Valuation Δ k)
@@ -120,6 +154,10 @@ module AtCut {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
       ; (L.vs v) → h v ∙ rename-semantics L.wk (θ v) δ (extend δ a) (λ w → refl) }
   substitution-semantics θ (L.app f t) γ δ h i =
     substitution-semantics θ f γ δ h i (substitution-semantics θ t γ δ h i)
+  substitution-semantics θ (L.pairT u v) γ δ h i =
+    substitution-semantics θ u γ δ h i , substitution-semantics θ v γ δ h i
+  substitution-semantics θ (L.firstT t) γ δ h = cong fst (substitution-semantics θ t γ δ h)
+  substitution-semantics θ (L.secondT t) γ δ h = cong snd (substitution-semantics θ t γ δ h)
 
   respect : ∀ {Γ A k} {t u : L.Term Γ A} → t L.≈ u →
     (γ : Valuation Γ k) → interp t γ ≡ interp u γ
@@ -128,6 +166,12 @@ module AtCut {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   respect (L.eq-trans p q) γ = respect p γ ∙ respect q γ
   respect (L.eq-lam p) γ = funExt λ a → respect p (extend γ a)
   respect (L.eq-app p q) γ i = respect p γ i (respect q γ i)
+  respect (L.eq-pair p q) γ i = respect p γ i , respect q γ i
+  respect (L.eq-first p) γ = cong fst (respect p γ)
+  respect (L.eq-second p) γ = cong snd (respect p γ)
+  respect (L.eq-beta-first u v) γ = refl
+  respect (L.eq-beta-second u v) γ = refl
+  respect (L.eq-eta-pair t) γ = refl
   respect (L.eq-beta b t) γ =
     substitution-semantics (L.single t) b (extend γ (interp t γ)) γ
       λ { L.vz → refl ; (L.vs v) → refl }
@@ -141,6 +185,9 @@ module AtCut {ℓ : Level} (X : Type ℓ) (F : X → Type ℓ) where
   valuation-run (L.lam b) g γ h = funExt λ a →
     valuation-run b (g , a) (extend γ a) λ { L.vz → refl ; (L.vs v) → h v }
   valuation-run (L.app f t) g γ h i = valuation-run f g γ h i (valuation-run t g γ h i)
+  valuation-run (L.pairT u v) g γ h i = valuation-run u g γ h i , valuation-run v g γ h i
+  valuation-run (L.firstT t) g γ h = cong fst (valuation-run t g γ h)
+  valuation-run (L.secondT t) g γ h = cong snd (valuation-run t g γ h)
 
   -- The entire generated congruence acts on the meanings of actual
   -- compiled terms. Eta uses function extensionality in this interpretation.
@@ -261,6 +308,7 @@ module Growing {ℓ : Level} (X : Type ℓ) (F F′ : X → Type ℓ)
   Rel L.key k a b = a ≡ b
   Rel L.ticket k a b = include k a ≡ b
   Rel (A L.⇒ B) k f f′ = ∀ a a′ → Rel A k a a′ → Rel B k (f a) (f′ a′)
+  Rel (A L.⊗ B) k p q = Rel A k (fst p) (fst q) × Rel B k (snd p) (snd q)
 
   lift-program : ∀ {Γ A k} (t : L.Term Γ A)
     (γ : Old.Valuation Γ k) (δ : New.Valuation Γ k) →
@@ -272,6 +320,9 @@ module Growing {ℓ : Level} (X : Type ℓ) (F F′ : X → Type ℓ)
       λ { L.vz → r ; (L.vs v) → h v }
   lift-program (L.app f a) γ δ h =
     lift-program f γ δ h (Old.interp a γ) (New.interp a δ) (lift-program a γ δ h)
+  lift-program (L.pairT u v) γ δ h = lift-program u γ δ h , lift-program v γ δ h
+  lift-program (L.firstT t) γ δ h = fst (lift-program t γ δ h)
+  lift-program (L.secondT t) γ δ h = snd (lift-program t γ δ h)
 
   -- Growth and conversion may occur on the same step. On key results this
   -- yields equality, on tickets it gives equality after inclusion, and on
