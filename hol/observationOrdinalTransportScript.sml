@@ -108,3 +108,24 @@ Proof
   simp[BIJ_DEF,INJ_DEF,SURJ_DEF] >>
   metis_tac[sorank_lift_inverse,sorank_lift_exact,SOME_11]
 QED
+
+Triviality sorank_through_at:
+  (OPTION_BIND (sorank_lift a b i) (sorank_lift b c) = sorank_lift a c i) <=>
+  (IS_SOME (sorank_lift a c i) ==> IS_SOME (sorank_lift a b i))
+Proof
+  simp[sorank_through,GSYM sorank_lift_some] >>
+  Cases_on `sorank_lift a b i` >> Cases_on `sorank_lift a c i` >> simp[]
+QED
+
+(* The middle table must retain every occurrence rank both endpoints share. *)
+Theorem sorank_compose_exact:
+  (!i. OPTION_BIND (sorank_lift a b i) (sorank_lift b c) = sorank_lift a c i) <=>
+  !v. MIN (sorank_count a v) (sorank_count c v) <= sorank_count b v
+Proof
+  simp[sorank_through_at,sorank_lift_some,MIN_LE] >> eq_tac >> rpt strip_tac
+  >- (CCONTR_TAC >> fs[NOT_LESS_EQUAL] >>
+      `?i. i < LENGTH a /\ SND (EL i a) = v /\ sorank_at a i = sorank_count b v`
+        by metis_tac[sorank_range] >> metis_tac[prim_recTheory.LESS_REFL]) >>
+  `sorank_at a i < sorank_count a (SND (EL i a))` by metis_tac[sorank_range] >>
+  metis_tac[LESS_LESS_EQ_TRANS]
+QED
