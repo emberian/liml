@@ -1,0 +1,27 @@
+# Object languages in the live tree, one per line: file<TAB>type<TAB>what it is.
+# scripts/object_languages.py fails when it finds one that is not listed here.
+# Not detected by the script and also object languages: the five-instruction
+# address programs (hol/vatProgramScript.sml, lists of numbers), and in Python the JSON calculus
+# under calculus/ and runtime/language.py. The target is one language.
+cubical/DependentSyntax.agda	Tm	indexed by its own denotation (a host function); not syntax: no decidable equality
+cubical/GroundEmbedding.agda	Expr	Agda copy of HOL rc_term, written by hand; nothing checks the two agree
+cubical/InternalOperationFiniteFamily.agda	Expr	arithmetic and Boolean expressions over a receipt row
+cubical/PureLambdaSyntax.agda	Term	simply typed lambda calculus with products over two base types; has the normalizer; GenerativeTelescope types its terms
+cubical/PureWeakNormalization.agda	Term	untyped constructor trees of DependentSyntax with host indices erased
+cubical/ReflectedCalculus.agda	Tm	intrinsically typed dependent syntax with conversion constructors; no normalizer
+cubical/ReplyUniverse.agda	Term	second Agda copy of HOL rc_term
+cubical/ResidentLanguage.agda	Body	finish / choose / demand trees over DependentSyntax terms
+hol/clockProofDegreeScript.sml	cpt_program	words in a free group on one generator
+hol/conversionFunctionScript.sml	fc_term	simply typed lambda calculus with closures; run by function-worker; has the termination proof
+hol/conversionSourceCodeScript.sml	csc_instr	target instructions of the conversion-script compiler; run by vat-worker opcode 33
+hol/conversionSourceScript.sml	cs_prog	conversion scripts: sequence and branch over actions
+hol/dependentCoordinateProgramScript.sml	dcp_term	row lookups with failure and alternatives; run by vat-worker opcode 35
+hol/openImageScript.sml	oi_ins	instruction tables with ask, put and stop; run by vat-worker opcode 27
+hol/residentCalculusScript.sml	rc_term	the ground calculus: naturals, addition, let, evidence leaves; run by vat-worker opcodes 17-23; has preservation and progress
+hol/residentDynamicsScript.sml	dexpr	operands of dprog
+hol/residentDynamicsScript.sml	dprog	ask / await / bind programs; run in the HOL interpreter by calculus/run.sml, not compiled
+hol/residentSourceScript.sml	source_expr	arithmetic over statement rows, compiled to the stack expressions of vat-worker opcode 8
+hol/scopedOperationProgramScript.sml	so_expression	expressions of so_program
+hol/scopedOperationProgramScript.sml	so_program	return / branch programs over cells and evidence
+hol/scopedReplyFamilyScript.sml	sf_expr	guards and answers of reply cases
+hol/witnessBindingScript.sml	witness_expr	source_expr with witness variables
