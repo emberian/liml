@@ -19,9 +19,11 @@ CREATE TABLE IF NOT EXISTS script_imports (
 """
 
 
-def register(store, branch, descriptor, program, request, checkpoint, origin, completed=None):
+def register(store, branch, descriptor, program, request, checkpoint, origin, completed=None, genesis=None):
     state = dict(kind="script", program=program, request=request, checkpoint=checkpoint,
                  origin=origin, revision=0, completed=completed)
+    if genesis is not None:
+        state["genesis"] = genesis
     status = "started" if origin is None else "installed"
     result = dict(op=descriptor["op"], status=status, revision=0, origin=origin, duplicate=False)
     store.new_branch(branch, state)
@@ -39,6 +41,25 @@ def start(store, branch, req):
     return register(store, branch, descriptor, req["program"], req["request"], checkpoint, None)
 
 
+def live_length(archive):
+    """Count ordinary caller frames, leaving the linked function's private pool outside scope."""
+    added = 0
+    while "genesis" in archive:
+        added += len(archive["checkpoint"]["path"])
+        archive = archive["genesis"]["live"]
+    return added + len(archive["checkpoint"]["history"])
+
+
+def execute_quantum(store, checkpoint, facts, budget, genesis):
+    result = execute(checkpoint, facts, budget, kernel=store.kernel)
+    if genesis is not None:
+        from calculus.conversion_functions import mark_trace
+        live = live_length(genesis["live"])
+        seed_length = len(checkpoint["history"]) - len(checkpoint["path"])
+        result = mark_trace(result, live, seed_length - live)
+    return result
+
+
 def run(store, branch, state, revision, budget):
     revision_key = decimal_text(nat(revision))
     budget = nat(budget)
@@ -51,7 +72,7 @@ def run(store, branch, state, revision, budget):
     if state["completed"] is not None:
         raise ValueError("script is complete")
     cut = growth.current_cut(store)
-    execution = execute(state["checkpoint"], cut["facts"], budget, kernel=store.kernel)
+    execution = execute_quantum(store, state["checkpoint"], cut["facts"], budget, state.get("genesis"))
     result = dict(execution, op="run-script", revision=revision + 1, cut_version=cut["version"],
                   duplicate=False)
     quantum = dict(world=store.world, cut=cut, budget=budget, receipt=digest(receipt_words(execution)))
@@ -87,13 +108,21 @@ def seal(store, branch, state, root):
     quanta.extend(json_words.loads(row[0]) for row in rows)
     archive = dict(world=store.world, root=root, branch=branch_id, quanta=quanta,
                    program=state["program"], request=state["request"], checkpoint=state["checkpoint"])
+    if "genesis" in state:
+        archive["genesis"] = state["genesis"]
     store.db.execute("INSERT INTO roots VALUES (?,?)", (root_key, packed(dict(kind="script", archive=archive))))
     store.event(branch, op="seal-script", root=root, revision=state["revision"])
     return archive
 
 
 def replay(store, archive):
-    checkpoint = initial_checkpoint(archive["program"], archive["request"])
+    if "genesis" in archive:
+        from .function_store import replay_genesis
+        program, request, checkpoint = replay_genesis(store, archive["genesis"])
+        if packed((program, request)) != packed((archive["program"], archive["request"])):
+            raise ValueError("script source differs from its linked function")
+    else:
+        checkpoint = initial_checkpoint(archive["program"], archive["request"])
     completed = None
     for quantum in sequence(archive["quanta"], "script quanta"):
         fields(quantum, ["world", "cut", "budget", "receipt"])
@@ -102,7 +131,7 @@ def replay(store, archive):
         nat(cut["version"])
         if completed is not None:
             raise ValueError("archive contains a quantum after script completion")
-        result = execute(checkpoint, cut["facts"], nat(quantum["budget"]), kernel=store.kernel)
+        result = execute_quantum(store, checkpoint, cut["facts"], nat(quantum["budget"]), archive.get("genesis"))
         if digest(receipt_words(result)) != quantum["receipt"]:
             raise ValueError("script quantum does not reproduce its native receipt")
         checkpoint = result["checkpoint"]
@@ -113,18 +142,15 @@ def replay(store, archive):
     return completed
 
 
-def install(store, branch, req):
-    fields(req, ["op", "branch", "archive"])
-    archive = fields(req["archive"], ["world", "root", "branch", "program", "request", "quanta", "checkpoint"])
+def admit_archive(store, archive):
+    fields(archive, ["world", "root", "branch", "program", "request", "quanta", "checkpoint"], ["genesis"])
     origin = {k: nat(archive[k]) for k in ("world", "root", "branch")}
-    if origin["world"] == store.world:
-        raise ValueError("script handoff requires another custodian")
-    descriptor = dict(op=req["op"], origin=origin, archive=digest(archive))
-    old = previous(store, branch, descriptor)
-    if old is not None:
-        return old
     encoded = packed(archive)
     address = import_address(origin)
+    if origin["world"] == store.world:
+        root = store.one("SELECT content FROM roots WHERE id=?", address[1])
+        if root is None or root["kind"] != "script" or packed(root["archive"]) != encoded:
+            raise ValueError("archive differs from the local script publication")
     saved = store.db.execute("SELECT archive,completed FROM script_imports WHERE world=? AND root=?", address).fetchone()
     if saved is None:
         completed = replay(store, archive)
@@ -133,8 +159,22 @@ def install(store, branch, req):
         if saved[0] != encoded:
             raise ValueError("a different script image occupies the source pin")
         completed = json_words.loads(saved[1])
+    return completed
+
+
+def install(store, branch, req):
+    fields(req, ["op", "branch", "archive"])
+    archive = req["archive"]
+    origin = {k: nat(archive[k]) for k in ("world", "root", "branch")}
+    if origin["world"] == store.world:
+        raise ValueError("script handoff requires another custodian")
+    descriptor = dict(op=req["op"], origin=origin, archive=digest(archive))
+    old = previous(store, branch, descriptor)
+    if old is not None:
+        return old
+    completed = admit_archive(store, archive)
     return register(store, branch, descriptor, archive["program"], archive["request"], archive["checkpoint"],
-                    origin, completed)
+                    origin, completed, genesis=archive.get("genesis"))
 
 
 def handle(store, branch, state, req):

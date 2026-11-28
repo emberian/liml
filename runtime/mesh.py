@@ -54,6 +54,7 @@ class Mesh:
                 "deliver-capsule", "answer-capsule", "recall-capsule",
                 "seal-capsule", "install-capsule", "seal-conversion", "install-conversion",
                 "seal-script", "install-script", "seal-fields", "install-fields",
+                "seal-function", "install-function",
                 "deliver-flight", "answer-flight", "recall-flight",
                 "deliver-measurement", "answer-measurement", "recall-measurement",
                 "deliver-fact", "answer-fact", "recall-fact"):
@@ -168,6 +169,10 @@ class Mesh:
         return self._carry("script", world, branch, root, target, child,
                            ("program", "request", "quanta", "checkpoint"), {})
 
+    def carry_function(self, world, branch, root, target, child):
+        """Carry the typed value, lexical environment and publications for its captured frames."""
+        return self._carry("function", world, branch, root, target, child, ("closure",), {})
+
     def carry_conversion(self, world, branch, root, target, child, *, select=_INHERIT_SELECTION,
                          extension=None, providers=None, reply_provider=None):
         """Carry a partially checked conversion with an optional receiving fiber extension."""
@@ -254,6 +259,9 @@ def main():
                 elif op == "carry-script":
                     value = mesh.carry_script(request["world"], request["branch"], request["root"],
                                               request["target"], request["child"])
+                elif op == "carry-function":
+                    value = mesh.carry_function(request["world"], request["branch"], request["root"],
+                                                request["target"], request["child"])
                 elif op == "carry-conversion":
                     options = {key: request[key] for key in ("select", "extension", "providers", "reply_provider")
                                if key in request}
