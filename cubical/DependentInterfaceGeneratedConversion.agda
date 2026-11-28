@@ -77,4 +77,3 @@ module Model {ℓ} (Key Ticket : Type ℓ) where
 
     normal-id : (x : Normal) → normalize (I.substitute {A = A} I.identity (emit x)) ≡ x
     normal-id x = cong normalize (raw-id (emit x)) ∙ stable x
-

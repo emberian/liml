@@ -74,4 +74,3 @@ module Model {ℓ} (K T : Type ℓ) where
     sq = isSet→SquareP (λ _ _ → graphSet (Γ , γ) a) (graphedSound e γ)
       (cong (λ n → graphedTerm (L.embed n) γ) (E.nf-invariant e))
       (graphedSound (N.normalizes t) γ) (graphedSound (N.normalizes u) γ)
-

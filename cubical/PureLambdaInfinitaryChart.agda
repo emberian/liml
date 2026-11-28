@@ -118,4 +118,3 @@ module Model {ℓ} (K T : Type ℓ) where
   abstracted : ∀ {w a b f} →
     ((x : D.Val a) → Repr (freshWorld w a x) b (f x)) → Repr w (a L.⇒ b) f
   abstracted children = W.node (intro' tt) (λ x → fst (children x)) , funExt λ x → snd (children x)
-

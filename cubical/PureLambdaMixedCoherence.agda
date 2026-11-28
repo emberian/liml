@@ -110,4 +110,3 @@ module Model {ℓ} (K T : Type ℓ) where
     where
     module A = At (Δ , δ) a
     η = H.context δ
-
