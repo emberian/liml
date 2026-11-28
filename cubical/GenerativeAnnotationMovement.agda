@@ -30,13 +30,12 @@ private
 module Rename = Act.Action (λ Γ Δ → L.Ren Γ Δ) (λ r v → varC (r v)) L.liftR Tr.asSub
   (λ _ _ → refl) Tr.rename-binder
 
-private
-  ren-lift : (r : L.Ren Γ Δ) (T : Tel Γ) (U : Tel Δ) {A : Ty Γ a} {B : Ty Δ a} →
-    Rename.Fit r T U → B ≅ subTy (Tr.asSub r) A →
-    Rename.Fit (L.liftR r) (snoc T A) (snoc U B)
-  ren-lift r T U h e L.vz = tt , under-entry (Tr.asSub r) (Tr.asSub (L.liftR r)) (Tr.rename-binder r) e
-  ren-lift r T U h e (L.vs v) = tt ,
-    under-entry (Tr.asSub r) (Tr.asSub (L.liftR r)) (Tr.rename-binder r) (snd (h v))
+ren-lift : (r : L.Ren Γ Δ) (T : Tel Γ) (U : Tel Δ) {A : Ty Γ a} {B : Ty Δ a} →
+  Rename.Fit r T U → B ≅ subTy (Tr.asSub r) A →
+  Rename.Fit (L.liftR r) (snoc T A) (snoc U B)
+ren-lift r T U h e L.vz = tt , under-entry (Tr.asSub r) (Tr.asSub (L.liftR r)) (Tr.rename-binder r) e
+ren-lift r T U h e (L.vs v) = tt ,
+  under-entry (Tr.asSub r) (Tr.asSub (L.liftR r)) (Tr.rename-binder r) (snd (h v))
 
 module Renaming = Rename.Sound (λ r T U h e → ren-lift r T U h e)
 

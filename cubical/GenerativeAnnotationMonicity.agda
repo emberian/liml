@@ -12,6 +12,9 @@ open import GenerativeTelescope
 import GenerativeTelescopeActions as E
 open import GenerativeNormalInversion using (dom; dom-cong)
 import GenerativeAnnotationAction as Action
+import GenerativeAnnotatedRequest as Raw
+import GenerativeRequestSource as Source
+import GenerativeGateReflection as Trace
 open Action.Comparison using (_∙c_; sub-dom; at-result)
 
 private variable
@@ -96,3 +99,58 @@ module For (M : L.Ctx → L.Ctx → Type)
       expr m mon T U h (secondC t) p = expr m mon T U h t p
       expr m mon T U h (asC t F) (p , q , k) = expr m mon T U h t p , form m mon T U h F q ,
         pull m mon (inferred T t) (family F) (Ahead.principal m T U h t) (E.eq-path (Q.form-erases m F)) k
+
+    module Check (m : M Γ Δ) (mon : Monic m) (T : Tel Γ) (U : Tel Δ) (fit : A.Fit m T U) where
+      ahead : (e : ExprCode Γ a) (C : Ty Γ a) {B : Ty Δ a} → B ≅ subTy (erase m) C →
+        Raw.Fits T C e → Raw.Fits U B (W.expr m e)
+      ahead e C target (ok , eq) = fst (Ahead.expr m T U fit e ok) ,
+        Ahead.principal m T U fit e ∙c E.sub-eq (erase m) eq ∙c E.eq-sym target
+
+      behind : (e : ExprCode Γ a) (C : Ty Γ a) {B : Ty Δ a} → B ≅ subTy (erase m) C →
+        Raw.Fits U B (W.expr m e) → Raw.Fits T C e
+      behind e C target (ok , eq) = expr m mon T U fit e ok ,
+        pull m mon (inferred T e) C (Ahead.principal m T U fit e) target eq
+
+    frame : M Γ Δ → Raw.Operands Γ → Raw.Operands Δ
+    frame m (Raw.frame k w d c) = Raw.frame (W.expr m k) (W.expr m w)
+      (W.expr (under m) d) (W.expr (under m) c)
+
+    module Frame (m : M Γ Δ) (mon : Monic m) (T : Tel Γ) (U : Tel Δ) (V : Valid T) (W′ : Valid U)
+      (fit : A.Fit m T U) (d : Raw.Operands Γ) where
+      module Old = Raw.At T V d
+      module New = Raw.At U W′ (frame m d)
+      private
+        open Raw.Operands d
+        k-family = E.eq-path (cong reply (Q.expr-erases m key))
+        d-family = E.eq-path (cong reply (Q.expr-erases (under m) destination))
+        module Before = Check m mon T U fit
+        module After = Check (under m) (hereunder m mon) Old.Next New.Next (extend m T U fit k-family)
+
+      ahead : Old.Receipt → New.Receipt
+      ahead r = New.checked (Before.ahead key name eq-name checked-key)
+        (Before.ahead permit (reply (term key)) k-family checked-permit)
+        (After.ahead destination name eq-name checked-destination)
+        (After.ahead callback (reply (term destination)) d-family checked-callback)
+        where open Old.Receipt r
+
+      behind : New.Receipt → Old.Receipt
+      behind r = Old.checked (Before.behind key name eq-name checked-key)
+        (Before.behind permit (reply (term key)) k-family checked-permit)
+        (After.behind destination name eq-name checked-destination)
+        (After.behind callback (reply (term destination)) d-family checked-callback)
+        where open New.Receipt r
+
+      private
+        module RD = Trace.For Old.KeyOK Old.WarrantOK Old.DestinationOK Old.CallbackOK (Source.Request T) Old.request-at
+        module RU = Trace.For New.KeyOK New.WarrantOK New.DestinationOK New.CallbackOK (Source.Request U) New.request-at
+        agreement : Trace.Backs RD.Conditions RU.Conditions
+        agreement =
+          Trace.both (Before.ahead key name eq-name) (Before.behind key name eq-name) (
+          Trace.both (Before.ahead permit (reply (term key)) k-family) (Before.behind permit (reply (term key)) k-family) (
+          Trace.both (After.ahead destination name eq-name) (After.behind destination name eq-name) (
+          Trace.both (After.ahead callback (reply (term destination)) d-family)
+            (After.behind callback (reply (term destination)) d-family) Trace.nil)))
+
+      same-obligation : Old.grade Old.receive ≡ New.grade New.receive
+      same-obligation = Trace.same {s = Old.grade Old.receive} {t = New.grade New.receive}
+        agreement (RD.read Old.receive) (RU.read New.receive)
