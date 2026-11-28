@@ -56,7 +56,7 @@ class Mesh(GenerativeRoutes, MembraneRoutes, ScopedTransportRoutes):
             raise ValueError("route a membrane writer turn from its addressed custodian")
         if not isinstance(request, dict) or request.get("op") in GENERATIVE_PRIVATE or request.get("op") in (
                 "deliver-scoped-ground", "settle-scoped-transport", "install-circle-warrant", "install-membrane", "seal-membrane",
-                "export-clock-section", "install-clock-section",
+                "export-clock-section", "install-clock-section", "seal-section-interface", "install-section-interface",
                 "import-membrane-proposal", "membrane-question",
                 "deliver-membrane", "read-channel", "recall-channel",
                 "deliver", "answer", "deliver-witness", "answer-witness", "recall-witness", "deliver-environment-query",
@@ -71,6 +71,10 @@ class Mesh(GenerativeRoutes, MembraneRoutes, ScopedTransportRoutes):
                 "deliver-fact", "answer-fact", "recall-fact"):
             raise ValueError("use the mesh to route private member operations")
         return self._send(world, request)
+
+    def copy_section_interface(self, world, root, target, as_root, sponsor):
+        from runtime import section_interface
+        return section_interface.copy(self, world, root, target, as_root, sponsor)
 
     def copy_clock_section(self, world, root, target, as_root):
         """Deliver an admitted section from its custodian into an immutable receiving root."""
@@ -315,6 +319,9 @@ def main():
                     value = mesh.generative_route(request)
                 elif op == "copy-clock-section":
                     value = mesh.copy_clock_section(request["world"], request["root"], request["target"], request["as_root"])
+                elif op == "copy-section-interface":
+                    value = mesh.copy_section_interface(request["world"], request["root"], request["target"],
+                                                        request["as_root"], request["sponsor"])
                 elif op == "send-capsule-query":
                     value = mesh.send_capsule_query(request["world"], request["branch"])
                 elif op == "receive-capsule-query":

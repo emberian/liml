@@ -556,6 +556,12 @@ class Store:
         if req["op"] == "publish-section-repair":
             from . import section_repair
             return section_repair.publish(self, req)
+        if req["op"] == "derive-section-view":
+            from . import section_attenuation
+            return section_attenuation.derive(self, req)
+        if req["op"] in ("seal-section-interface", "install-section-interface"):
+            from . import section_interface
+            return section_interface.handle(self, req)
         if req["op"] == "publish-section-view":
             from . import section_view
             return section_view.publish(self, req)
