@@ -215,3 +215,45 @@ module Relocate (old new : Code) (ren : ℕ → ℕ)
               Supported facts t → complete (validate old new facts i (ren i) t)
   relocates facts i t a h supports =
     recover (validate old new facts i (ren i) t) (h , follows i t a h , supports)
+
+-- Revalidating a full archive at a later or incomparable cut fixes its
+-- two control runs. Exactly the supported event family has to be renewed.
+module Recheck {old new : Code} {earlier later : Tape} {i j : ℕ} {t : Tape}
+               (saved : Scan old new earlier i j t) (ok : complete saved) where
+  now = validate old new later i j t
+
+  requires : complete now → Supported later t
+  requires full = snd (snd (accept now full))
+
+  suffices : Supported later t → complete now
+  suffices supported =
+    let p , q , _ = accept saved ok in recover now (p , q , supported)
+
+  unchanged-sites : (full : complete now) → sites now ≡ sites saved
+  unchanged-sites full k =
+    let p , q , _ = accept now full
+        u , v , _ = accept saved ok in
+    just-inj _ _ (sym p ∙ u) k , just-inj _ _ (sym q ∙ v) k
+    where open import Cubical.Data.Maybe.Properties using (just-inj)
+
+-- Composing regrafts retains the whole common history. The second cut
+-- adjudicates its evidence. The two local name spaces can change at
+-- both crossings, while the observed middle execution is determined.
+module Compose {old middle new : Code} {first second : Tape} {i j k : ℕ} {t : Tape}
+               (left : Scan old middle first i j t) (right : Scan middle new second j k t)
+               (l : complete left) (r : complete right) where
+  joined = validate old new second i k t
+
+  middle-site : newPC left ≡ oldPC right
+  middle-site = just-inj _ _ (sym (fst (snd (accept left l))) ∙ fst (accept right r))
+    where open import Cubical.Data.Maybe.Properties using (just-inj)
+
+  accepted : complete joined
+  accepted = recover joined (fst (accept left l) , snd (accept right r))
+
+  joined-sites : sites joined ≡ (oldPC left , newPC right)
+  joined-sites u =
+    let p , q , _ = accept joined accepted in
+    just-inj _ _ (sym p ∙ fst (accept left l)) u ,
+    just-inj _ _ (sym q ∙ fst (snd (accept right r))) u
+    where open import Cubical.Data.Maybe.Properties using (just-inj)
