@@ -133,6 +133,32 @@ The third command supplies 42 and writes a portable checkpoint with `received_fi
 
 Use `{"var":"x"}` for a named binding. The five base names, newest first, are `result`, `source_reply`, `source_warrant`, `clock` and `source_port`. Numeric de Bruijn indices can also refer to captured ambient locals below them. Each read extends the scope of its continuation, and an inner name can shadow an outer one. A term-level let shifts all outer variables in its body. The compiler resolves names to the same wire terms as explicit numeric indices. [Source notation](reply.py)
 
+### Which edits preserve every observable reply?
+
+The HOL4 judgment `rpd_same G vs p H ws q` compares two field programs in their respective typing contexts and captured environments. A future sender can choose any sequence of natural field values, and a receiving vat can supply any finite table of facts. For each such pair of choices, the observer sees an invalid protocol, the ordered list of missing evidence, a next field address, or a returned address and value. This judgment starts with the environment supplied by the original conversion. [Public observation](../hol/replyProtocolObservationScript.sml)
+
+Build the examples from the repository root with a built HOL4 checkout in `HOLDIR`.
+
+```sh
+cd hol
+"$HOLDIR/bin/Holmake" --nolmbc -j1 replyProtocolEditsTheory.uo
+"$HOLDIR/bin/hol"
+```
+
+```sml
+load "replyProtocolEditsTheory";
+load "replyProtocolCompareLib";
+open replyProtocolEditsTheory replyProtocolDecisionTheory;
+val agreement = DB.fetch "replyProtocolEdits" "rpe_affine_all_words_and_cuts";
+val verdict = replyProtocolCompareLib.COMPARE
+  ``rpd_same [] [] (rpe_late 100000000000000000039 4)
+            [] [] (rpe_late 100000000000000000039 5)``;
+```
+
+The agreement theorem allows replacing the guard `x = 75` with `x + x = 150` even though one arm opens a dependent ground field. In the second example the solver recovers the two readings `[100000000000000000039, 100000000000000000040]`. At an empty cut both programs ask for the same evidence. Admit `(8,42,77)` and the first program returns 4 while the edit returns 5. The `Different` verdict contains the readings, the actual fact table, evaluations of both screens, and a proof that all shorter inputs agree at every cut. The example `rpe_visible_missing_fact` separates another pair immediately at the empty cut, where each requests a different premise. [Checked edits](../hol/replyProtocolEditsScript.sml)
+
+For every pair of finite schemas, HOL bounds the length of a distinguishing word by their maximum nested read depth. At any given word, the empty table exposes missing evidence and the concatenated demands of both programs expose the event after admission. Agreement at these two cuts implies agreement at every cut. Reading values range over all naturals. For closed instances whose descriptor comparison normalizes to Presburger arithmetic, the tool decides each arity by a checked arithmetic proof and extracts satisfying coordinates by narrowing existential bounds. An unsupported HOL expression raises a solver error. The depth and two-cut completeness theorems hold independently of that ML normalization step. [Decision theorems](../hol/replyProtocolDecisionScript.sml) · [Proof-producing interface](../hol/replyProtocolCompareLib.sig)
+
 ## Program a conversion over its history
 
 ```sh
@@ -163,7 +189,7 @@ The two-vat example transfers the suspended program at PC 2. The receiver issues
 python3 examples/portable_conversion_function.py
 ```
 
-The example publishes a function that chooses between two scripts by reading field 4 of the receiving vat’s live offer. Its author supplies the first script, which returns 21 against a captured swap offer. The remaining value has type `Script → Script`. A second author supplies the other script, which returns 30 against a captured idle offer. Each author calls their own capture `{"cap":0}`. Applying the function relocates those references into the combined capture pool. The returned script runs against the receiver’s current facts through opcode 33. [Executable example](../examples/portable_conversion_function.py)
+The example publishes a function that chooses between two scripts by reading field 4 of the receiving vat’s live offer. The author forms a curried selector with an empty capture pool and a separate script that returns 21 against a captured swap offer. Applying the selector to that script in the author’s vat produces the transported closure of type `Script → Script`. A second author supplies the other script, which returns 30 against a captured idle offer. Each author calls their own capture `{"cap":0}`. Applying the function relocates those references into the combined capture pool. The returned script runs against the receiver’s current facts through opcode 33. [Executable example](../examples/portable_conversion_function.py)
 
 | Receiver’s live clock | Selected offer | Result without the swap warrant |
 | --- | --- | --- |
@@ -172,16 +198,18 @@ The example publishes a function that chooses between two scripts by reading fie
 
 The outer lambda in the example binds the saved script and the inner lambda binds the argument. Inside the inner body, `{"var":1}` selects the outer binding and `{"var":0}` selects the inner one. The guard’s `{"addr":"now"}` reads the application’s live history. A `{"do":[{"addr":{"cap":0}},{"return":21}]}` action selects the captured frame even when the receiver has its own offer at the head of that history.
 
-To work with the same two values as files, capture the swapped and idle frames from the historical conversion script. The two authored expressions can be edited independently. [Partial application](examples/clock-chooser.json) · [Script argument](examples/idle-return-function.json)
+To work with the same two values as files, capture the swapped and idle frames from the historical conversion script. The chooser and its two arguments are separately authored expressions. [Curried chooser](examples/clock-chooser.json) · [Swap return](examples/swap-return-function.json) · [Idle return](examples/idle-return-function.json)
 
 ```sh
 sources=calculus/examples
 python3 -m calculus.script "$sources/historical-conversion.json" --fuel 3 > swap.json
 python3 -m calculus.script "$sources/historical-conversion.json" --fuel 2 > idle.json
-python3 -m calculus.conversion_functions form "$sources/clock-chooser.json" --capture swap.json 0 > choose.json
+python3 -m calculus.conversion_functions form "$sources/clock-chooser.json" > curried.json
+python3 -m calculus.conversion_functions form "$sources/swap-return-function.json" --capture swap.json 0 > saved.json
+python3 -m calculus.conversion_functions apply curried.json saved.json --backend native --fuel 8 > choose.json
 python3 -m calculus.conversion_functions form "$sources/idle-return-function.json" --capture idle.json 0 > argument.json
 python3 -m calculus.conversion_functions inspect choose.json
-python3 -m calculus.conversion_functions apply choose.json argument.json --fuel 8 > application.json
+python3 -m calculus.conversion_functions apply choose.json argument.json --backend native --fuel 8 > application.json
 python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["facts"]))' < "$sources/historical-conversion.json" > current.json
 python3 -m calculus.conversion_functions run application.json --live idle.json --facts current.json
 python3 -m calculus.conversion_functions run application.json --live swap.json --facts current.json
@@ -189,7 +217,7 @@ python3 -m calculus.conversion_functions run application.json --live swap.json -
 
 `form` numbers its captured frames in command-line order. Depth zero selects the checkpoint’s most recent frame. `inspect` recovers the body and lexical environment from the saved word list. Both `run` commands use the same application file. Changing only the live history changes the selected reply from 21 to 30.
 
-On supported macOS and Linux hosts, `apply` sends the two package word lists to the standalone CakeML function worker. `--fuel` bounds the depth of application. `--backend native` requires the worker and `--backend reference` runs the Python evaluator. `run --budget` separately limits the receiving vat’s effect attempts.
+On supported macOS and Linux hosts, `apply` sends the two package word lists to the standalone CakeML function worker. The two application files and all three journaled application receipts record `application_backend`. The example checks that the author’s partial application and both receivers’ applications used `native`. `--fuel` bounds the depth of application. `--backend native` requires the worker and `--backend reference` runs the Python evaluator. `run --budget` separately limits the receiving vat’s effect attempts.
 
 Use `--publish DIRECTORY` to stop after both applications have received a decision. Run `--restore DIRECTORY` to restore the warrant and settle the paused receiver with its own journal. Use `start-function` to form a value, `carry_function` to transfer it and `apply-function` to create a new value. Then `instantiate-function` links a script value to a pinned live history for `run-script`.
 

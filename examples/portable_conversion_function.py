@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from calculus.check import load
-from calculus.conversion_functions import form_package, package_type
+from calculus.conversion_functions import package_type
 from calculus.script import observed
 from examples.capsule_handoff import members
 from examples.historical_conversion import IDLE_OFFER, RETURN, SOURCE, SWAP_OFFER, WARRANT, run
@@ -17,11 +17,12 @@ from runtime.mesh import Mesh
 
 
 AUTHOR, IDLE, SWAPPED = 1, 2, 3
-LIVE, FUNCTION, ARGUMENT, APPLICATION, SCRIPT = 10, 20, 30, 40, 50
+LIVE, CURRIED, SAVED, FUNCTION, ARGUMENT, APPLICATION, SCRIPT = 10, 11, 12, 20, 30, 40, 50
 LIVE_ROOT, FUNCTION_ROOT, ARGUMENT_ROOT = 100, 200, 300
 IDLE_RETURN = [1, 7, 0, 0, 2, 12, 12, 30, 30, 30]
 
 CHOOSER = ROOT / "calculus/examples/clock-chooser.json"
+SWAP_RETURN_SCRIPT = ROOT / "calculus/examples/swap-return-function.json"
 IDLE_RETURN_SCRIPT = ROOT / "calculus/examples/idle-return-function.json"
 
 
@@ -38,17 +39,19 @@ def make_offer(mesh, world, source, fuel, expected):
         raise ValueError(f"world {world} failed to produce its live offer")
 
 
-def form(mesh, world, branch, expression):
-    mesh.invoke(world, {"op": "start-function", "branch": branch, "expression": expression,
-                        "captures": [{"branch": LIVE, "root": LIVE_ROOT, "phase": "now"}]})
+def form(mesh, world, branch, source, *, capture=False):
+    captures = [{"branch": LIVE, "root": LIVE_ROOT, "phase": "now"}] if capture else []
+    mesh.invoke(world, {"op": "start-function", "branch": branch,
+                        "expression": load(source), "captures": captures})
     return value(mesh, world, branch)
 
 
-def apply(mesh, world):
-    mesh.invoke(world, {"op": "apply-function", "branch": FUNCTION, "argument": ARGUMENT,
-                        "child": APPLICATION})
-    mesh.invoke(world, {"op": "instantiate-function", "branch": APPLICATION, "child": SCRIPT,
-                        "live": {"branch": LIVE, "root": LIVE_ROOT}})
+def apply(mesh, world, function, argument, child):
+    receipt = mesh.invoke(world, {"op": "apply-function", "branch": function,
+                                  "argument": argument, "child": child})
+    if receipt["application_backend"] != "native":
+        raise ValueError(f"expected a native application receipt from vat {world}")
+    return receipt
 
 
 def returned(result, phase, slot, origin, expected):
@@ -71,9 +74,11 @@ def publish(directory):
         make_offer(mesh, AUTHOR, source, 3, SWAP_OFFER)
         make_offer(mesh, IDLE, source, 2, IDLE_OFFER)
         make_offer(mesh, SWAPPED, source, 3, SWAP_OFFER)
-        chooser = load(CHOOSER)
-        closure = form(mesh, AUTHOR, FUNCTION, chooser)
-        argument = form(mesh, IDLE, ARGUMENT, load(IDLE_RETURN_SCRIPT))
+        form(mesh, AUTHOR, CURRIED, CHOOSER)
+        saved = form(mesh, AUTHOR, SAVED, SWAP_RETURN_SCRIPT, capture=True)
+        partial = apply(mesh, AUTHOR, CURRIED, SAVED, FUNCTION)
+        closure = value(mesh, AUTHOR, FUNCTION)
+        argument = form(mesh, IDLE, ARGUMENT, IDLE_RETURN_SCRIPT, capture=True)
         for world in (IDLE, SWAPPED):
             mesh.carry_function(AUTHOR, FUNCTION, FUNCTION_ROOT, world, FUNCTION)
             received = value(mesh, world, FUNCTION)
@@ -81,14 +86,18 @@ def publish(directory):
                 raise ValueError("published partial application changed in transit")
             # FCClosure stores its domain, residual body and lexical environment.
             tag, domain, body, env = received["value"]
-            saved_script = form_package(chooser["app"][1], received["pool"])["value"]
-            if tag != 2 or domain != "Script" or not body or env != [saved_script]:
+            if (tag != 2 or domain != "Script" or not body or env != [saved["value"]]
+                    or received["pool"] != saved["pool"] or len(received["pool"]) != 1):
                 raise ValueError("receiving vat lost the residual lambda or its bound script")
         mesh.carry_function(IDLE, ARGUMENT, ARGUMENT_ROOT, SWAPPED, ARGUMENT)
         if value(mesh, SWAPPED, ARGUMENT) != argument:
             raise ValueError("supplied script changed in transit")
+        backends = {}
         for world in (IDLE, SWAPPED):
-            apply(mesh, world)
+            receipt = apply(mesh, world, FUNCTION, ARGUMENT, APPLICATION)
+            backends[world] = receipt["application_backend"]
+            mesh.invoke(world, {"op": "instantiate-function", "branch": APPLICATION, "child": SCRIPT,
+                                "live": {"branch": LIVE, "root": LIVE_ROOT}})
             mesh.invoke(world, {"op": "growth-cut", "version": 1,
                                 "facts": [row for row in source["facts"] if row != WARRANT]})
 
@@ -97,24 +106,29 @@ def publish(directory):
                 "refused", [6, 1, *WARRANT], [], {"cap": 0}):
             raise ValueError("expected denial of the foreign swapped return at the idle receiver")
         other = returned(run(mesh, SWAPPED, SCRIPT, 0, 1), {"past": 4}, 1, IDLE_OFFER, IDLE_RETURN)
-        return {"function": {"world": AUTHOR, "root": FUNCTION_ROOT, "value": closure["value"],
+        return {"function": {"world": AUTHOR, "root": FUNCTION_ROOT,
+                             "application_backend": partial["application_backend"], "value": closure["value"],
                              "captures": [observed(frame) for frame in closure["pool"]]},
                 "argument": {"world": IDLE, "root": ARGUMENT_ROOT,
                              "captures": [observed(frame) for frame in argument["pool"]]},
-                "idle_receiver": {"live_clock": 2, "denial": denied["detail"]},
-                "swap_receiver": {"live_clock": 3, **other}}
+                "idle_receiver": {"live_clock": 2, "application_backend": backends[IDLE], "denial": denied["detail"]},
+                "swap_receiver": {"live_clock": 3, "application_backend": backends[SWAPPED], **other}}
 
 
 def restore(directory):
     if not (directory / f"{IDLE}.sqlite").is_file():
         raise ValueError("restore requires the idle receiver's journal")
     with Mesh(members(directory, (IDLE,))) as mesh:
+        application = apply(mesh, IDLE, FUNCTION, ARGUMENT, APPLICATION)
+        if not application["duplicate"]:
+            raise ValueError("restarted receiver lost the original application receipt")
         revoked = mesh.invoke(IDLE, {"op": "growth-cut", "version": 2})
         mesh.invoke(IDLE, {"op": "growth-cut", "version": 2, "facts": [*revoked["facts"], WARRANT]})
         denied = run(mesh, IDLE, SCRIPT, 0, 1)
         if not denied["duplicate"] or denied["detail"] != [6, 1, *WARRANT]:
             raise ValueError("redelivery lost the receiver's original refusal")
-        return returned(run(mesh, IDLE, SCRIPT, 1, 1), {"past": 2}, 0, SWAP_OFFER, RETURN)
+        return {"application_backend": application["application_backend"],
+                **returned(run(mesh, IDLE, SCRIPT, 1, 1), {"past": 2}, 0, SWAP_OFFER, RETURN)}
 
 
 def main():
