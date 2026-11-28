@@ -12,7 +12,7 @@ from collections import defaultdict
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 
-from . import json_words
+from . import interaction_machine, json_words
 from .vat import Refused
 
 
@@ -88,6 +88,10 @@ def signature(op, options):
         if op == "hold":
             return {"value": feed}, protocol(feed[0])
         return {"value": feed}, feed
+    if op == "resident" and set(options) == {"resident", "wires", "entry"}:
+        return {"signal": protocol("words"), "event": protocol("words", "event")}, protocol("words")
+    if op == "lookup" and set(options) == {"kind", "result_kind", "rows"}:
+        return {"value": protocol(options["kind"])}, protocol(options["result_kind"])
     if op == "fold" and set(options) == {"kind", "state_kind", "initial", "rows"}:
         return {"value": protocol(options["kind"], "event")}, protocol(options["state_kind"])
     if op == "word" and set(options) == {"index"} and natural(options["index"]):
@@ -102,14 +106,31 @@ def signature(op, options):
     raise Refused(f"unknown process or unexpected options: {op}")
 
 
+def literal(kind, value):
+    if value is None:
+        raise Refused("a table entry needs a payload")
+    if kind == "route" and isinstance(value, dict):
+        value = Route(**value)
+    return payload(kind, value)
+
+
+def lookup_table(options):
+    table = {}
+    if not isinstance(options["rows"], (list, tuple)):
+        raise Refused("lookup rows must be a sequence")
+    for row in options["rows"]:
+        if not isinstance(row, (list, tuple)) or len(row) != 2:
+            raise Refused("lookup rows have a key and result")
+        key, value = row
+        key = literal(options["kind"], key)
+        if key in table:
+            raise Refused("ambiguous lookup key")
+        table[key] = literal(options["result_kind"], value)
+    return table
+
+
 def fold_table(options):
     """Compile a first-order, deterministic transition table at installation."""
-    def literal(kind, value):
-        if value is None:
-            raise Refused("a fold state or event needs a payload")
-        if kind == "route" and isinstance(value, dict):
-            value = Route(**value)
-        return payload(kind, value)
 
     state_kind, event_kind = options["state_kind"], options["kind"]
     initial = literal(state_kind, options["initial"])
@@ -164,7 +185,7 @@ class Delivery:
 
 
 class InteractionNet:
-    def __init__(self, permit, *, origin="local", admission=host_admission):
+    def __init__(self, permit, *, origin="local", admission=host_admission, machine=None):
         if not identifier(origin):
             raise Refused("a receiving world needs a binding origin")
         self.origin = origin
@@ -174,8 +195,12 @@ class InteractionNet:
             raise Refused("admission must be a callable routing decision")
         self._admission = admission
         self._permit = permit
+        self._machine = machine
+        self._residents = {}
+        self._ticket_origins = {}
         self._ports = {}
         self._folds = {}
+        self._lookups = {}
         self._subscribers = defaultdict(dict)
         self._queue = []
         self._patches = []
@@ -186,13 +211,34 @@ class InteractionNet:
             raise Refused("choose a fresh port name")
         inputs, output = signature(op, options)
         port = Port(op, deepcopy(options), *output, {s: Slot(*t) for s, t in inputs.items()})
-        if op == "count":
+        if op == "resident":
+            if not callable(self._machine):
+                raise Refused("installing a resident requires a machine worker")
+            machine = interaction_machine.Mounted.install(name, options, self._machine)
+            self._residents[name] = machine
+            self._ticket_origins[name] = self.origin
+            port.value, port.revision = machine.ticket(self.origin), 1
+        elif op == "count":
             port.value, port.revision = 0, 1
+        elif op == "lookup":
+            self._lookups[name] = lookup_table(port.options)
         elif op == "fold":
             port.value, self._folds[name] = fold_table(port.options)
             port.revision = 1
         self._ports[name] = port
         return name
+
+    def mount(self, name, resident, *, wires=(), entry=0):
+        """Compile a guarded process and private wire stack into a live graph node."""
+        return self.node(name, "resident", resident=resident, wires=wires, entry=entry)
+
+    def machine_state(self, name):
+        self._port(name)
+        if name not in self._residents:
+            raise Refused("port is not a guarded resident")
+        machine = self._residents[name]
+        return {"entry": machine.entry, "pc": machine.pc,
+                "offer": machine.offer, "admitted": tuple(machine.history)}
 
     def source(self, name, kind, *, mode="signal"):
         return self.node(name, "source", kind=kind, mode=mode)
@@ -309,6 +355,10 @@ class InteractionNet:
     def _compute(self, name, changed, *, occurrence=False):
         port = self._ports[name]
         data = port.slots
+        if port.op == "resident":
+            # Connecting, withdrawing or changing the input alone never executes
+            # the machine. Only an admitted addressed message can advance it.
+            return
         if data[changed].mode == "event" and not occurrence:
             # Binding a stream never fabricates an occurrence or resets its fold.
             return
@@ -322,6 +372,8 @@ class InteractionNet:
                 return
         if port.op == "count":
             value = port.value + 1
+        elif port.op == "lookup":
+            value = self._lookups[name].get(data["value"].value)
         elif port.op == "fold":
             value = self._folds[name].get((port.value, data["value"].value), port.value)
         elif port.op == "match":
@@ -355,6 +407,11 @@ class InteractionNet:
                 if (type(decision) is not int or decision not in (0, 1, 2)
                         or not allowed and decision != 0):
                     raise Refused("invalid routing decision")
+                advanced = False
+                machine = self._residents.get(r.sink)
+                if machine is not None and decision == 2:
+                    advanced = machine.consume(event.value, self.value(r.sink), slot.mode)
+
             except Exception:
                 # Keep the failed event before new work. Prior deliveries stand.
                 self._queue[:0] = batch[i:]
@@ -363,27 +420,35 @@ class InteractionNet:
                 slot.cursor = event.cursor
                 if decision == 2:
                     slot.value = event.value
-                    self._compute(r.sink, r.slot, occurrence=occurrence)
+                    if advanced:
+                        self._ticket_origins[r.sink] = self.origin
+                        self._emit(r.sink, machine.ticket(self.origin))
+                    elif machine is None:
+                        self._compute(r.sink, r.slot, occurrence=occurrence)
         patches, self._patches = self._patches, []
         return patches
 
     def snapshot(self):
         """Serialize trusted continuation state, including order of fan-out and queued work."""
         ports = {name: asdict(port) for name, port in self._ports.items()}
-        return json_words.dumps(dict(version=2, origin=self.origin, turn=self.turn, ports=ports,
+        archives = {n: {"origin": self._ticket_origins[n], "history": m.history}
+                    for n, m in self._residents.items()}
+        return json_words.dumps(dict(version=3, machines=archives, origin=self.origin, turn=self.turn, ports=ports,
                                      subscribers=[asdict(r) for provider in sorted(self._subscribers)
                                                   for r in self._subscribers[provider]],
                                      queue=[asdict(e) for e in self._queue], patches=self._patches))
 
-    def fork(self, origin, permit, *, admission=None):
+    def fork(self, origin, permit, *, admission=None, machine=None, machine_cut=None):
         """Choose a fresh receiver name for all future subscriptions in this fork."""
         if origin == self.origin:
             raise Refused("a fork needs its own receiving origin")
         return self.resume(self.snapshot(), permit, origin=origin,
-                           admission=self._admission if admission is None else admission)
+                           admission=self._admission if admission is None else admission,
+                           machine=self._machine if machine is None else machine, machine_cut=machine_cut)
 
     @classmethod
-    def resume(cls, image, permit, *, origin=None, admission=host_admission):
+    def resume(cls, image, permit, *, origin=None, admission=host_admission,
+               machine=None, machine_cut=None):
         """Rebuild the graph against destination grants. The image contains no grant."""
         def read(kind, value):
             if kind == "route" and isinstance(value, dict):
@@ -392,15 +457,15 @@ class InteractionNet:
 
         try:
             data = json_words.loads(image)
-            net = cls(permit, origin=data["origin"] if origin is None else origin, admission=admission)
+            net = cls(permit, origin=data["origin"] if origin is None else origin, admission=admission, machine=machine)
             version = data["version"]
-            if type(version) is not int or version not in (1, 2) or not natural(data["turn"]):
+            if type(version) is not int or version not in (1, 2, 3) or not natural(data["turn"]):
                 raise Refused("unsupported interaction image")
             net.turn = data["turn"]
             for name, saved in data["ports"].items():
                 net.node(name, saved["op"], **saved["options"])
                 port = net._ports[name]
-                mode = saved["mode"] if version == 2 else "signal"
+                mode = saved["mode"] if version >= 2 else "signal"
                 if (saved["kind"], mode) != (port.kind, port.mode) or not natural(saved["revision"]):
                     raise Refused("invalid saved port")
                 port.revision, port.value = saved["revision"], read(port.kind, saved["value"])
@@ -410,7 +475,7 @@ class InteractionNet:
                     raise Refused("saved slot signature changed")
                 for slot, record in saved["slots"].items():
                     binding = port.slots[slot]
-                    mode = record["mode"] if version == 2 else "signal"
+                    mode = record["mode"] if version >= 2 else "signal"
                     if ((record["kind"], mode) != (binding.kind, binding.mode) or not natural(record["epoch"])
                             or record["cursor"] is not None and not natural(record["cursor"])):
                         raise Refused("invalid saved binding")
@@ -419,6 +484,21 @@ class InteractionNet:
                         raise Refused("invalid binding origin")
                     binding.origin = record["origin"]
                     binding.cursor, binding.value = record["cursor"], read(binding.kind, record["value"])
+            archives = data["machines"] if version >= 3 else {}
+            if set(archives) != set(net._residents):
+                raise Refused("incomplete machine archive")
+            if machine_cut is not None and not isinstance(machine_cut, dict):
+                raise Refused("a receiving machine cut maps names to approved control/message pairs")
+            for name, archive in archives.items():
+                mounted = net._residents[name]
+                ticket_origin = archive["origin"]
+                if not identifier(ticket_origin):
+                    raise Refused("invalid archived offer origin")
+                mounted.replay(archive["history"], None if machine_cut is None else machine_cut.get(name, ()))
+                net._ticket_origins[name] = ticket_origin
+                port = net._ports[name]
+                if port.value != mounted.ticket(ticket_origin) or port.revision != 1 + len(mounted.history):
+                    raise Refused("saved offer disagrees with admitted machine history")
             expected = {net.route(n, s) for n, p in net._ports.items() for s in p.slots} - {None}
             for row in data["subscribers"]:
                 r = Route(**row)

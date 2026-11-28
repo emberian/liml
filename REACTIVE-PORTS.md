@@ -53,3 +53,24 @@ This is a trusted host-state serialization format. A snapshot can already contai
 The dispatch CLI runs one persistent translated CakeML admission worker for the entire session, including forks and restores. Its first run links the bundled native assembly using the system C compiler. Add `--host` to run the same widget with the Python reference decision. The embeddable `InteractionNet` accepts `admission=` and defaults to the Python decision. See the [routing worker specification and checked scope](cake/interactionNet.md). HOL4's `interactionNet` theory models addressed admission, watermarks, stale routes and FIFO turn boundaries. The Python UI processes, external policy function, image parser, and supplied fold programs are host implementations. The routing proof does not certify arbitrary source data or the behavior of the complete UI.
 
 Run the graph regressions with `python3 -B tests/test_interaction_net.py`.
+
+## Mounting guarded source
+
+Run `python3 examples/reactive_view.py --mounted --interactive`. The harbor and railway desks are the two states of one protocol. Type `depart`, `save`, `arrive`, then `restore`. The worker compiles a resident table and its private wire into a joint program. Its current offer selects the live bulletin source feeding the screen. The scripted run also exercises an old offer at a repeated desk and a delayed reply to a replaced connection.
+
+A resident row has the form `[label, mode, [[reply_tag, payload_arity, next_pc], ...]]`. Each private wire state holds rows `[inner_label, outer_label, [[outer_tag, inner_tag, next_wire_pc], ...]]`. Reply tags choose the control transition. Each chosen tag fixes the body arity, and the accepted body words remain available for recipient audit. Supply several wires in order from the resident out toward its clients. The initial resident PC is selectable and new wire PCs start at zero.
+
+```python
+with CheckedRouting() as routing, CheckedResidentMachine() as resident:
+    graph = InteractionNet(permit, admission=routing, machine=resident.exchange)
+    graph.mount("desk", DESKS, wires=[DISPATCH])
+    graph.source("ui", "words", mode="event")
+    graph.connect("ui", "desk", slot="event")
+    offer = graph.value("desk")
+    graph.publish("ui", reply_words(offer, 501, [4]))
+    graph.advance()
+```
+
+The full offer begins with the visible label, delivery mode and ordered reply signature. Its receiving graph also records its issue number, node name and issuing origin. Build replies with `reply_words(ticket, tag, body)`. A delayed reply can carry the right label and still refer to an earlier visit to that desk. An inherited offer remains addressable on either fork subject to its grants. After advancing independently, each named fork issues its own tickets. A mismatched ticket, input mode, tag or body arity leaves the resident in place. The graph can still acknowledge that envelope's cursor for transport.
+
+The recipient restores the source and wire stack and replays accepted full messages to recover the joint control. The resulting offer is checked against the saved view. A recipient can additionally pass `machine_cut={"desk": [(compiled_pc, full_message), ...]}` to audit every historical row against its own approvals. A denied row identifies its zero-based offset, compiled control and reason. An empty cut accepts an empty history. The destination independently supplies the current routing grant for still-pending envelopes. The native worker validates the resident grammar, typed messages and finite control steps. Graph names, issue numbers, text rendering, and graph serialization are host mechanisms.

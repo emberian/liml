@@ -117,11 +117,17 @@ def interact(admission):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--interactive", action="store_true")
+    parser.add_argument("--mounted", action="store_true",
+                        help="run the dispatch desk with compiled resident and wire source")
     parser.add_argument("--host", action="store_true",
                         help="use the reference Python routing decision")
     args = parser.parse_args()
-    with nullcontext(host_admission) if args.host else CheckedRouting() as admission:
-        if args.interactive:
-            interact(admission)
-        else:
-            print(json_words.dumps(run(admission), indent=2))
+    if args.mounted:
+        from examples.mounted_dispatch import session
+        session(interactive=args.interactive, host_routing=args.host)
+    else:
+        with nullcontext(host_admission) if args.host else CheckedRouting() as admission:
+            if args.interactive:
+                interact(admission)
+            else:
+                print(json_words.dumps(run(admission), indent=2))
