@@ -19,11 +19,14 @@ Hard items still open, in programme order. A milestone counts only if it closes 
    *machine* tree `machine_sem_itree (mc,ms)` is not connected to it (needs T1's `prune`, and a version of
    `crash_refinement` that tolerates `OutOfMemory`); (b) `vat_resume` takes the relation `replays` between the live
    and the replayed answer lists as a hypothesis; it should be derived from `vat_tree` and the journal contents.
-3. **`safe_itree` for `vat_prog`** (the program never reaches a type error) is a hypothesis. Upstream gets it from
-   type inference plus type soundness; the instantiation for `vat_prog` is in `hol/compile` (see `vat/DEMO.md` for
-   what is proved there).
-4. **`loaded prog mc ms`** keeps `installed`, `mc_conf_ok`, `mc_init_ok` as assumptions about the loader and
-   the hardware, as every CakeML end-to-end theorem does. `compile ... = SOME ...` should be a theorem per target.
+3. **`safe_itree` for `vat_prog`** (the program never reaches a type error) is still a hypothesis. Narrowed:
+   `hol/compile/vatType` proves the inferencer accepts `vat_prog` (`vat_prog_infers`). Open: the step from there
+   through upstream's inference soundness and type soundness to `safe_itree (inr P) (itree_semantics vat_prog)`.
+4. **`loaded vat_prog mc ms`.** Narrowed: `vat_x64_loadable` and `vat_arm8_loadable` (`hol/compile`) prove every
+   conjunct of `loaded_def` except `installed`, for the compiler evaluated in the logic, and the checked-in
+   assembly is the output of that evaluation. `installed` and the machine-config predicates stay assumptions about
+   the loader and hardware, and `vat_ffi.c` is trusted to behave as the oracle. The release `cake` binary's output
+   was not byte-equal to the in-logic output and is not used.
 5. **Out of memory.** `prune ... F` lets the target stop with `OutOfMemory` at any point, and the replaying machine
    may run out during replay (the second disjunct of `resume_by_replay`). Nothing bounds this. Narrowing it needs
    `is_safe_for_space` for the vat program, or a heap budget carried in the image.
