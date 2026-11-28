@@ -92,5 +92,3 @@ module Model {ℓ} (Addr : Type) (K T : Type ℓ) (Answers : K → T → Type �
       tracked V X {q = q} e {v = v} edit ρ η ξ paid later path {d = d} clock =
         start V X e edit ρ η ξ paid clock ▷
         (λ i → VM.start (S.ask q v) (fst (path i)) (snd (path i)) d)
-
-

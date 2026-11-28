@@ -81,4 +81,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
          transport (sym (W.wkLine C ρ x z)) k)
     enter-edge {b = b} C {ρ} g x xp z zp k i =
       (At.wk-edge C g x xp (~ i) , val-tag {a = b} zp) , transport-filler (sym (W.wkLine C ρ x z)) k i
-

@@ -70,4 +70,3 @@ abstract
 
 raw : Source.Raw
 raw = body , authored-warrant
-

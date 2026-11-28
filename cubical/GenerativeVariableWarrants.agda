@@ -57,4 +57,3 @@ module Model {ℓ} (K T : Type ℓ) (Answers : K → T → Type ℓ) where
       (substRefl {B = λ U → S.Has Γ′ U (L.var (L.vs v))} d)
     weakened : PathP (λ i → W.wkLine C δ x (δ v) i) (η′ (L.vs v)) (η v)
     weakened i = transport-filler (sym (W.wkLine C δ x (δ v))) (η v) (~ i)
-
