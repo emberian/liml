@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT))
 from examples import framed_future
 from examples.capsule_handoff import members
 from examples.field_regraft_vats import replace_facts
+from runtime import field_forecast
 from runtime.capsule_store import packed
 from runtime.language import NativeKernel
 from runtime.mesh import Mesh
@@ -19,6 +20,19 @@ from runtime.resident import Store
 
 
 class FieldChartAncestry(unittest.TestCase):
+    def test_missing_chart_facts_follow_the_worker_manifest_after_repeated_uses(self):
+        first, second = [2, 7, 3], [2, 7, 4]
+        chart = {"arity": 1, "terms": [
+            {"let": [{"known": first}, {"lit": 0}]},
+            {"let": [{"known": second}, {"let": [{"known": first}, {"lit": 0}]}]},
+        ]}
+        question = {"arity": 2, "slots": [{"var": 0}]}
+        with TemporaryDirectory() as tmp, closing(Store(Path(tmp) / "chart.sqlite", 1, NativeKernel())) as store:
+            for facts, index, debt in (([], 0, [second, first]), ([first], 1, [second])):
+                result = field_forecast.realize(store, None, question, 0, [9], facts, [chart])
+                self.assertEqual(result["status"], "forecast-chart-refused")
+                self.assertEqual((result["component"], result["missing_chart_facts"]), (index, debt))
+
     def test_two_custodians_extend_one_experiment_and_a_third_spends_it(self):
         first, second, third, donor, verifier = 1, 2, 3, 4, 5
         source, relay, target = 60, 61, 62

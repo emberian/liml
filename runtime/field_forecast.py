@@ -76,16 +76,17 @@ def validate_charts(charts, original_arity):
 
 
 def _missing_chart_facts(charts, facts):
-    seen = {tuple(row) for row in facts}
-    missing = []
+    funded = {tuple(row) for row in facts}
+    missing = {}
     for chart in charts:
         for component in chart["terms"]:
             for row in _requirements(component, chart["arity"]):
                 fact = tuple(row)
-                if fact not in seen:
-                    missing.append(row)
-                    seen.add(fact)
-    return missing
+                if fact not in funded:
+                    # HOL4's df_missing retains the last occurrence of each fact.
+                    missing.pop(fact, None)
+                    missing[fact] = row
+    return list(missing.values())
 
 
 def _project(store, terms, filling, facts):
