@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from . import capsule_evidence, capsule_store, conversion_evidence, conversion_replies, conversion_store, escrow, language, foliation_store, guarded_holes, growing_requests, hole_provider, json_words
-from . import field_store, script_store
+from . import coordinate_instruments, coordinate_store, field_store, script_store
 
 
 def packed(value):
@@ -50,7 +50,7 @@ class Store:
             self.db.execute("PRAGMA synchronous=FULL")
             self.db.executescript(SCHEMA + foliation_store.SCHEMA + guarded_holes.SCHEMA + hole_provider.SCHEMA + escrow.SCHEMA
                                   + growing_requests.SCHEMA + capsule_evidence.SCHEMA + capsule_store.SCHEMA
-                                  + conversion_store.SCHEMA + script_store.SCHEMA + field_store.SCHEMA)
+                                  + conversion_store.SCHEMA + script_store.SCHEMA + field_store.SCHEMA + coordinate_store.SCHEMA)
             with self.transaction():
                 self.db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (language.decimal_text(world),))
                 if self.db.execute("SELECT world FROM identity WHERE singleton=1").fetchone()[0] != language.decimal_text(world):
@@ -293,6 +293,12 @@ class Store:
             return capsule_evidence.answer(self, req["question"])
         if op == "recall-capsule":
             return capsule_evidence.recall(self, req["caller"], req["branch"], req["slot"])
+        if op == "publish-measurement":
+            return coordinate_instruments.publish(self, req)
+        if op == "answer-measurement":
+            return coordinate_instruments.answer(self, req["question"])
+        if op == "recall-measurement":
+            return coordinate_instruments.recall(self, req["caller"], req["branch"], req["slot"])
         if op == "publish-conversion-replies":
             return conversion_replies.publish(self, req["root"], req["replies"])
         if op == "answer-flight":
@@ -349,6 +355,8 @@ class Store:
             return script_store.start(self, branch, req)
         if op == "install-script":
             return script_store.install(self, branch, req)
+        if op == "start-coordinate":
+            return coordinate_store.start(self, branch, req)
         if op == "start-fields":
             return field_store.start(self, branch, req)
         if op == "install-fields":
@@ -383,6 +391,8 @@ class Store:
         state = self.state(branch)
         if op == "inspect":
             return self.inspect(branch, state)
+        if state.get("kind") == "coordinate":
+            return coordinate_store.handle(self, branch, state, req)
         if state.get("kind") == "fields":
             return field_store.handle(self, branch, state, req)
         if state.get("kind") == "script":
@@ -451,7 +461,7 @@ class Store:
             return conversion_evidence.receive(self, language.decimal_text(nat(req["branch"])), req["reply"])
         if req["op"] == "deliver-witness":
             return guarded_holes.deliver(self, language.decimal_text(nat(req["branch"])), req["reply"])
-        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "conversion-origin", "capsule-origin", "escrow-ledger")):
+        with self.transaction(read=req["op"] in ("inspect", "target", "output", "explain", "root-info", "quote", "refine", "trace-slice", "recall-witness", "recall-fact", "recall-callback", "recall-capsule", "recall-flight", "recall-measurement", "conversion-origin", "capsule-origin", "escrow-ledger")):
             result = self.dispatch(req)
         if req["op"] == "tick" and result["op"] == "compose-fact":
             return conversion_evidence.complete_local(self, language.decimal_text(nat(req["branch"])), result["question"])
