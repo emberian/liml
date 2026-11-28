@@ -6,7 +6,7 @@ open import Cubical.Data.Nat.Base using (ℕ; zero; suc)
 open import Cubical.Data.Empty as Empty using (⊥)
 open import Cubical.Relation.Nullary using (Dec; yes; no)
 import PureLambdaSyntax as L
-open import PureLambdaDiscrete using (varIndex; varIndex-inj; tyDiscrete)
+open import PureLambdaDiscrete using (varIndex)
 open import GenerativeAnnotation using (FormCode; ExprCode; nameC; replyC; piC; sigmaC;
   varC; lamC; appC; pairC; firstC; secondC; asC)
 
@@ -73,15 +73,38 @@ private
   three f g (hit x p) (hit y q) (hit z r) = hit (f x y z) (g p q r)
   three f g _ _ _ = miss
 
-  top : ∀ {Γ b} → b ≡ a → Σ (L.Var (Γ L.▻ b) a) (λ v → varIndex v ≡ zero)
-  top {Γ = Γ} {b = b} p =
-    subst (λ a → Σ (L.Var (Γ L.▻ b) a) (λ v → varIndex v ≡ zero)) p (L.vz , refl)
+  -- Produce a variable directly on a successful comparison. Transport of
+  -- an indexed Var along a constant Cubical path need not reduce under
+  -- pattern matching; it would leave the closed request checker stuck.
+  data Match : L.Ty → L.Ty → Type where
+    equal : ∀ {a} → Match a a
+    different : ∀ {a b} → Match a b
+
+  combine : (op : L.Ty → L.Ty → L.Ty) → ∀ {a b c d} →
+    Match a c → Match b d → Match (op a b) (op c d)
+  combine op equal equal = equal
+  combine op _ _ = different
+
+  match : (a b : L.Ty) → Match a b
+  match L.key L.key = equal
+  match L.ticket L.ticket = equal
+  match (a L.⇒ b) (c L.⇒ d) = combine L._⇒_ (match a c) (match b d)
+  match (a L.⊗ b) (c L.⊗ d) = combine L._⊗_ (match a c) (match b d)
+  match _ _ = different
+
+  self : (a : L.Ty) → match a a ≡ equal
+  self L.key = refl
+  self L.ticket = refl
+  self (a L.⇒ b) i = combine L._⇒_ (self a i) (self b i)
+  self (a L.⊗ b) i = combine L._⊗_ (self a i) (self b i)
+
+  top : ∀ {Γ a b} → Match b a → Read (L.Var (Γ L.▻ b) a) (λ v → varIndex v ≡ zero)
+  top equal = hit L.vz refl
+  top different = miss
 
 lookupW : (Γ : L.Ctx) (a : L.Ty) (n : ℕ) → Read (L.Var Γ a) (λ v → varIndex v ≡ n)
 lookupW L.∅ _ _ = miss
-lookupW (Γ L.▻ b) a zero with tyDiscrete b a
-... | no _ = miss
-... | yes p = hit (fst (top {Γ = Γ} p)) (snd (top {Γ = Γ} p))
+lookupW (Γ L.▻ b) a zero = top (match b a)
 lookupW (Γ L.▻ b) a (suc n) = one L.vs (cong suc) (lookupW Γ a n)
 
 mutual
@@ -131,9 +154,8 @@ private
   same3 f g (hit _ _) (hit _ _) (hit _ _) p q w = cong₃ f p q w
 
 lookup-round : (v : L.Var Γ a) → Same (lookupW Γ a (varIndex v)) v
-lookup-round (L.vz {Γ} {a}) with tyDiscrete a a
-... | no bad = Empty.rec (bad refl)
-... | yes p = varIndex-inj {v = fst (top {Γ = Γ} p)} {w = L.vz} (snd (top {Γ = Γ} p))
+lookup-round (L.vz {Γ} {a}) =
+  subst (λ r → Same (top {Γ = Γ} r) (L.vz {Γ} {a})) (sym (self a)) refl
 lookup-round (L.vs {Γ} {a} v) =
   same1 {Q = λ u → varIndex u ≡ suc (varIndex v)} L.vs (cong suc) (lookupW Γ a (varIndex v)) (lookup-round v)
 
