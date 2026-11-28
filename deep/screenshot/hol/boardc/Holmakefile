@@ -1,0 +1,8 @@
+INCLUDES = ../board ../../../hol/vat \
+           $(CAKEMLDIR)/misc \
+           $(CAKEMLDIR)/semantics \
+           $(CAKEMLDIR)/compiler/inference \
+           $(CAKEMLDIR)/compiler/backend/proofs \
+           $(CAKEMLDIR)/compiler/backend/x64/proofs \
+           $(CAKEMLDIR)/compiler/backend/arm8/proofs \
+           $(CAKEMLDIR)/cv_translator
