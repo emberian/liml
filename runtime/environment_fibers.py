@@ -163,7 +163,10 @@ class FiberReads:
     signatures = {"family-case": ["Nat", ["Pair", "Bool", "Nat"]],
                   "carried-proof": ["Nat", ["Pair", "Bool", "Nat"]],
                   "retain-proof": [["Pair", "Nat", "Nat"], "Nat"],
-                  "proof-reading": ["Nat", "Nat"]}
+                  "proof-reading": ["Nat", "Nat"],
+                  "proof-conclusion": ["Nat", "Nat"],
+                  "proof-premise": [["Pair", "Nat", "Nat"], ["Pair", "Bool", "Nat"]],
+                  "proof-origin": [["Pair", "Nat", "Nat"], ["Pair", "Bool", "Nat"]]}
 
     def __init__(self, comparison, selected, inherited):
         self.comparison = comparison
@@ -193,4 +196,17 @@ class FiberReads:
             if nat(argument) not in family.statements:
                 return None
             return LeafAnswer(self.comparison._read(family, argument), (self.reference, argument))
+        if name in ("proof-conclusion", "proof-premise", "proof-origin"):
+            proof, index = (nat(argument), 0) if name == "proof-conclusion" else map(nat, argument)
+            if proof not in family._judgments:
+                return None
+            body = family.resolve(proof)
+            if body["kind"] != "query-derivation/1":
+                return None
+            if name == "proof-conclusion":
+                value = body["conclusion"]
+            else:
+                words = body["premises" if name == "proof-premise" else "origin"]
+                value = (True, words[index]) if index < len(words) else (False, 0)
+            return LeafAnswer(value, (family.reference, proof))
         raise Refused("undeclared proof-family read")

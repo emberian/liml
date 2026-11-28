@@ -39,13 +39,23 @@ def observer(kernel):
     tail = call("all", {"add": [ids, 1]}, "rest", {"return": var("rest")})
     here = call("discharge", {"snd": var("case")}, "ok", {"if": [var("ok"), tail, {"return": False}]})
     fold = call("family-case", ids, "case", {"if": [{"fst": var("case")}, here, {"return": True}]})
+    option = ["Pair", B, N]
+    follow = call("first-origin-root", {"snd": var("child")}, "root", {"return": var("root")})
+    origin = call("proof-origin", {"pair": [ids, 1]}, "slot", {"return": var("slot")})
+    walk = call("proof-premise", {"pair": [ids, 0]}, "child", {"if": [{"fst": var("child")}, follow, origin]})
+    report = call("proof-conclusion", ids, "statement",
+                  call("first-origin-root", ids, "root", {"return": {"pair": [var("statement"), var("root")]}}))
     return RecursiveEnvironment(kernel, {"leaves": leaves, "programs": [
         decl("all", N, B, {"family-case": leaves["family-case"], "discharge": [N, B], "all": [N, B]}, fold),
         decl("discharge", N, B, {"carried-proof": leaves["carried-proof"],
                                  "choose-new": [N, N], "check": [PAIR, B]}, discharge),
         decl("check", PAIR, B, {k: leaves[k] for k in ("retain-proof", "proof-reading", "accept")}, check),
         decl("keep", PAIR, N, {"retain-proof": [PAIR, N]},
-             call("retain-proof", ids, "same", {"return": var("same")}))]})
+             call("retain-proof", ids, "same", {"return": var("same")})),
+        decl("first-origin-root", N, option, {"first-origin-root": [N, option],
+             **{k: leaves[k] for k in ("proof-origin", "proof-premise")}}, walk),
+        decl("where-proved", N, ["Pair", N, option],
+             {"proof-conclusion": leaves["proof-conclusion"], "first-origin-root": [N, option]}, report)]})
 
 
 def run(directory):

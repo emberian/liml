@@ -116,8 +116,18 @@ def run(directory):
         assert other_proof["value"] == b
         withdrawn = renew(mesh, other_proof, [])
         assert withdrawn["pending"][-1] == ["retain-proof", [10, b]]
+        packet_a = begin(mesh, 205, caller, "where-proved", a, bindings(32), 3)
+        packet_b = begin(mesh, 206, caller, "where-proved", b, bindings(32), 3)
+        assert packet_a["value"] == [s, [True, 10]] and packet_b["value"] == [s, [True, 11]]
+        # A known closed leaf ends the premise walk. An absent parent or a
+        # withdrawn read method must suspend instead of signifying end-of-list.
+        assert renew(mesh, packet_a, bindings(34))["pending"][-1] == ["proof-conclusion", a]
+        limited = [r for r in bindings(34) if r["query"] != "proof-origin"]
+        blocked = renew(mesh, packet_b, limited)
+        assert blocked["pending"][-1][0] == "proof-origin"
     return {"historical_selection": why["selection"], "asks_after_restart": asks,
             "retracted_selected_proof": removed["pending"][-1][0],
+            "source_read_publication_roots": [packet_a["value"][1][1], packet_b["value"][1][1]],
             "withdrawn_binding": withdrawn["pending"][-1][0]}
 
 
