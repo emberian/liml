@@ -18,7 +18,7 @@ import ReplyUniverseCodec as Wire
 import ReplyUniverseGrowth as Growth
 import ReplyUniverseCut as Cut
 open import ReplyUniverseProjection using (member; Allowed)
-open import Cubical.Data.Bool using (true; _≟_)
+open import Cubical.Data.Bool using (true; _≟_; isSetBool)
 
 -- Each ground read shifts the lexical index of the natural that chose
 -- the address. The candidate and its reason remain separate at both reads.
@@ -181,6 +181,14 @@ module Change {e f} {J : ℕ → ℕ → ℕ → Type e} {K : ℕ → ℕ → �
 module Native (fs : List Fact) where
   module F = Cut.At (Allowed fs)
   module Check = F.Decide (λ r k v → member r k v fs ≟ true)
+  module Typed = At (Allowed fs)
+
+  -- Table membership is a proposition. Rechecking the same triple twice
+  -- has exactly the evidence of one admitted row at this concrete cut.
+  one-grant : (n v : ℕ) → fiber (F.M.fields Typed.machine) (triple n v v) ≃ Allowed fs 13 (n + 3) v
+  one-grant n v = Typed.word-pair n v ∙ₑ isoToEquiv (iso fst (λ h → h , h) (λ _ → refl)
+    (λ hk i → fst hk , isSetBool _ _ (fst hk) (snd hk) i))
+
   observe : Words → Cubical.Data.Maybe.Base.Maybe (Addr × ℕ)
   observe xs = map-Maybe (λ ρ → F.M.erase (F.M.P.value (F.M.run (formed {[]}) [] tt*) ρ))
     (Check.receive (formed {[]}) [] tt* xs)
