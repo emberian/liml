@@ -88,3 +88,23 @@ module Schedules {x e} {X : Type x} (E : X → Type e) where
       realizable : (whole : Archived (F.join p q)) →
                    fiber resume whole ≃ fiber (seq (fst seen)) (fst whole)
       realizable = A.split
+
+    module Sequential {a b c d : Point} {p : Trip a b} {q : Trip b c}
+                      (first : Archived p) (second : Archived q) (r : Trip c d) where
+      module BC = Cut second r
+      module AB = Cut first (F.join q r)
+
+      raw : Raw c d → Raw a d
+      raw u = seq (fst first) (seq (fst second) u)
+
+      private
+        module Both = Over raw
+          {A = λ u → read u ≡ r} {B = λ v → read v ≡ F.join p (F.join q r)}
+          (λ u → BC.A.proof-action u ∙ₑ AB.A.proof-action (seq (fst second) u))
+
+      -- This is the actual sequential invocation of the two retrospective
+      -- editors. It also works for represented programs whose sequencing
+      -- retains a syntactic bracketing.
+      two-cuts : (whole : Archived (F.join p (F.join q r))) →
+        fiber (λ suffix → AB.resume (BC.resume suffix)) whole ≃ fiber raw (fst whole)
+      two-cuts = Both.classify
