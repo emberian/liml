@@ -216,8 +216,8 @@ def answer(store, question):
     fields(question, ["caller", "branch", "slot", "archive", "world", "root", "case"])
     for key in question.keys() - {"archive"}:
         nat(question[key])
-    if question["world"] != store.world or question["caller"] == store.world:
-        raise ValueError("callback must be addressed to another vat")
+    if question["world"] != store.world:
+        raise ValueError("callback addressed to another producer")
     digest = question["archive"]
     if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
         raise ValueError("invalid callback archive digest")
@@ -227,6 +227,10 @@ def answer(store, question):
         if old["question"] != question:
             raise ValueError("callback slot already names another question")
         return old
+    if question["caller"] == store.world:
+        caller = store.state(decimal_text(question["branch"]))
+        if caller.get("kind") != "conversion" or caller["pending"] != {"kind": "callback", "question": question}:
+            raise ValueError("local callback does not match an issued conversion question")
     root = store.one("SELECT content FROM roots WHERE id=?", decimal_text(question["root"]))
     if root is None or root["kind"] != "callbacks":
         raise ValueError("unknown callback publication")
