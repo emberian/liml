@@ -9,6 +9,12 @@
 
   Journal format: a sequence of 64-byte records.  A torn trailing partial
   record (a crash inside write) is cut off when the file is opened.
+
+  The journal has one cursor.  jget returns the record at the cursor and
+  advances it; at the end it replies with tag 0 and changes nothing.  jput
+  appends at the end and leaves the cursor after the record it wrote, so the
+  program never reads back its own record.  This file never rewrites a tag:
+  the CakeML shim sets the tag to 1 before it calls jput.
 */
 #include <stdio.h>
 #include <stdlib.h>

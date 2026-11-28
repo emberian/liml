@@ -12,7 +12,7 @@ B=${VAT_B:-bb2};  Bdir=/home/build/liml-deep/demo
 M=${VAT_SCRATCH:?set VAT_SCRATCH to a scratch directory on this machine}
 mkdir -p "$M"; rm -f "$M"/*.journal "$M"/*.out
 first=$'+5\n^3\n@\n+1\n'          # inputs A sees before it is killed
-second=$'^255\n@\n+7\n'           # inputs that arrive after the move
+second=$'+9\n^6\n+7\n'           # inputs that arrive after the move
 src="build.sh run-until-killed.sh vat_ffi.c vat.x64.S vat.arm8.S"
 
 say() { printf '\n== %s\n' "$*"; }
