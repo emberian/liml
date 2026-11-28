@@ -5,9 +5,8 @@ open import Cubical.Foundations.Prelude
 open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEq; fiber; isEquiv)
 open import Cubical.Foundations.Equiv.Properties using (congEquiv)
 open import Cubical.Foundations.Univalence using (pathToEquiv)
-open import Cubical.Foundations.HLevels using (isContrΣ)
-open import Cubical.Data.Sigma.Properties using (Σ-contractFst)
-open import Cubical.Data.Unit using (Unit; tt; Unit*; tt*; isContrUnit*; UnitToType≃)
+open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
+open import Cubical.Data.Unit using (Unit; tt; Unit*; tt*; UnitToType≃)
 open import Cubical.Data.Int.Base using (ℤ)
 open import Cubical.HITs.S1.Base using (S¹; base; basedΩS¹≡ℤ)
 import PureLambdaSyntax as L
@@ -15,6 +14,7 @@ import GenerativeTelescope as S
 import GenerativeTelescopeSubstitution as Z
 import GenerativeCutRealization
 import GenerativeMergedReplay
+import GenerativeWarrants
 
 -- A name and one paid ticket can store an arbitrary homotopy type X.
 -- Identifying two copies of a run must compare their actual warrants.
@@ -32,8 +32,22 @@ module Copies {ℓ} (X : Type ℓ) where
   cut : D.Env Γ
   cut = D.extend (D.extend (λ ()) tt*) tt*
 
+  open GenerativeWarrants.Model Point Point Answer using (evalW)
+
+  ticket : S.Has saved (S.lookup saved L.vz) (L.var L.vz)
+  ticket = S.var L.vz
+
+  -- The equivalence reads exactly the generated ticket program: the
+  -- family, written variable, and its actual independent receipt are known.
   warrants : C.ByVariable saved cut ≃ X
-  warrants = C.dictionary saved cut ∙ₑ Σ-contractFst (isContrΣ isContrUnit* (λ _ → isContrUnit*))
+  warrants = isoToEquiv (iso {A = C.ByVariable saved cut} {B = X} (λ η → evalW ticket cut η) store (λ _ → refl) recover)
+    where
+    store : X → C.ByVariable saved cut
+    store pay L.vz = pay
+    store pay (L.vs L.vz) = tt*
+    recover : (η : C.ByVariable saved cut) → Path (C.ByVariable saved cut) (store (evalW ticket cut η)) η
+    recover η i L.vz = η L.vz
+    recover η i (L.vs L.vz) = η (L.vs L.vz)
 
   -- The variable assignment really can be authored as an identity run at
   -- any offered x, without postulating a term of X in an empty telescope.
@@ -61,7 +75,6 @@ module Circle where
   -- ways to merge two copies. A guard may inspect that specific winding.
   windings : Common ≃ ℤ
   windings = loops ∙ₑ pathToEquiv (basedΩS¹≡ℤ origin)
-
 
   -- A host can ask for the common receipt with a specified winding. Both
   -- the selected receipt and its warrant of acceptance are determined.
