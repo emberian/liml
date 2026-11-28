@@ -16,6 +16,8 @@ from runtime.mesh import Mesh
 ORIGIN, OWNER, CALIBRATOR = 1, 2, 3
 SOURCE, PARENT, CHILD = 10, 20, 21
 CAPTURE_ROOT, FLIGHT_ROOT, BAND_ROOT, CALIBRATION_ROOT = 70, 80, 81, 90
+SAMPLE_ROOT, CALIBRATION_RUN = 93, 31
+SAMPLE = [44, 80, 1]
 OFFER = [13, 0, 1, 3, 100, 101]
 FLIGHT_REPLY = 203
 FLIGHT_FACTS = [*OLD_CUT, [2, 13, 202], [3, 13, FLIGHT_REPLY]]
@@ -56,10 +58,22 @@ def park(directory):
         flight_ticket = mesh.send_conversion_reply(OWNER, PARENT)
         expected_parent = mesh.invoke(OWNER, {"op": "inspect", "branch": PARENT})["pending"]
         sealed = expect(mesh.invoke(OWNER, child_request()), "sealed")
-        for world, root, channel, value in ((ORIGIN, BAND_ROOT, BAND, 47),
-                                             (CALIBRATOR, CALIBRATION_ROOT, CALIBRATED, 82)):
-            mesh.invoke(world, {"op": "publish-measurement", "root": root, "frame": sealed["frame"],
-                                "channel": channel, "value": value})
+        mesh.invoke(ORIGIN, {"op": "publish-measurement", "root": BAND_ROOT,
+                             "frame": sealed["frame"], "channel": BAND, "value": 47})
+
+        # The owner answers the sample query. The calibrator adds its offset
+        # to the observed 80, then publishes that particular run's value.
+        mesh.invoke(OWNER, {"op": "publish-capsule-replies", "root": SAMPLE_ROOT, "facts": [SAMPLE]})
+        mesh.invoke(CALIBRATOR, {"op": "capsule-cut", "version": 0, "facts": [], "grants": [],
+                                 "pins": [{"key": SAMPLE[0], "world": OWNER, "root": SAMPLE_ROOT}]})
+        reader = [{"ask": {"key": SAMPLE[0], "cases": [], "default": 1}},
+                  {"return": {"bias": 2, "reply": 1, "clock": 0}}]
+        mesh.invoke(CALIBRATOR, {"op": "start-capsule", "branch": CALIBRATION_RUN, "program": reader})
+        expect(mesh.advance(CALIBRATOR, CALIBRATION_RUN), "value", prefix=[SAMPLE], value=82)
+        mesh.invoke(CALIBRATOR, {"op": "publish-measurement", "root": CALIBRATION_ROOT,
+                                 "frame": sealed["frame"], "channel": CALIBRATED,
+                                 "from_capsule": {"branch": CALIBRATION_RUN, "field": "value"}})
+        mesh.invoke(CALIBRATOR, {"op": "capsule-cut", "version": 1, "facts": [], "grants": [], "pins": []})
 
         key = sealed["coordinate_key"]
         band = [4 + BAND, key, 47]
@@ -106,6 +120,16 @@ def run(directory):
     with Mesh(members(directory, (OWNER,))) as mesh:
         child = expect(mesh.advance(OWNER, CHILD), "returned",
                        reply=201, source_reply=200, value=200, clock_code=3)
+        authored, measured = child["reports"]
+        origin = measured["run"]
+        sample, = origin["evidence"]
+        address = sample["question"]
+        if ("run" in authored or (origin["world"], origin["branch"], origin["cut_version"]) !=
+                (CALIBRATOR, CALIBRATION_RUN, 1) or origin["prefix"] != [SAMPLE] or
+                origin["terminal"] != {"status": "value", "value": 82} or sample["row"] != SAMPLE or
+                (address["world"], address["root"], address["caller"], address["branch"]) !=
+                (OWNER, SAMPLE_ROOT, CALIBRATOR, CALIBRATION_RUN)):
+            raise ValueError("calibration lost its originating query or addressed sample")
         expect(mesh.advance(OWNER, CHILD), "returned", duplicate=True, value=child["value"])
         parent = mesh.invoke(OWNER, {"op": "inspect", "branch": PARENT})
         if parent["pending"] != parked["pending_parent"] or parent["answer"] or parent["completed"]:
@@ -118,6 +142,9 @@ def run(directory):
                         reply=203, source_reply=202, value=202, clock_code=3)
     return {"instrument_tickets": parked["tickets"], "band_candidates": parked["candidates"],
             "next_channels": parked["discriminators"], "missing_on_delivery": missing,
+            "calibration": {"world": origin["world"], "branch": origin["branch"], "cut": origin["cut_version"],
+                            "sample": sample["row"], "sample_root": [address["world"], address["root"]],
+                            "value": origin["terminal"]["value"]},
             "child": {k: child[k] for k in ("reply", "source_reply", "value", "clock_code")},
             "parent": {k: parent[k] for k in ("reply", "source_reply", "value", "clock_code")}}
 
