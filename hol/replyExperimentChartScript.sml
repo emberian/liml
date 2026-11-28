@@ -134,3 +134,33 @@ Theorem rch_lift_separator:
    hfc_split (rch_arity n cs) G env p slots base (rch_run cs l) (rch_run cs r) gift ls rs)
 Proof strip_tac >> simp[hfc_split_def,LET_THM,rch_screen,rch_length]
 QED
+(* Formation asks each component for a natural result under the evidence
+   declared by that component. A new map may be formed before the
+   custodian possesses those grants. *)
+Definition rch_formed_def:
+  rch_formed n [] = T /\
+  rch_formed n ((m,ts)::tail) =
+    (m = n /\ EVERY (\t. rc_decide (rc_facts t) (REPLICATE m RNat) t RNat) ts /\
+     rch_formed (LENGTH ts) tail)
+End
+
+Triviality rch_term_at_cut:
+  rc_decide fs (REPLICATE n RNat) t RNat <=>
+    rc_decide (rc_facts t) (REPLICATE n RNat) t RNat /\ set (rc_facts t) SUBSET set fs
+Proof metis_tac[rch_term_transfer,SUBSET_REFL]
+QED
+
+Theorem rch_formed_exact:
+  !cs n. rch_check fs n cs <=> rch_formed n cs /\ set (rch_debts cs) SUBSET set fs
+Proof
+  Induct >> simp[rch_check_def,rch_formed_def,rch_debts_def] >>
+  rpt gen_tac >> PairCases_on `h` >> simp[rch_check_def,rch_formed_def,rch_debts_def,EVERY_MEM,
+    SUBSET_DEF,MEM_FLAT,MEM_MAP] >> metis_tac[REWRITE_RULE[SUBSET_DEF] rch_term_at_cut]
+QED
+
+Theorem rch_newborn_repair:
+  rch_formed n cs ==>
+    (rch_check (gift ++ fs) n cs <=> set (df_missing fs (rch_debts cs)) SUBSET set gift)
+Proof
+  strip_tac >> rewrite_tac[rch_formed_exact,GSYM df_missing_least,df_missing_empty] >> simp[]
+QED
