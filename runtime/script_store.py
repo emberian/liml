@@ -1,6 +1,6 @@
 """Journal native conversion-script quanta and hand their residual code to another vat."""
 from calculus.notation import fields, nat, sequence
-from calculus.script import execute, initial_checkpoint
+from calculus.script import execute, initial_checkpoint, receipt_words
 from . import growing_requests as growth, json_words
 from .capsule_store import digest, packed
 from .conversion_store import previous
@@ -39,11 +39,6 @@ def start(store, branch, req):
     return register(store, branch, descriptor, req["program"], req["request"], checkpoint, None)
 
 
-def native_receipt(execution):
-    # The chronological view and projected words are display fields derived from the checkpoint.
-    return digest([execution[key] for key in ("status", "remaining_fuel", "detail", "checkpoint")])
-
-
 def run(store, branch, state, revision, budget):
     revision_key = decimal_text(nat(revision))
     budget = nat(budget)
@@ -59,7 +54,7 @@ def run(store, branch, state, revision, budget):
     execution = execute(state["checkpoint"], cut["facts"], budget, kernel=store.kernel)
     result = dict(execution, op="run-script", revision=revision + 1, cut_version=cut["version"],
                   duplicate=False)
-    quantum = dict(world=store.world, cut=cut, budget=budget, receipt=native_receipt(execution))
+    quantum = dict(world=store.world, cut=cut, budget=budget, receipt=digest(receipt_words(execution)))
     store.db.execute("INSERT INTO script_runs VALUES (?,?,?,?)",
                      (branch, revision_key, packed(quantum), packed(result)))
     state.update(revision=result["revision"], checkpoint=execution["checkpoint"])
@@ -108,7 +103,7 @@ def replay(store, archive):
         if completed is not None:
             raise ValueError("archive contains a quantum after script completion")
         result = execute(checkpoint, cut["facts"], nat(quantum["budget"]), kernel=store.kernel)
-        if native_receipt(result) != quantum["receipt"]:
+        if digest(receipt_words(result)) != quantum["receipt"]:
             raise ValueError("script quantum does not reproduce its native receipt")
         checkpoint = result["checkpoint"]
         if result["status"] == "done":
