@@ -47,6 +47,12 @@ Theorem ws_vat_vat_tree =
 Theorem ws_vat_mrun =
   REWRITE_RULE [GSYM ws_vat_prog_def] (#mrun ws)
 
+(* The accept-everything twin, for tests/always_accept.py only. *)
+Definition ws_lax_vat_prog_def:
+  ws_lax_vat_prog =
+    host_prog ws_vat_decs «wres_lax_turn_str» «wres_init_st» «wres_boot»
+End
+
 (* ---- strings and bytes ---- *)
 
 Theorem rec_str_words:
@@ -68,7 +74,7 @@ Proof
 QED
 
 Theorem run_outs_words:
-  !J st. run_outs wres_turn_str st J = MAP (MAP n2w) (wouts st (MAP (MAP w2n) J))
+  !J st. run_outs wres_turn_str st J = MAP (MAP n2w) (wouts F st (MAP (MAP w2n) J))
 Proof
   Induct >> simp[run_outs_def,wouts_def,wres_turn_str_def,rec_str_words,
                  MAP_MAP_o,combinTheory.o_DEF,str_bytes_words] >>
@@ -76,7 +82,7 @@ Proof
 QED
 
 Theorem run_state_words:
-  !J st. run_state wres_turn_str st J = wstate st (MAP (MAP w2n) J)
+  !J st. run_state wres_turn_str st J = wstate F st (MAP (MAP w2n) J)
 Proof
   Induct >> simp[run_state_def,wstate_def,wres_turn_str_def,rec_str_words]
 QED
@@ -155,7 +161,8 @@ Proof
   drule wjournal_ok >> disch_then (qspec_then `s` assume_tac) >>
   qspec_then `wjournal s parts` mp_tac (CONJUNCT2 ws_vat_mrun) >>
   simp[run_outs_words,run_state_words,wres_boot_def,wres_init_st_def] >>
-  qspecl_then [`wres_init`,`s`,`reqs`,`parts`] mp_tac (GEN_ALL ws_vat_replies) >>
+  qspecl_then [`wres_init`,`s`,`reqs`,`parts`,`F`] mp_tac
+    (Q.GENL [`st`,`s`,`reqs`,`parts`,`lax`] ws_vat_replies) >>
   impl_tac >- simp[wres_init_def,wbuf_of_def] >>
   strip_tac >> simp[MAP_MAP_o,combinTheory.o_DEF] >>
   strip_tac >> first_assum (irule_at Any) >> gvs[wres_init_def]

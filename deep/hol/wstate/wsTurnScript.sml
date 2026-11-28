@@ -84,11 +84,13 @@ QED
 
 (* ---- lines ---- *)
 
+(* lax is F in the worker. T is the test-only build that accepts every
+   check (tests/always_accept.py). *)
 Definition wline_def:
-  wline st cs =
+  wline lax st cs =
     case wparse cs of
       NONE => (st, wshow [2])
-    | SOME xs => (FST (ws_step F st xs), wshow (SND (ws_step F st xs)))
+    | SOME xs => (FST (ws_step lax st xs), wshow (SND (ws_step lax st xs)))
 End
 
 (* The text before the first newline, and the text after it. *)
@@ -108,15 +110,15 @@ QED
 (* Run every finished line; return the new state, the replies and the
    unfinished rest. *)
 Definition wfeed_def:
-  wfeed st cs =
+  wfeed lax st cs =
     case wcut cs of
       NONE => (st,[],cs)
     | SOME p =>
-        (let a = wline st (FST p) in
-         let q = wfeed (FST a) (SND p) in
+        (let a = wline lax st (FST p) in
+         let q = wfeed lax (FST a) (SND p) in
            (FST q, SND a :: FST (SND q), SND (SND q)))
 Termination
-  WF_REL_TAC `measure (LENGTH o SND)` >> rw[] >> imp_res_tac wcut_length >> gvs[]
+  WF_REL_TAC `measure (LENGTH o SND o SND)` >> rw[] >> imp_res_tac wcut_length >> gvs[]
 End
 
 Theorem wcut_append:
@@ -134,32 +136,32 @@ QED
 (* Feeding text in two parts is feeding the first part, then the rest it
    left followed by the second part. *)
 Theorem wfeed_append:
-  !st a b.
-    wfeed st (a ++ b) =
-      (let q = wfeed st a in
-       let q2 = wfeed (FST q) (SND (SND q) ++ b) in
+  !lax st a b.
+    wfeed lax st (a ++ b) =
+      (let q = wfeed lax st a in
+       let q2 = wfeed lax (FST q) (SND (SND q) ++ b) in
          (FST q2, FST (SND q) ++ FST (SND q2), SND (SND q2)))
 Proof
   recInduct wfeed_ind >> rpt strip_tac >>
   Cases_on `wcut cs`
-  >- (`wfeed st cs = (st,[],cs)` by simp[Once wfeed_def] >> simp[]) >>
+  >- (`wfeed lax st cs = (st,[],cs)` by simp[Once wfeed_def] >> simp[]) >>
   gvs[] >>
   drule wcut_append >> disch_then (qspec_then `b` assume_tac) >>
-  `wfeed st (cs ++ b) =
-     (let a = wline st (FST x) in
-      let q2 = wfeed (FST a) (SND x ++ b) in (FST q2, SND a :: FST (SND q2), SND (SND q2)))` by
+  `wfeed lax st (cs ++ b) =
+     (let a = wline lax st (FST x) in
+      let q2 = wfeed lax (FST a) (SND x ++ b) in (FST q2, SND a :: FST (SND q2), SND (SND q2)))` by
     simp[Once wfeed_def] >>
-  `wfeed st cs =
-     (let a = wline st (FST x) in
-      let q2 = wfeed (FST a) (SND x) in (FST q2, SND a :: FST (SND q2), SND (SND q2)))` by
+  `wfeed lax st cs =
+     (let a = wline lax st (FST x) in
+      let q2 = wfeed lax (FST a) (SND x) in (FST q2, SND a :: FST (SND q2), SND (SND q2)))` by
     simp[Once wfeed_def] >>
   gvs[]
 QED
 
 Theorem wfeed_lines:
   !reqs st.
-    wfeed st (FLAT (MAP (\r. wshow r ++ [10]) reqs)) =
-      (ws_exec F st reqs, MAP wshow (ws_run F st reqs), [])
+    wfeed lax st (FLAT (MAP (\r. wshow r ++ [10]) reqs)) =
+      (ws_exec lax st reqs, MAP wshow (ws_run lax st reqs), [])
 Proof
   Induct >- simp[Once wfeed_def,wcut_def,ws_exec_def,ws_run_def] >>
   rpt gen_tac >> simp[Once wfeed_def] >>
@@ -191,9 +193,9 @@ Definition waddr_def:
 End
 
 Definition wres_turn_def:
-  wres_turn st (r:num list) =
+  wres_turn lax st (r:num list) =
     (let s = wnth 1 r in
-     let q = wfeed st.wst (wbuf_of s st.wbuf ++ FST (ws_cut (wnth 4 r) (DROP 5 r))) in
+     let q = wfeed lax st.wst (wbuf_of s st.wbuf ++ FST (ws_cut (wnth 4 r) (DROP 5 r))) in
        (st with <| wst := FST q; wbuf := aset s (SND (SND q)) st.wbuf |>,
         MAP (waddr s) (FST (SND q))))
 End
@@ -210,18 +212,18 @@ Proof
 QED
 
 Definition wouts_def:
-  wouts st [] = [] /\
-  wouts st (r::rs) = SND (wres_turn st r) ++ wouts (FST (wres_turn st r)) rs
+  wouts lax st [] = [] /\
+  wouts lax st (r::rs) = SND (wres_turn lax st r) ++ wouts lax (FST (wres_turn lax st r)) rs
 End
 
 Definition wstate_def:
-  wstate st [] = st /\
-  wstate st (r::rs) = wstate (FST (wres_turn st r)) rs
+  wstate lax st [] = st /\
+  wstate lax st (r::rs) = wstate lax (FST (wres_turn lax st r)) rs
 End
 
 Theorem wres_turn_wrec:
-  wres_turn st (wrec s d) =
-    (let q = wfeed st.wst (wbuf_of s st.wbuf ++ d) in
+  wres_turn lax st (wrec s d) =
+    (let q = wfeed lax st.wst (wbuf_of s st.wbuf ++ d) in
        (st with <| wst := FST q; wbuf := aset s (SND (SND q)) st.wbuf |>,
         MAP (waddr s) (FST (SND q))))
 Proof
@@ -236,13 +238,13 @@ Proof
 QED
 
 Theorem wfeed_clean:
-  EVERY (\c. c <> 10) cs ==> wfeed st cs = (st,[],cs)
+  EVERY (\c. c <> 10) cs ==> wfeed lax st cs = (st,[],cs)
 Proof
   strip_tac >> simp[Once wfeed_def] >> gvs[GSYM wcut_none]
 QED
 
 Theorem wfeed_rest_clean:
-  !st cs. EVERY (\c. c <> 10) (SND (SND (wfeed st cs)))
+  !lax st cs. EVERY (\c. c <> 10) (SND (SND (wfeed lax st cs)))
 Proof
   recInduct wfeed_ind >> rpt strip_tac >> simp[Once wfeed_def] >>
   Cases_on `wcut cs` >> gvs[wcut_none]
@@ -251,22 +253,22 @@ QED
 Theorem wres_turn_parts:
   !parts st.
     EVERY (\c. c <> 10) (wbuf_of s st.wbuf) ==>
-    wouts st (MAP (wrec s) parts) =
-      MAP (waddr s) (FST (SND (wfeed st.wst (wbuf_of s st.wbuf ++ FLAT parts)))) /\
-    (wstate st (MAP (wrec s) parts)).wst =
-      FST (wfeed st.wst (wbuf_of s st.wbuf ++ FLAT parts)) /\
-    wbuf_of s (wstate st (MAP (wrec s) parts)).wbuf =
-      SND (SND (wfeed st.wst (wbuf_of s st.wbuf ++ FLAT parts)))
+    wouts lax st (MAP (wrec s) parts) =
+      MAP (waddr s) (FST (SND (wfeed lax st.wst (wbuf_of s st.wbuf ++ FLAT parts)))) /\
+    (wstate lax st (MAP (wrec s) parts)).wst =
+      FST (wfeed lax st.wst (wbuf_of s st.wbuf ++ FLAT parts)) /\
+    wbuf_of s (wstate lax st (MAP (wrec s) parts)).wbuf =
+      SND (SND (wfeed lax st.wst (wbuf_of s st.wbuf ++ FLAT parts)))
 Proof
   Induct >- simp[wouts_def,wstate_def,wfeed_clean] >>
   rpt gen_tac >> strip_tac >> rename1 `c::rest` >>
   simp[wouts_def,wstate_def,wres_turn_wrec] >>
-  qabbrev_tac `q = wfeed st.wst (wbuf_of s st.wbuf ++ c)` >>
+  qabbrev_tac `q = wfeed lax st.wst (wbuf_of s st.wbuf ++ c)` >>
   qabbrev_tac `st1 = <| wst := FST q; wbuf := aset s (SND (SND q)) st.wbuf |>` >>
   `st1.wst = FST q /\ wbuf_of s st1.wbuf = SND (SND q)` by simp[Abbr`st1`,wbuf_of_def] >>
   `EVERY (\c. c <> 10) (wbuf_of s st1.wbuf)` by simp[Abbr`q`,wfeed_rest_clean] >>
   first_x_assum drule >> strip_tac >>
-  qspecl_then [`st.wst`,`wbuf_of s st.wbuf ++ c`,`FLAT rest`] mp_tac wfeed_append >>
+  qspecl_then [`lax`,`st.wst`,`wbuf_of s st.wbuf ++ c`,`FLAT rest`] mp_tac wfeed_append >>
   REWRITE_TAC[GSYM APPEND_ASSOC] >> asm_simp_tac (srw_ss()) [] >> simp[LET_THM]
 QED
 
@@ -275,9 +277,9 @@ QED
    to the sender, and its worker state is the state after those requests. *)
 Theorem ws_vat_replies:
   wbuf_of s st.wbuf = [] /\ FLAT parts = FLAT (MAP (\r. wshow r ++ [10]) reqs) ==>
-  wouts st (MAP (wrec s) parts) = MAP (\rep. waddr s (wshow rep)) (ws_run F st.wst reqs) /\
-  (wstate st (MAP (wrec s) parts)).wst = ws_exec F st.wst reqs /\
-  wbuf_of s (wstate st (MAP (wrec s) parts)).wbuf = []
+  wouts lax st (MAP (wrec s) parts) = MAP (\rep. waddr s (wshow rep)) (ws_run lax st.wst reqs) /\
+  (wstate lax st (MAP (wrec s) parts)).wst = ws_exec lax st.wst reqs /\
+  wbuf_of s (wstate lax st (MAP (wrec s) parts)).wbuf = []
 Proof
   strip_tac >>
   qspecl_then [`parts`,`st`] mp_tac wres_turn_parts >>

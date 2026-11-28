@@ -21,7 +21,14 @@ End
 
 Definition wres_turn_str_def:
   wres_turn_str st (r : mlstring) =
-    (let p = wres_turn st (MAP ORD (explode r)) in (FST p, MAP wbytes_str (SND p)))
+    (let p = wres_turn F st (MAP ORD (explode r)) in (FST p, MAP wbytes_str (SND p)))
+End
+
+(* The test-only twin that accepts every check. No theorem about the worker
+   mentions it. *)
+Definition wres_lax_turn_str_def:
+  wres_lax_turn_str st (r : mlstring) =
+    (let p = wres_turn T st (MAP ORD (explode r)) in (FST p, MAP wbytes_str (SND p)))
 End
 
 Definition wres_boot_def:
@@ -111,6 +118,7 @@ val _ = translate wres_turn_def;
 val _ = translate wres_init_def;
 val _ = translate wbytes_str_def;
 val turn_cert = translate wres_turn_str_def;
+val lax_cert = translate wres_lax_turn_str_def;
 val boot_cert = translate wres_boot_def;
 val init_cert = translate wres_init_st_def;
 
@@ -121,5 +129,6 @@ val _ = if null (hyp turn_cert) andalso
         then () else raise Fail "wres_turn_str kept a precondition";
 
 Theorem wres_turn_str_cert = turn_cert;
+Theorem wres_lax_turn_str_cert = lax_cert;
 Theorem wres_boot_cert = boot_cert;
 Theorem wres_init_st_cert = init_cert;
