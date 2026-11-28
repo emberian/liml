@@ -6,6 +6,7 @@ A resident asks for a shipment’s item number. The western depot answers from i
 python3 examples/environment_queries.py
 python3 examples/query_citations.py
 python3 examples/query_vat_handoff.py
+python3 examples/historical_query.py
 python3 examples/query_candle_leaf.py
 python3 examples/query_witness_route.py
 python3 examples/recursive_query_vat.py
@@ -26,7 +27,11 @@ The durable vat entry points execute this same evaluator inside its owning proce
 
 ## Referring to the evidence from inside source
 
-Two unary declarations illustrate the distinction. A resident may call either declaration and pass the returned reference as an ordinary natural argument to another service.
+A resident can ask a different question about a past cut. A receiving row such as `{"query":"prior-route","historical":{"world":29,"root":30,"proof":…}}` grants the result of one completed query in a local immutable seal. The vat reopens the finite or recursive program, checks its root proof and both ends of its type signature, and answers at the original argument only. The importing leaf records the issuing vat, seal, historical-read tag, branch, revision, original statement and original proof. The executable seals two producers, changes a reading from 41 to 42, and withdraws their live grants. A cold reviewer computes with the old readings 41 and 71 while both current producers remain parked. Withdrawing one historical pin parks the reviewer in turn. A completed child inside a parked producer cannot stand in for its missing root result. [Historical binding](runtime/environment_history.py) · [Cold reviewer](examples/historical_query.py)
+
+For a live regraft, HOL4 gives an exact criterion. Given an earlier completed derivation of the same source, the receiving run reconstructs that tree precisely when its unfolding allowance reaches the tree’s resident-call height and each primitive the old run actually used still supplies its old value and public origin. If both runs complete and their registered records jointly pass the collision check, their root proof references agree precisely when those primitive observations survive. Republishing the same value at a different root can preserve the conclusion and change the derivation. The historical binding uses the issuer’s sealed tree regardless of the present producer cut. The binding theorem assumes the issuing vat’s immutable seal lookup. [Historical lookup and live regraft](hol/environmentHistoryScript.sml)
+
+Two unary declarations let a resident pass a reference as an ordinary natural argument to another service.
 
 ```json
 ["what", {"cite": "item", "observe": "statement"}]
