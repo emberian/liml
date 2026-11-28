@@ -4,7 +4,7 @@ import unittest
 
 from cake.interactionResidentBackend import CheckedResidentMachine
 from runtime.interaction_machine import Mounted, ReplayRefused, reply_words
-from runtime.interaction_package import ResidentPackage
+from runtime.interaction_package import EnvelopedPackage, ResidentPackage
 from runtime.vat import Refused
 
 
@@ -84,3 +84,48 @@ class InteractionPackage(unittest.TestCase):
                 parsed = ResidentPackage.from_words(changed.words())
                 with self.assertRaises(Refused):
                     parsed.restore("receiver", self.receiver.exchange, allowed=[(6, parcel.history[0])])
+
+    def test_envelop_restored_state_then_readmit_both_histories(self):
+        parcel = self.capture(9)
+        allowed = [(6, parcel.history[0])]
+        wrapper = [[[label, 1000 + label + 200 * pc, [[19, 9, pc], [20, 10, 1]]]
+                    for label in (99, 160, 161)] for pc in range(2)]
+        envelope, mounted = parcel.envelop("wrapped", self.sender.exchange, [wrapper], allowed=allowed)
+        self.assertEqual((mounted.entry, mounted.pc, mounted.offer[0]), (20, 20, 1099))
+
+        # Start from the original source and compile all three wires in one pass.
+        # The wrapped historical event keeps the new outer control at zero.
+        options = recipe()
+        options["wires"].append(wrapper)
+        direct = Mounted.install("direct", options, self.receiver.exchange)
+        self.deliver(direct, 19, 42)
+        self.assertEqual((direct.code, direct.pc, direct.offer), (mounted.code, mounted.pc, mounted.offer))
+        with self.assertRaises(Refused):
+            envelope.capture(direct)  # same current state, different archive boundary
+
+        self.deliver(direct, 20, 73)
+        self.deliver(mounted, 20, 73)
+        self.assertEqual((direct.pc, direct.offer), (mounted.pc, mounted.offer))
+        record = envelope.capture(mounted)
+        outer = [(20, mounted.history[0])]
+        archive = EnvelopedPackage.from_words(record.words())
+        self.assertEqual(archive, record)
+        restored = archive.restore("new station", self.receiver.exchange, inner_allowed=allowed, outer_allowed=outer)
+        self.assertEqual((restored.pc, restored.offer), (11, direct.offer))
+        self.assertEqual(archive.coordinates(restored.pc), (0, (1, 2, 1)))
+
+        # Both halves are valid separately, and the sibling has the same
+        # public offer. Its reached PC cannot launch this outer journal.
+        sibling = self.capture(10)
+        spliced = EnvelopedPackage.from_words(replace(archive, inner=sibling).words())
+        with self.assertRaisesRegex(Refused, "audited inner"):
+            spliced.restore("new station", self.receiver.exchange,
+                            inner_allowed=[(6, sibling.history[0])], outer_allowed=outer)
+
+        for inner_grants, outer_grants, denied_pc in (([], outer, 6), (allowed, [], 20)):
+            with self.subTest(denied_pc=denied_pc):
+                with self.assertRaises(ReplayRefused) as failure:
+                    archive.restore("new station", self.receiver.exchange,
+                                    inner_allowed=inner_grants, outer_allowed=outer_grants)
+                self.assertEqual((failure.exception.offset, failure.exception.pc, failure.exception.reason),
+                                 (0, denied_pc, 2))

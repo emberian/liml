@@ -71,19 +71,27 @@ def _recipe(options):
 def _read_recipe(reader):
     entry = reader.word()
     resident = reader.many(reader.node)
-    wires = reader.many(lambda: reader.many(lambda: reader.many(reader.mapping)))
-    return entry, resident, wires
+    return entry, resident, _read_stack(reader)
+
+
+def _read_stack(reader):
+    return reader.many(lambda: reader.many(lambda: reader.many(reader.mapping)))
+
+
+def _read_table(code):
+    reader = _Reader(code)
+    rows = reader.many(reader.node)
+    reader.finish()
+    return rows
 
 
 def _surface(compiled):
     # The native compiler has checked every row. Project rr_signature from
     # all product controls in one pass, including unreachable private states.
-    reader = _Reader(compiled)
     offers = set()
-    for label, mode, edges in reader.many(reader.node):
+    for label, mode, edges in _read_table(compiled):
         offers.add((label, int(mode == "event"), len(edges),
                     *(word for tag, arity, _ in edges for word in (tag, arity))))
-    reader.finish()
     return tuple(sorted(offers))
 
 
@@ -165,3 +173,60 @@ class ResidentPackage:
         if _surface(fresh.code) != self.signature:
             raise Refused("resident declaration disagrees with its compiled offers")
         return self._replay(fresh, allowed)
+
+    def envelop(self, name, exchange, wires, *, allowed):
+        """Open new outside wires at zero after readmitting the inner history."""
+        inside = self.restore(name, exchange, allowed=allowed)
+        reader = _Reader(machine.wire_words(wires))
+        stack = _read_stack(reader)
+        reader.finish()
+        source = _read_table(inside.code)
+        options = {"entry": inside.pc, "resident": source, "wires": stack}
+        live = machine.Mounted.install(name, options, exchange)
+        outer = ResidentPackage(inside.pc, source, stack, _surface(live.code), (), live.pc, live.offer)
+        return EnvelopedPackage(self, outer), live
+
+
+@dataclass(frozen=True)
+class EnvelopedPackage:
+    """Two native stages with a change of public offer language between them.
+
+    Each stage can be decoded on its own. The outer source table duplicates
+    the compiled inner implementation so its entry and code can be checked
+    against the actual audited boundary before the new journal is admitted.
+    """
+    inner: ResidentPackage
+    outer: ResidentPackage
+
+    def words(self):
+        before, after = self.inner.words(), self.outer.words()
+        return (2, len(before), *before, len(after), *after)
+
+    @classmethod
+    def from_words(cls, words):
+        reader = _Reader(words)
+        if reader.word() != 2:
+            raise Refused("unsupported envelopment version")
+        before = ResidentPackage.from_words(reader.take(reader.word()))
+        after = ResidentPackage.from_words(reader.take(reader.word()))
+        reader.finish()
+        return cls(before, after)
+
+    def capture(self, live):
+        """Extend only the post-envelopment tape from this installation."""
+        after = ResidentPackage.capture(live, self.outer.options)
+        if after.history[:len(self.outer.history)] != self.outer.history:
+            raise Refused("capture changed a previously admitted outer reply")
+        return EnvelopedPackage(self.inner, after)
+
+    def coordinates(self, pc):
+        inner_pc, outside = self.outer.coordinates(pc)
+        source_pc, inside = self.inner.coordinates(inner_pc)
+        return source_pc, inside + outside
+
+    def restore(self, name, exchange, *, inner_allowed, outer_allowed):
+        """Audit the two journals in their own control spaces across this cut."""
+        before = self.inner.restore(name, exchange, allowed=inner_allowed)
+        if self.outer.entry != before.pc or self.outer.resident != _read_table(before.code):
+            raise Refused("outer resident does not continue from the audited inner implementation and PC")
+        return self.outer.restore(name, exchange, allowed=outer_allowed)
