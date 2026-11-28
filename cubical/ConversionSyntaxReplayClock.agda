@@ -97,3 +97,90 @@ finish = K.ask C.editor cut editor-permit (S.at cut S.drop)
 
 resident : ℤ → K.Code Γ here result
 resident n = K.letᶜ b (capture n) finish
+
+module At (F : Circle.S¹ → Type₀) where
+  ground : K.O.Ground ℓ-zero
+  ground = record { World = Circle.S¹ ; Ticket = F ; policy = λ _ q → q
+                  ; point = λ _ → Circle.base ; edge = λ _ _ _ → Circle.loop }
+  module R = K.Run ground using (Op; query; travel; run)
+  module M = K.O.Sem ground using (Env; El; val; val-key)
+  module P = K.Run.L.P ground using (Program; Play; call; ret; value)
+
+  env : F Circle.base → M.Env Γ
+  env w = tt* , w
+
+  private
+    step : ∀ {Θ} {a b : S.Ty Θ} (p : a ≡ b) (v : S.Tm Θ a) (δ : M.Env Θ) →
+      PathP (λ i → M.El (p i) δ) (M.val v δ) (M.val (cast p v) δ)
+    step p v δ i = M.val (cast-path p v i) δ
+
+    pack-value : (t : S.Tm Δ (Warrant route)) (δ : M.Env Δ) → M.val (pack t) δ ≡ M.val t δ
+    pack-value t δ = sym (step p₁ t δ ∙ step p₂ t₁ δ ∙ step p₃ t₂ δ ∙
+                          step p₄ t₃ δ ∙ step p₅ t₄ δ ∙ step p₆ t₅ δ)
+      where
+      t₁ = cast p₁ t
+      t₂ = cast p₂ t₁
+      t₃ = cast p₃ t₂
+      t₄ = cast p₄ t₃
+      t₅ = cast p₅ t₄
+
+    ticket-value : (seed v : F Circle.base) → M.val instrument-ticket (env seed , v) ≡ v
+    ticket-value seed v = sym (step ticket-proj S.var δ ∙ step ticket-gate (cast ticket-proj S.var) δ)
+      where δ = env seed , v
+
+    handoff-value : (seed v : F Circle.base) → M.val editor-permit ((env seed , Circle.base) , v) ≡ v
+    handoff-value seed v = sym (step handoff-proj S.var δ ∙ step handoff-gate (cast handoff-proj S.var) δ)
+      where δ = (env seed , Circle.base) , v
+
+    same-clock : (s : Circle.S¹) → M.val-key (W.embed s) tt* ≡ W.observe (W.embed s)
+    same-clock Circle.base = refl
+    same-clock (Circle.loop i) = refl
+
+  visible-turn : (n : ℤ) (seed v : F Circle.base) → Circle.ΩS¹
+  visible-turn n seed v = cong (λ q → M.val-key q (env seed , v)) (turn n)
+
+  turn-readback : (n : ℤ) (seed v : F Circle.base) →
+    visible-turn n seed v ≡ cong W.observe (W.replay n)
+  turn-readback n seed v i j = same-clock (Circle.intLoop n j) i
+
+  -- Extract every submitted warrant, including the one in the actual
+  -- compiled editor operation. A travel acknowledgment carries no warrant.
+  data Event : Type₀ where
+    submit : C.Channel → (q : Circle.S¹) → F q → Event
+    travel : (x y : Circle.S¹) → x ≡ y → Event
+
+  open import Cubical.Data.List.Base using (List; []; _∷_)
+
+  events : ∀ {a} {A : Circle.S¹ → Type a} {x} (p : P.Program A x) → P.Play p → List Event
+  events (P.ret _) _ = []
+  events (P.call (R.query tag (q , w , route)) k) (v , ρ) = submit tag q w ∷ events (k v) ρ
+  events {x = x} (P.call (R.travel y path) k) (ack , ρ) = travel x y path ∷ events (k ack) ρ
+
+  module Live (seed : F Circle.base) (n : ℤ) where
+    installed = R.run (resident n) (env seed)
+
+    received : F Circle.base → F Circle.base → P.Play installed
+    received v u = v , tt* , u , tt*
+
+    -- The return from the left side of the bind has its full dependent
+    -- type at the reached cut; it is exactly the transported input ticket.
+    carried-value : (v : F Circle.base) → M.val (carried n) (env seed , v) ≡
+                                subst F (visible-turn n seed v) v
+    carried-value v =
+      sym (fromPathP {A = λ i → F (visible-turn n seed v i)}
+            (step (cong Warrant (turn n)) instrument-ticket (env seed , v))) ∙
+      cong (subst F (visible-turn n seed v)) (ticket-value seed v)
+
+    handoff : (v : F Circle.base) →
+      M.val editor-permit ((env seed , Circle.base) , M.val (pack (carried n)) (env seed , v)) ≡
+      subst F (cong W.observe (W.replay n)) v
+    handoff v = handoff-value seed _ ∙ pack-value (carried n) (env seed , v) ∙ carried-value v ∙
+      cong (λ p → subst F p v) (turn-readback n seed v)
+
+    trace : (v u : F Circle.base) → events installed (received v u) ≡
+      submit C.instrument Circle.base (M.val instrument-permit (env seed)) ∷
+      travel Circle.base Circle.base (cong W.observe (W.replay n)) ∷
+      submit C.editor Circle.base (subst F (cong W.observe (W.replay n)) v) ∷ []
+    trace v u i = submit C.instrument Circle.base (M.val instrument-permit (env seed)) ∷
+      travel Circle.base Circle.base (turn-readback n seed v i) ∷
+      submit C.editor Circle.base (handoff v i) ∷ []
