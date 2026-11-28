@@ -1,7 +1,7 @@
 """Project previously admitted Candle rows and request the remaining rows of a parked return."""
 
 from calculus.notation import fields, nat
-from . import json_words, scoped_checkpoint, scoped_ground, scoped_ground_candle, scoped_ground_origins, scoped_store
+from . import json_words, scoped_ground, scoped_ground_candle, scoped_ground_origins, scoped_store
 from .capsule_store import packed
 from .language import decimal_text
 from .vat import Refused
@@ -80,8 +80,7 @@ def receive(store, req):
     # An unchanged table can still belong to a revoked call, return, or edition.
     # Replay the actual parked turn under the current grants. Only step-scoped
     # spends local policy state or publishes return traffic.
-    scoped_checkpoint.advance_turn(store.kernel, state["image"], state["replay_policy"], state["live_policy"],
-                                   cut_grounds=state.get("ground_payments", []))
+    scoped_ground.check_return_authority(store, state)
     if reply is not None and reply["witness"] is None:
         if reply["proof"] is not None:
             raise Refused("a negative donor reply cannot carry a proof")

@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from candle import common
 from examples.scoped_family import FAMILY, WEST_FACT, policy, set_cut, step, survey_return
 from runtime.mesh import Mesh, local_member
 
@@ -38,3 +39,21 @@ class ScopedGroundDelivery(unittest.TestCase):
                 self.assertEqual(mesh.receive_scoped_ground(ticket), dict(denied, duplicate=True))
                 waiting = step(mesh, owner, branch, denied)
                 self.assertEqual(waiting["event"]["missing"], [WEST_FACT])
+
+    @unittest.skipUnless(common.configured(), "requires the real Candle prover")
+    def test_a_current_certificate_is_refused_when_the_return_cannot_run(self):
+        with TemporaryDirectory() as directory:
+            owner, donor, branch = 4, 9, 1
+            members = {w: local_member(w, Path(directory) / f"{w}.db") for w in (owner, donor)}
+            with Mesh(members) as mesh:
+                parked = survey_return(mesh, owner, branch, 0, policy())
+                return_grant = next(g for g in parked["grants"] if g[0] == "return")
+                proof_rule = {"ground": WEST_FACT[:2], "provider": {"world": donor, "root": 17},
+                              "cases": [[41, [88]]]}
+                live = dict(policy(), exceptions=[return_grant], proof_rules=[proof_rule])
+                cut = set_cut(mesh, owner, branch, parked, policy(), live)
+                mesh.invoke(donor, {"op": "publish-witnesses", "root": 17, "candidates": [88]})
+                ticket = mesh.send_scoped_ground(owner, branch, cut["ticket"], WEST_FACT)
+                with self.assertRaisesRegex(ValueError, "grant refused"):
+                    mesh.receive_scoped_ground(ticket)
+                self.assertEqual(mesh.invoke(owner, {"op": "reopen-scoped", "branch": branch}), cut)

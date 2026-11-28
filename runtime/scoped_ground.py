@@ -1,7 +1,7 @@
 """Address a Candle membership proof to one missing ground of a parked scoped call."""
 from candle import common, transport
 from calculus.notation import fields, nat
-from . import json_words, scoped_ground_candle, scoped_ground_origins, scoped_store
+from . import json_words, scoped_checkpoint, scoped_ground_candle, scoped_ground_origins, scoped_store
 from .capsule_store import digest, packed
 from .language import decimal_integer, decimal_text
 from .vat import Refused
@@ -140,14 +140,21 @@ def _current(store, branch, reply):
     return state, None
 
 
+def check_return_authority(store, state):
+    """Recheck the parked return under current grants without spending its policy state."""
+    scoped_checkpoint.advance_turn(store.kernel, state["image"], state["replay_policy"], state["live_policy"],
+                                   cut_grounds=state.get("ground_payments", []))
+
+
 def receive(store, req):
     fields(req, ["op", "branch", "reply"])
     branch = decimal_text(nat(req["branch"]))
     reply = fields(req["reply"], ["question", "witness", "proof"])
     with store.transaction(read=True):
-        _, result = _current(store, branch, reply)
+        state, result = _current(store, branch, reply)
         if result is not None:
             return result
+    check_return_authority(store, state)
     q = reply["question"]
     witness, proof = reply["witness"], reply["proof"]
     if witness is None:
