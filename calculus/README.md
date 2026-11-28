@@ -196,6 +196,24 @@ Run the two-vat transfer with a fresh journal directory. It sends both archives 
 python3 -B examples/future_certificates.py --transfer /tmp/liml-future-vats
 ```
 
+### Compare what two stored continuations let a client do
+
+Give each archive its own receiving cut. A client sees the current public screen, can donate facts to both receivers, and can choose its next numerical send from the whole sequence of screens it has seen. A difference can be as small as one receiver admitting a send that the other refuses. At a shared field, the game first checks the least donation that exposes the field on both sides. It then checks which sends each receiver admits there, and computes the least additional evidence that lets *both* continue after a chosen send. This covers every larger common donation, including choices made in response to intermediate screens. [One-round law](../hol/replyExperimentRoundScript.sml) · [Full game](../hol/replyExperimentGameScript.sml)
+
+For a finite menu of send values, `rem_compare menu left fs right gs` returns a shortest distinguishing experiment, agreement for every adaptive client using that menu, or a flag identifying each unavailable archive. Shortest counts attempted sends. Donations are unrestricted and cost no sends. The search bound comes from the shallower of the two remaining programs after replaying their captured histories. A compiled equality-guard dialect also derives a finite menu that covers all natural sends. [Archive comparison](../cake/replyExperimentMachineSearchScript.sml) · [Source dialect and completeness](../hol/replyExperimentCoverDecisionScript.sml)
+
+For unrestricted numerical sends, the HOL4 sender accepts the ordinary field archive words. For example, given closed HOL terms `left_words`, `right_words`, `left_cut` and `right_cut`, call
+
+```sml
+replyExperimentArchiveLib.COMPARE
+  {archive=left_words, cut=left_cut}
+  {archive=right_words, cut=right_cut}
+```
+
+`Same` supplies a kernel proof that both archives produce the same public transcripts for every finite feedback client. `Different` supplies a concrete move tape and a checked transcript of opcode-32 observations from each archive. `Unavailable` carries the two admission calculations and identifies an archive that could not be read at its receiving cut. The symbolic solver issues a verdict when its word predicate reduces to a decidable Presburger query. If arithmetic normalization cannot close a query, the call raises `HOL_ERR` and leaves the comparison undecided. [Sender interface](../cake/replyExperimentArchiveLib.sig) · [Archive calls and recorded theorems](../cake/replyExperimentArchiveExampleScript.sml)
+
+One pair agrees on every experiment whose sends are drawn from `{0,1,2}`. With unrestricted sends, one continuation returns 7 and the other 0 exactly when their first two inputs satisfy `y = 17 + 2x`. Their third input `z` needs the fact `(5,x+y,z)`. The solver produces `Send 0; Send 17; Donate [(5,17,0)]; Send 0`. Both sides see that donation, and the worker releases different results. [Counterexample family and symbolic proof](../hol/replyExperimentSymbolicExampleScript.sml)
+
 ### Check futures of a particular field checkpoint
 
 `verify-framed-future` asks what a partially received reply can still do. Supply a field checkpoint and describe only its future fields. The worker recovers the received prefix, the actual conversion reply, its result, the original warrant and the clock from the checkpoint. A certificate can therefore use an observation that already happened without letting its sender substitute a different history.
