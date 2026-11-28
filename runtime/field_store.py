@@ -1,6 +1,7 @@
 """Transfer an open dependent reply and admit one field at a time at its current cut."""
 from calculus.check import check
 from calculus.notation import fields, nat, sequence
+from calculus.reply import archive_parts
 from . import conversion_replies, field_provenance, growing_requests as growth, json_words, observed_run
 from .capsule_store import digest, packed
 from .conversion_store import previous
@@ -155,6 +156,32 @@ def seal(store, branch, state, root):
     return image
 
 
+def verify_origin(store, image, received):
+    origin = fields(image["origin"], ["world", "branch", "root"])
+    world, branch, root = (nat(origin[k]) for k in ("world", "branch", "root"))
+    if world == image["world"]:
+        raise ValueError("a field handoff must change custody")
+    if image["world"] == store.world and store.state(decimal_text(image["branch"])).get("origin") != origin:
+        raise ValueError("field handoff differs from its local journal")
+    if world == store.world:
+        publication = store.one("SELECT content FROM roots WHERE id=?", decimal_text(root))
+        if not publication or publication["kind"] != "fields":
+            raise ValueError("field handoff has no corresponding local source pin")
+        prior = publication["archive"]
+    else:
+        prior = store.one("SELECT image FROM field_imports WHERE world=? AND root=?",
+                          decimal_text(world), decimal_text(root))
+        if prior is None:
+            return
+    prefix, _ = archive_parts(prior["archive"])
+    inherited_runs = [item for item in image.get("input_runs", []) if item["index"] < len(prefix)]
+    if ((prior["world"], prior["branch"], prior["root"]) != (world, branch, root)
+            or prefix != received[:len(prefix)]
+            or packed(prior.get("input_runs", [])) != packed(inherited_runs)
+            or any(packed(prior.get(k)) != packed(image.get(k)) for k in ("base", "schema", "regraft"))):
+        raise ValueError("field handoff differs from its pinned source checkpoint")
+
+
 def verify_checkpoint(store, image):
     base = fields(image["base"], ["world", "branch", "issued", "answer", "receipt"])
     answer = fields(base["answer"], ["question", "reply"])
@@ -193,18 +220,7 @@ def verify_checkpoint(store, image):
             raise ValueError("historical capsule produced a different field value")
         seen.add(index)
     if "origin" in image:
-        origin = fields(image["origin"], ["world", "branch", "root"])
-        for value in origin.values():
-            nat(value)
-        if origin["world"] == image["world"]:
-            raise ValueError("a field handoff must change custody")
-        if image["world"] == store.world and store.state(decimal_text(image["branch"])).get("origin") != origin:
-            raise ValueError("field handoff differs from its local journal")
-        if origin["world"] == store.world:
-            pin = store.one("SELECT content FROM roots WHERE id=?", decimal_text(origin["root"]))
-            if (not pin or pin["kind"] != "fields" or pin["archive"]["branch"] != origin["branch"]
-                    or packed(pin["archive"]["base"]) != packed(base)):
-                raise ValueError("field handoff differs from its local source pin")
+        verify_origin(store, image, historical["received_fields"])
     return historical
 
 
