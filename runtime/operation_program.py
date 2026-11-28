@@ -3,6 +3,11 @@
 The host resolves a requested lexical operation at its live handler scope.
 Both clients and handlers use the same source. Every scalar expression and
 branch test runs on the existing resident expression VM (vat opcode 8).
+
+An itinerary operand [reply binder, case id, step, field] reads the selected
+payment derivation from its donor toward its receiving case. "present" tests
+for a recorded step. A body-level conditional can guard a numeric field read
+at that step. All operands of a pure expression require their evidence.
 """
 from dataclasses import dataclass
 from math import isqrt
@@ -136,19 +141,53 @@ def _form(source):
         raise Refused(str(exc)) from exc
 
 
+_WARRANT_FIELDS = ("root", "question", "witness")
+_ITINERARY_FIELDS = ("label", "alternative", "world", "branch", "epoch")
+
+
+@dataclass(frozen=True)
+class _ProofRead:
+    name: str
+    case: int
+    field: str
+    offset: int | None = None
+
+    def value(self, segments, paths):
+        proof = segments[self.name].proof
+        if self.offset is None:
+            claim = next((item[1:] for item in proof.claims if item[0] == self.case), None)
+            row, fields = claim, _WARRANT_FIELDS
+        else:
+            from .scoped_family_session import itinerary
+
+            key = self.name, self.case
+            if key not in paths:
+                paths[key] = itinerary(proof, self.case)
+            steps = paths[key]
+            row = steps[self.offset] if self.offset < len(steps) else None
+            fields = _ITINERARY_FIELDS
+        if self.field == "present":
+            return int(row is not None)
+        if row is None:
+            if self.offset is None:
+                raise Refused("operation warrant projection requires an active case")
+            raise Refused("operation itinerary projection requires a recorded payment step")
+        return _nat(row[fields.index(self.field)])
+
+
 class _Reads:
     def __init__(self):
         self.count = 0
         self.selectors = {}
-        self.warrants = {}
+        self.projections = {}
 
     def local(self, binder, index, field):
         selector = binder, index
         slot = self.selectors.setdefault(selector, len(self.selectors))
         return {"param": f"{slot}/{field}"}
 
-    def warrant(self, binder, case, field):
-        slot = self.warrants.setdefault((binder, case, field), len(self.warrants))
+    def proof(self, selector):
+        slot = self.projections.setdefault(selector, len(self.projections))
         return {"witness": slot}
 
     def compile(self, leaves, size):
@@ -157,7 +196,7 @@ class _Reads:
         start = size + self.count
         aliases = {f"{slot}/{field}": {"field": [start + slot, field]}
                    for slot in self.selectors.values() for field in language.FIELDS}
-        return tuple(tuple(language._operand(leaf, start + len(self.selectors), len(self.warrants), aliases).tape)
+        return tuple(tuple(language._operand(leaf, start + len(self.selectors), len(self.projections), aliases).tape)
                      for leaf in leaves)
 
 
@@ -182,16 +221,24 @@ def _expr(source, env, size, reads):
         if name not in language.FIELDS:
             raise Refused("unknown operation receipt field")
         return "Nat", (reads.local(binder, index, name),)
-    if op == "warrant":
-        binder, case, field = _tuple(arg, 3)
+    if op in ("warrant", "itinerary"):
+        offset = None
+        if op == "itinerary":
+            binder, case, index, field = _tuple(arg, 4)
+            offset = _nat(index)
+            fields = _ITINERARY_FIELDS
+        else:
+            binder, case, field = _tuple(arg, 3)
+            fields = _WARRANT_FIELDS
         _nat(case)
         if _name(binder) not in env or not is_family(env[binder][2]):
-            raise Refused("warrant requires a preceding dependent operation reply binder")
+            raise Refused(f"{op} requires a preceding dependent operation reply binder")
         if case not in (item[0] for item in env[binder][2][3]):
-            raise Refused("warrant case outside the bound reply family")
-        if field not in ("present", "root", "question", "witness"):
-            raise Refused("unknown operation warrant projection")
-        return "Bool" if field == "present" else "Nat", (reads.warrant(binder, case, field),)
+            raise Refused(f"{op} case outside the bound reply family")
+        if field != "present" and field not in fields:
+            raise Refused(f"unknown operation {op} projection")
+        selector = _ProofRead(binder, case, field, offset)
+        return "Bool" if field == "present" else "Nat", (reads.proof(selector),)
     if op in ("field", "evidence"):
         index, name = _tuple(arg, 2)
         if name not in language.FIELDS:
@@ -231,7 +278,7 @@ class _Expression:
     evidence_count: int
 
     selectors: tuple
-    warrants: tuple
+    projections: tuple
 
     def evaluate(self, kernel, bindings, evidence, segments):
         if len(evidence) < self.evidence_count:
@@ -242,15 +289,8 @@ class _Expression:
             if not segment or (index != "return" and index >= len(segment)):
                 raise Refused("operation expression requires a missing bound receipt")
             rows.append(segment[-1 if index == "return" else index])
-        values = []
-        for name, case, field in self.warrants:
-            item = next((item for item in segments[name].warrants if item[0] == case), None)
-            if field == "present":
-                values.append(int(item is not None))
-            elif item is None:
-                raise Refused("operation warrant projection requires an active case")
-            else:
-                values.append(item[{"root": 1, "question": 2, "witness": 3}[field]])
+        paths = {}
+        values = [selector.value(segments, paths) for selector in self.projections]
         return _unflatten(self.type, (kernel.evaluate(rows, language.resolve_witnesses(tape, values))
                                       for tape in self.tapes))
 
@@ -263,7 +303,7 @@ def _compile_expr(source, expected, env, size):
     if expected != actual:
         raise Refused("operation expression has the wrong result type")
     return _Expression(actual, reads.compile(leaves, size), reads.count, tuple(reads.selectors),
-                       tuple(reads.warrants))
+                       tuple(reads.projections))
 
 
 def _body(source, result, env, size, operations):
