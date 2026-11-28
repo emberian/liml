@@ -275,3 +275,38 @@ Proof
   Induct_on `qs` >> simp[] >> gen_tac >> strip_tac >> simp[] >>
   fs[dcs_berth_partial] >> metis_tac[dcs_berth_partial,IS_SOME_DEF]
 QED
+
+Theorem dcs_fuel_weaken:
+  k <= h /\ dcs_solve k read live names <> NONE ==> dcs_solve h read live names <> NONE
+Proof
+  rw[LESS_EQ_EXISTS] >> Induct_on `p` >> simp[ADD_CLAUSES,dcs_solve_monotone]
+QED
+
+Triviality dcs_nontrivial_size:
+  dcs_terminal live = NONE ==> ?b. LENGTH live = SUC (SUC b)
+Proof Cases_on `live` >> simp[dcs_terminal_def] >> Cases_on `t` >> simp[]
+QED
+
+(* A successful adaptive question loses at least one old target. This gives
+   a complete, roster-derived search budget even if no budget was supplied. *)
+Theorem dcs_archive_bound:
+  !k live. dcs_solve k read live names <> NONE ==>
+    dcs_solve (PRE (LENGTH live)) read live names <> NONE
+Proof
+  Induct
+  >- (rpt strip_tac >> metis_tac[dcs_fuel_weaken,ZERO_LESS_EQ]) >>
+  gen_tac >> disch_tac >> Cases_on `dcs_terminal live = NONE`
+  >- (fs[dcs_solve_step] >> `?b. LENGTH live = SUC (SUC b)` by metis_tac[dcs_nontrivial_size] >>
+      simp[dcs_solve_step] >> qexists_tac `n` >> simp[] >> gen_tac >> disch_tac >>
+      `LENGTH (dcs_part read live n v) < LENGTH live` by metis_tac[dcs_strict_reply] >>
+      `PRE (LENGTH (dcs_part read live n v)) <= b` by decide_tac >>
+      metis_tac[dcs_fuel_weaken]) >>
+  `dcs_solve 0 read live names <> NONE` by simp[dcs_solve_def] >>
+  metis_tac[dcs_fuel_weaken,ZERO_LESS_EQ]
+QED
+
+Theorem dcs_finite_decision:
+  dcs_solve (PRE (LENGTH live)) read live names <> NONE <=>
+    ?k t. dcs_wins k read live names t
+Proof metis_tac[dcs_synthesis_exact,dcs_archive_bound]
+QED
