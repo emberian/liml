@@ -30,7 +30,10 @@ def prepare(store, req):
     if not fresh:
         return question
     slot = question["slot"]
-    job = {"revision": len(state["image"]["turns"]), "target": target, "sources": selected, "question": question}
+    # Older exact projections may already have produced an observable trace gap.
+    # Record this choice at issue so replay preserves those earlier results.
+    job = {"derivation_format": scoped_ground_origins.EDGE_FORMAT, "revision": len(state["image"]["turns"]),
+           "target": target, "sources": selected, "question": question}
     if maps:
         job["row_maps"] = maps
     store.db.execute("INSERT INTO scoped_ground_transports(branch,slot,job) VALUES (?,?,?)", (branch, slot, packed(job)))

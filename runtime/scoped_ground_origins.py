@@ -12,6 +12,8 @@ from .language import decimal_integer, decimal_text
 from .vat import Refused
 
 
+EDGE_FORMAT = "scoped-ground-edges/1"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS scoped_ground_rules (
     branch TEXT NOT NULL, rule_digest TEXT NOT NULL, rule TEXT NOT NULL,
@@ -119,7 +121,7 @@ def _records(store, branch):
         if result.get("proof") is not None:
             proof = result["proof"]
             derivation = None
-            if proof["profile"] == rowmap.PROFILE:
+            if proof["profile"] == rowmap.PROFILE or job.get("derivation_format") == EDGE_FORMAT:
                 # Roots can change as a receipt travels. Pin the exact input
                 # derivation by its proof bytes and statement instead.
                 derivation = {"sources": [_receipt_id(s) for s in job["sources"]], "residual": None}
@@ -297,20 +299,25 @@ def _residual_graph(claim, witness, metadata, nodes):
 
 
 def _check_derivation(item, registry, image):
-    if item["proof"]["profile"] != rowmap.PROFILE:
+    profile = item["proof"]["profile"]
+    if profile == common.PROFILE:
         if "derivation" in item:
-            raise Refused("unexpected mapped origin metadata on exact receipt")
+            raise Refused("a direct membership leaf cannot cite transport sources")
+        return
+    if profile == transport.PROFILE and "derivation" not in item:
+        # A donor can supply an exact theorem directly. Legacy projected
+        # receipts can also lack a durable account of the scoped steps.
         return
     meta = fields(item.get("derivation"), ["sources", "residual"], ["residual_proof"])
     sources = []
     refs = sequence(meta["sources"], "mapped ground source references")
     if len(refs) >= transport.MAX_NODES:
-        raise Refused("too many source receipts for a mapped ground proof")
+        raise Refused("too many source receipts for a ground proof")
     for key in refs:
         scoped_lineage._hash(key)
         prior = registry.get(key)
         if prior is None or not _available_at(prior, item, image):
-            raise Refused("mapped ground source unavailable at its issuing cut")
+            raise Refused("ground source unavailable at its issuing cut")
         sources.append(prior)
     claim, witness = item["claim"], item["fact"][2]
     target = dict(item["donor"], caller=item["ticket"]["world"], branch=item["ticket"]["branch"],
@@ -318,7 +325,7 @@ def _check_derivation(item, registry, image):
     maps = item["rule"].get("row_maps")
     selected, edges = scoped_ground_candle.projection_edges(target, sources, maps)
     if selected != sources:
-        raise Refused("mapped ground did not use the selected source receipts")
+        raise Refused("ground did not use the selected source receipts")
     graphs = [transport._source_nodes(s["claim"], witness, s["proof"]) for s in sources]
     actual = item["proof"]["nodes"]
     declared = {edge["target"] for edge in maps or []}
@@ -331,7 +338,7 @@ def _check_derivation(item, registry, image):
         for row_index, (index, row) in enumerate(pending):
             edges[index] = [len(sources), row_index, list(range(len(row[1])))]
     elif meta["residual"] is not None or "residual_proof" in meta:
-        raise Refused("mapped ground cites an unnecessary donor receipt")
+        raise Refused("ground cites an unnecessary donor receipt")
     # Byte-for-byte graph identity is stronger than conclusion equality:
     # [0,0] and [0,1] can prove the same sequent on repeated alternatives.
     selected_edges = [(i, row, slots if mapped else None) for i, row, slots in edges]

@@ -1,18 +1,21 @@
 """A carried survey return can reuse its old Candle proof and ask just for a new case."""
 
 from contextlib import closing
+from copy import deepcopy
 from pathlib import Path
 import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cake.replay import native_worker
-from candle import common
+from candle import common, transport
 from examples.scoped_family import FAMILY, WEST_FACT, policy, set_cut, step, survey_return
-from runtime import json_words
+from runtime import json_words, scoped_ground_origins as origins
 from runtime.mesh import Mesh, local_member
+from runtime.scoped_warrant_trace import TraceGap, receipt_id, trace_case
 
 
 @unittest.skipUnless(common.configured(), "requires the real Candle verifier")
@@ -106,10 +109,47 @@ class ScopedProofTransport(unittest.TestCase):
                 archive = mesh.invoke(owner, {"op": "root-info", "root": 62})["archive"]
                 self.assertEqual(archive["parent"], right["ticket"]["origin"])
                 by_event = {row["proof"]["event_sha256"]: row for row in archive["ground_origins"]}
-                old_route = by_event[original_proof["event_sha256"]]["route"]
+                original_origin = by_event[original_proof["event_sha256"]]
+                current_origin = by_event[result["event_sha256"]]
+                old_route = original_origin["route"]
                 self.assertEqual([(hop["world"], hop["branch"], hop["root"]) for hop in old_route],
                                  [(issuer, original, root), (owner, growing, 62)])
-                self.assertEqual(by_event[result["event_sha256"]]["source"], forwarded["ticket"]["origin"])
+                self.assertEqual(current_origin["source"], forwarded["ticket"]["origin"])
+                self.assertEqual(current_origin["proof"]["profile"], transport.PROFILE)
+                self.assertEqual(current_origin["derivation"]["sources"], [receipt_id(original_origin)])
+                residual = next(offer for offer in offers if offer["question"]["slot"] == pending["slot"])
+                self.assertEqual(current_origin["derivation"]["residual"],
+                                 receipt_id({"claim": residual["question"]["claim"], "proof": residual["proof"]}))
+                history = archive["ground_origins"]
+                subject = receipt_id(current_origin)
+                for label, expected in [(41, [(issuer, 41, 0), (owner, 41, 0)]), (53, [(owner, 53, 1)])]:
+                    trace = trace_case(history, subject, label)
+                    self.assertEqual([(s.world, s.label, s.alternative) for s in trace.steps], expected)
+
+                changed = deepcopy(archive)
+                record = next(r for r in changed["ground_origins"] if receipt_id(r) == subject)
+                record["derivation"]["sources"] = [subject]
+                with self.assertRaisesRegex(ValueError, "source unavailable"):
+                    origins.validate(changed)
+                del record["derivation"]
+                origins.validate(changed)
+                self.assertEqual(trace_case(changed["ground_origins"], subject, 41),
+                                 TraceGap(subject, 41, "missing-derivation"))
+
+                # On an upgrade, an old local job has its inputs but may have
+                # already exposed a trace gap. Reopening keeps that answer.
+                with closing(sqlite3.connect(Path(directory) / f"{owner}.sqlite")) as live_db, \
+                     closing(sqlite3.connect(":memory:")) as legacy:
+                    live_db.backup(legacy)
+                    key = str(growing), pending["slot"]
+                    job, = legacy.execute("SELECT job FROM scoped_ground_transports WHERE branch=? AND slot=?", key).fetchone()
+                    saved = json_words.loads(job)
+                    del saved["derivation_format"]
+                    legacy.execute("UPDATE scoped_ground_transports SET job=? WHERE branch=? AND slot=?",
+                                   (json_words.dumps(saved), *key))
+                    records = origins._records(SimpleNamespace(db=legacy), str(growing))
+                    self.assertIsNone(next(meta for _, _, proof, meta in records
+                                           if proof["event_sha256"] == result["event_sha256"]))
                 answer = step(mesh, owner, growing, restored)
                 self.assertEqual(answer["event"]["proof"]["claims"], [[41, *WEST_FACT], [53, *WEST_FACT]])
                 self.assertEqual(answer["event"]["row"], parked["event"]["row"])
