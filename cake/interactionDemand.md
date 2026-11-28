@@ -1,0 +1,23 @@
+# What a sleeping viewport can recover
+
+A viewport that sleeps through a sequence of updates can wake at a different internal control yet still behave identically for its reader. Write `x ≈ y` when every future input sequence produces the same observed result from `x` and `y`, including the empty sequence. Choose the observation to match the consumer. For a panel it might be a rendered frame. For a resident it might include the offered reply protocol or a refusal. This criterion concerns the reopened view and its future. A simultaneous observer requiring the intervening frames needs those frames separately.
+
+The most general result applies to any proposed retained summary. An observation-preserving decoder exists precisely when any two admissible histories with the same summary end in `≈`-equivalent residuals. Its reverse implication is an existence theorem. The current runtime implements two concrete recovery policies with sharper, local tests. See `demand_summary_fibers` in `hol/interactionDemandScript.sml`.
+
+| Reopen policy | Exact condition at the saved state `s` |
+| --- | --- |
+| Read the latest retained signal | For every pair of eligible values `a,b`, applying `a` then `b` is `≈`-equivalent to applying only `b`. This also suffices for arbitrarily long finite gaps. Replacing a cached cell with the incoming value satisfies the condition. |
+| Receive only future events | For every eligible `a`, applying `a` at `s` is `≈`-equivalent to keeping `s`. Otherwise a dropped event may change behavior after reopening. |
+| Retain a typed occurrence journal | Replay each accepted row from its actual source control. The native audit reaches the saved control under a destination whitelist exactly when its realized `(source control, complete message)` pairs are permitted. It can then check the suffix from that control. |
+
+The first two equivalences treat any finite string over the eligible input alphabet as a possible gap. For a protocol with path-dependent eligibility, use `demand_summary_fibers` with its actual admissible histories. Consecutive duplicate suppression is a different condition studied in `cubical/InteractionOccurrence.agda`. Discarding all but the latest value must absorb *different* intervening values as well.
+
+**Two identical clicks give a concrete failure.** A compiled three-state resident offers tag `3` with one field at its first two controls. Its first click preserves visible label `10`. Its second changes the label to `11`. Keeping just the latest click sends it to control 1; replaying both sends it to control 2. The sleeping event gate fabricates neither click. The native integration drives this resident through the demand gate and also checks both replay results against the compiled worker. `native_latest_click_is_insufficient` and `wake_replays_from_saved_control` connect the same distinction to the CakeML application theorem in `cake/interactionDemandExecutionScript.sml`.
+
+## The two permissions on a live subscription
+
+A true retained interest opens a shared provider only when its exact binding is live and the receiver currently permits both that interest route and the data route. A second observer may keep the existing provider attached. The first acquisition checks the precise prospective provider, sink, slot, next epoch and fork origin. Closing and reopening the same data connection gives a new binding, so old queued mail cannot enter the new viewport. A positive-revision signal source can send its retained reading, including an explicit clearing value. An event source emits no catch-up row.
+
+The default grant callback reports the current decision. A same-origin restore rechecks it. An external policy change while idle may be applied through `InteractionNet.recheck_interest`. A site that also records custody epochs can require evidence of continuity. In the existing `endpointCustody` model, a captured stamp remains current exactly when the successful custody trace never touched that endpoint. `whole_gate_at_custody_cut` applies the test to both the data authority and at least one surviving interest authority. A revoke-and-regrant cycle can therefore be distinguished by stamped custody even when the present boolean has returned to true. A named child takes its own fresh demand binding. `forked_demand_screen` proves that inherited provider mail fails the child's data-slot test after that local transition.
+
+Run `python3 -m unittest cake.interactionDemandChecks` from the project root to exercise the native event gate and resident. The HOL targets are `hol/interactionDemandTheory.uo` and `cake/interactionDemandExecutionTheory.uo`.
