@@ -2,9 +2,12 @@
 module ReplyUniverseProjection where
 
 open import Cubical.Foundations.Prelude
+open import Cubical.Foundations.Equiv using (fiber; equivFun)
+open import Cubical.Foundations.HLevels using (isPropΣ)
 open import Cubical.Data.Nat.Base using (ℕ; suc; _+_)
-open import Cubical.Data.Bool using (Bool; true; false; true≢false; false≢true; not; _and_; _or_; _≟_)
+open import Cubical.Data.Bool using (Bool; true; false; true≢false; false≢true; isSetBool; not; _and_; _or_; _≟_)
 open import Cubical.Data.Empty.Base using (⊥)
+open import Cubical.Relation.Nullary using (Dec; yes; no)
 open import Cubical.Data.List.Base using (List; []; _∷_; _++_)
 open import Cubical.Data.Unit.Base using (tt*)
 open import Cubical.Data.Maybe.Base using (Maybe; just; nothing; map-Maybe)
@@ -16,6 +19,7 @@ import ReplyUniverseCodec as Wire
 import ReplyUniverseProtocol as R
 import ReplyUniverseCut as Cut
 import TwoPort as Port
+import ReplyUniverseGrowth as Growth
 
 -- fh_receiver and fh_address of cake/fieldHandoffExampleScript.sml.
 at : ℕ → Ty
@@ -168,3 +172,55 @@ closed-idle : observe-clock refl false ≡ Idle.output
 closed-idle = cong Flight.output (substRefl {B = Port.Address} {x = Port.standard} false)
 closed-swap : observe-clock Port.swap false ≡ Swap.output
 closed-swap = clock-action false
+
+module NewGrant where
+  include-grant : ∀ r k n → Allowed source-facts r k n → Allowed Swap.fs r k n
+  include-grant r k n h with (r == 13) and (k == 50) and (n == 88)
+  ... | true = refl
+  ... | false = h
+
+  module A = Growth.Along include-grant
+  before : A.Old.F.C.Env Γ (registers Swap.row)
+  before = (((((tt* , tt*) , tt*) , tt*) , refl) , refl) , tt*
+
+  one : ∀ g h → isProp (fiber (A.fact-map g) h)
+  one (fact r k v) h = isPropΣ (isSetBool _ _) (λ _ → isProp→isSet (isSetBool _ _) _ _)
+  find : ∀ g h → Dec (fiber (A.fact-map g) h)
+  find (fact r k v) h with member r k v source-facts ≟ true
+  ... | yes old = yes (old , isSetBool _ _ _ h)
+  ... | no denied = no λ o → denied (fst o)
+
+  module Q = Growth.Sections.For include-grant one find choice-formation Swap.row before swap-rows
+  module E = A.Executions choice-formation Swap.row before swap-rows
+
+  kept-play : Q.Old
+  kept-play = tt* , (0 , tt*) , tt* , tt* , tt* , tt* , tt*
+
+  kept-clock : R.finish choice Swap.row (A.New.F.M.fields E.new-run (E.promote kept-play)) ≡ just (nat , 3)
+  kept-clock = cong (R.finish choice Swap.row) (E.keep-words kept-play)
+
+  new-play : Q.New
+  new-play = tt* , (47 , tt*) , tt* , tt* , (tt* , tt* , tt*) , (88 , refl) , (tt* , tt* , tt*) , tt* , tt*
+
+  -- The erased answer is ordinary data, yet this particular run was
+  -- impossible before the new address was admitted.
+  singleton-demand : Growth.manifest choice Swap.row (47 ∷ 88 ∷ []) ≡ just (fact 13 50 88 ∷ [])
+  singleton-demand = refl
+
+  fresh : fiber E.promote new-play → ⊥
+  fresh old = false≢true (fst (fst (equivFun (E.exact-origins new-play) old)))
+
+  additional : Q.Fresh
+  additional = new-play , fresh
+
+  -- "This execution has a historical origin" holds everywhere in the
+  -- old system. A section extending it would supply an origin for new-play.
+  History : Q.New → Type
+  History = fiber E.promote
+  inherited : (α : Q.Old) → History (Q.promote α)
+  inherited α = α , refl
+  blocked-extension : fiber (Q.Predicate.restrict History) inherited → ⊥
+  blocked-extension section = fresh (fst section new-play)
+
+unchosen-demand : Growth.manifest choice Swap.row (0 ∷ []) ≡ just []
+unchosen-demand = refl

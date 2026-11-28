@@ -3,15 +3,21 @@ module ReplyUniverseGrowth where
 
 open import Cubical.Foundations.Prelude
 open import Cubical.Foundations.Equiv
+open import Cubical.Foundations.Equiv.Properties using (congEquiv)
+open import Cubical.Foundations.Path using (compPathlEquiv)
+open import Cubical.Foundations.HLevels using (isOfHLevelRespectEquiv; isProp×)
+open import Cubical.Foundations.Univalence using (EquivJ)
 open import Cubical.Foundations.Equiv.Fiberwise using (fibers-total)
 open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
 open import Cubical.Data.Nat.Base using (ℕ)
 open import Cubical.Data.Bool.Base using (true; false)
-open import Cubical.Data.Empty.Base using (⊥*; rec*)
-open import Cubical.Data.Unit.Base using (Unit*; tt*)
+open import Cubical.Data.Empty.Base using (⊥; ⊥*; rec; rec*)
+open import Cubical.Data.Unit using (Unit*; tt*; isPropUnit*)
+open import Cubical.Data.Sum using (_⊎_; inl; inr; Π⊎≃)
+open import Cubical.Relation.Nullary using (Dec; yes; no; isProp¬; EquivPresDec)
 open import Cubical.Data.List.Base using (List; []; _∷_; _++_)
 open import Cubical.Data.Maybe.Base using (Maybe; just; nothing; map-Maybe)
-open import Cubical.Data.Sigma using (_×_; Σ-cong-equiv; Σ-cong-equiv-snd)
+open import Cubical.Data.Sigma using (_×_; Σ-cong-equiv; Σ-cong-equiv-snd; Σ-cong-equiv-fst; Σ≡Prop; fiberProjEquiv)
 open import Agda.Builtin.Nat using (_==_)
 open import ReplyUniverse
 open import ReplyUniverseTyping using (Formed)
@@ -155,3 +161,119 @@ module Along {e f} {J : ℕ → ℕ → ℕ → Type e} {K : ℕ → ℕ → ℕ
   record-origins p vs (xs , hs) = isoToEquiv
     (fibers-total (λ ws → Old.Can (manifest p vs ws)) (λ ws → New.Can (manifest p vs ws))
       (λ ws → map-can (manifest p vs ws))) ∙ₑ origin (manifest p vs xs) hs
+
+  module Executions {Γ p} (d : Formed Γ p) (vs : Words)
+    (old : Old.F.C.Env Γ (registers vs)) (new : New.F.C.Env Γ (registers vs)) where
+    old-run = Old.F.M.run d vs old
+    new-run = New.F.M.run d vs new
+    private
+      old-code = Old.receipts d vs old
+      new-code = New.receipts d vs new
+
+    promote : Old.F.M.P.Play old-run → New.F.M.P.Play new-run
+    promote α = invEq new-code (change p vs (equivFun old-code α))
+
+    keep-words : ∀ α → New.F.M.fields new-run (promote α) ≡ Old.F.M.fields old-run α
+    keep-words α = cong fst (secEq new-code (change p vs (equivFun old-code α)))
+
+    -- Equality is to the specified whole receiving execution. In particular
+    -- it constrains the provenance of every repeated ground assessment.
+    exact-origins : (β : New.F.M.P.Play new-run) →
+      let y = equivFun new-code β in fiber promote β ≃ Origins (manifest p vs (fst y)) (snd y)
+    exact-origins β =
+      Σ-cong-equiv-snd (λ α → congEquiv new-code ∙ₑ
+        compPathlEquiv (sym (secEq new-code (change p vs (equivFun old-code α)))))
+      ∙ₑ Σ-cong-equiv-fst {B = λ x → change p vs x ≡ equivFun new-code β} old-code
+      ∙ₑ record-origins p vs (equivFun new-code β)
+
+  module Detect (one : ∀ g (h : New.Evidence g) → isProp (fiber (fact-map g) h))
+                (find : ∀ g (h : New.Evidence g) → Dec (fiber (fact-map g) h)) where
+    private
+      unique : ∀ fs hs → isProp (Local fs hs)
+      unique [] _ = isPropUnit*
+      unique (g ∷ fs) (h , hs) = isProp× (one g h) (unique fs hs)
+
+      lookup : ∀ fs hs → Dec (Local fs hs)
+      lookup [] _ = yes tt*
+      lookup (g ∷ fs) (h , hs) with find g h
+      ... | no missing = no λ origins → missing (fst origins)
+      ... | yes old with lookup fs hs
+      ...   | no missing = no λ origins → missing (snd origins)
+      ...   | yes more = yes (old , more)
+
+    single : ∀ m h → isProp (Origins m h)
+    single nothing h = rec* h
+    single (just fs) hs = unique fs hs
+
+    decide : ∀ m h → Dec (Origins m h)
+    decide nothing h = rec* h
+    decide (just fs) hs = lookup fs hs
+
+-- Decidable embeddings of the ground evidence give a decidable, unique
+-- historical origin for each replay that has one. A predicate itself may
+-- have arbitrarily high proof types. Fixing its old proof leaves precisely
+-- one obligation on each new *complete execution* with no historical lift.
+module Sections {e} {J K : ℕ → ℕ → ℕ → Type e} (grow : ∀ r k v → J r k v → K r k v) where
+  module A = Along grow
+  module For (one : ∀ g h → isProp (fiber (A.fact-map g) h)) (find : ∀ g h → Dec (fiber (A.fact-map g) h))
+    {Γ p} (d : Formed Γ p) vs E₀ E₁ where
+    module D = A.Detect one find
+    module X = A.Executions d vs E₀ E₁
+    Old = A.Old.F.M.P.Play X.old-run
+    New = A.New.F.M.P.Play X.new-run
+    promote = X.promote
+
+    private
+      code = A.New.receipts d vs E₁
+    abstract
+      dec : ∀ y → Dec (fiber promote y)
+      dec y = EquivPresDec (invEquiv (X.exact-origins y)) (D.decide (manifest p vs (fst (equivFun code y))) (snd (equivFun code y)))
+      prop : ∀ y → isProp (fiber promote y)
+      prop y = isOfHLevelRespectEquiv 1 (invEquiv (X.exact-origins y)) (D.single (manifest p vs (fst (equivFun code y))) (snd (equivFun code y)))
+
+    Fresh = Σ[ y ∈ New ] (fiber promote y → ⊥)
+
+    join : Old ⊎ Fresh → New
+    join (inl x) = promote x
+    join (inr fresh) = fst fresh
+
+    private
+      classify : New → Old ⊎ Fresh
+      classify y with dec y
+      ... | yes (x , _) = inl x
+      ... | no missing = inr (y , missing)
+
+      right : ∀ y → join (classify y) ≡ y
+      right y with dec y
+      ... | yes (x , h) = h
+      ... | no missing = refl
+
+      left : ∀ x → classify (join x) ≡ x
+      left (inl x) with dec (promote x)
+      ... | yes prev = cong inl (cong fst (prop (promote x) prev (x , refl)))
+      ... | no missing = rec (missing (x , refl))
+      left (inr (y , absent)) with dec y
+      ... | yes prev = rec (absent prev)
+      ... | no missing = cong inr (Σ≡Prop (λ v → isProp¬ (fiber promote v)) refl)
+
+    partition : Old ⊎ Fresh ≃ New
+    partition = isoToEquiv (iso join classify right left)
+
+    module Predicate {w} (P : New → Type w) where
+      private
+        by-domain : ∀ {Z : Type e} (h : Z ≃ New) →
+          ((y : New) → P y) ≃ ((z : Z) → P (fst h z))
+        by-domain h = (λ f z → f (fst h z)) ,
+          EquivJ (λ Z h → isEquiv (λ (f : (y : New) → P y) (z : Z) → f (fst h z)))
+            (snd (idEquiv _)) h
+
+      box : ((y : New) → P y) ≃ (((x : Old) → P (promote x)) × ((f : Fresh) → P (fst f)))
+      box = by-domain partition ∙ₑ Π⊎≃
+
+      restrict : ((y : New) → P y) → ((x : Old) → P (promote x))
+      restrict h x = h (promote x)
+
+      extensions : (saved : (x : Old) → P (promote x)) →
+        fiber restrict saved ≃ ((f : Fresh) → P (fst f))
+      extensions saved = Σ-cong-equiv-fst {B = λ t → fst t ≡ saved} box
+        ∙ₑ invEquiv (fiberProjEquiv _ (λ _ → (f : Fresh) → P (fst f)) saved)
