@@ -48,3 +48,14 @@ Proof
                     CARD_EQ_0] >>
   metis_tac[pcp_components_length,LENGTH,NOT_ZERO_LT_ZERO]
 QED
+
+Theorem pcf_rank_step_bound:
+  pcf_rank n es <= SUC (pcf_rank n (es ++ [(a,b)]))
+Proof
+  Cases_on `a < n /\ b < n`
+  >- (Cases_on `EL a (pcp_components n es) = EL b (pcp_components n es)`
+      >- (`!k. pcp_replace k k = I` by rw[FUN_EQ_THM,pcp_replace_def] >>
+          simp[GSYM SNOC_APPEND,pcf_rank_def,pcp_join_def,LET_THM,MAP_ID_I]) >>
+      metis_tac[pcf_rank_join,LESS_EQ_REFL]) >>
+  simp[GSYM SNOC_APPEND,pcf_rank_def,pcp_join_def]
+QED
