@@ -3,8 +3,8 @@ module ConversionSyntaxEditingMerge where
 
 open import Cubical.Foundations.Prelude hiding (Sub; empty)
 open import Cubical.Foundations.Equiv using (_≃_; _∙ₑ_; invEquiv; invEq; secEq)
-open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv)
-open import Cubical.Data.Sigma.Properties using (Σ-cong-equiv-fst; Σ-cong-equiv-snd; Σ-contractFst; ≃-×)
+open import Cubical.Foundations.Isomorphism using (iso; isoToEquiv; invIso)
+open import Cubical.Data.Sigma.Properties using (Σ-cong-iso-fst; Σ-cong-equiv-fst; Σ-cong-equiv-snd; Σ-contractFst; ≃-×)
 open import Cubical.Data.Sigma.Base using (_×_)
 open import Cubical.Foundations.Equiv.Properties using (congEquiv)
 open import Cubical.Data.Unit.Base using (Unit*; tt*)
@@ -334,13 +334,47 @@ module At {ℓ} (X : Type ℓ) (F : X → Type ℓ) (gate : X → X → X) where
     Doc Γ x A (s ∪ t) ≃
     (Σ[ a ∈ Doc Γ x A s ] Σ[ b ∈ Doc Γ x A t ] (shared s t true a ≡ shared s t false b))
   intersection {Γ = Γ} {x} {A} s t = encode≃ (s ∪ t) ∙ₑ rep-pullback s t
-    ∙ₑ invEquiv (Σ-cong-equiv-fst {B = λ a → Σ[ b ∈ Rep Γ x A t ] (f a ≡ g b)} (encode≃ s))
-    ∙ₑ Σ-cong-equiv-snd (λ a → invEquiv (Σ-cong-equiv-fst {B = λ b → f (encode a) ≡ g b} (encode≃ t))
-      ∙ₑ Σ-cong-equiv-snd (λ b → congEquiv at-meet))
+    ∙ₑ isoToEquiv pair-up
+    ∙ₑ isoToEquiv (invIso (Σ-cong-iso-fst {B = λ z → f (fst z) ≡ g (snd z)} both))
+    ∙ₑ Σ-cong-equiv-snd (λ _ → congEquiv at-meet)
+    ∙ₑ isoToEquiv (invIso pair-up)
     where
     f = trim {Γ = Γ} {x} {A} s t true
     g = trim {Γ = Γ} {x} {A} s t false
     at-meet = isoToEquiv (iso (decode {Γ = Γ} {x} {A} (s ∩ t)) encode decode-encode (encode-decode (s ∩ t)))
+    pair-up : ∀ {j} {U V : Type j} {B : U → V → Type j} →
+      Cubical.Foundations.Isomorphism.Iso (Σ[ u ∈ U ] Σ[ v ∈ V ] B u v) (Σ[ z ∈ U × V ] B (fst z) (snd z))
+    pair-up = iso (λ { (u , v , e) → (u , v) , e }) (λ { ((u , v) , e) → u , v , e }) (λ _ → refl) (λ _ → refl)
+    both = iso (λ { (a , b) → encode a , encode b })
+      (λ { (a , b) → decode {Γ = Γ} {x} {A} s a , decode {Γ = Γ} {x} {A} t b })
+      (λ { (a , b) i → encode-decode s a i , encode-decode t b i })
+      (λ { (a , b) i → decode-encode a i , decode-encode b i })
+
+  private
+    rep-views : ∀ {G} {Γ : Con G} {x A} (s t : Script) →
+      Rep Γ x A (s ∪ t) → Rep Γ x A s × Rep Γ x A t
+    rep-views {Γ = Γ} {x} {A} s t v = fst z , fst (snd z)
+      where z = fst (rep-pullback {Γ = Γ} {x} {A} s t) v
+
+    read-both : ∀ {G} {Γ : Con G} {x A} (s t : Script) (b : Body Γ x A) →
+      rep-views {Γ = Γ} {x} {A} s t (encode (fst (C.cut (s ∪ t) b))) ≡
+      (encode (fst (C.cut s b)) , encode (fst (C.cut t b)))
+    read-both stop t body = refl
+    read-both (inspect _ _ _) stop body = refl
+    read-both (inspect l r n) (inspect l′ r′ n′) (C.M.finish _) = refl
+    read-both (inspect l r n) (inspect l′ r′ n′) (C.M.choose f k) =
+      cong₂ (λ u v → branching f (fst u) (fst v) , branching f (snd u) (snd v))
+        (read-both l l′ (k true)) (read-both r r′ (k false))
+    read-both (inspect l r n) (inspect l′ r′ n′) (C.M.demand q w y k) =
+      cong (λ z → asking q w y (fst z) , asking q w y (snd z)) (read-both n n′ k)
+
+  audit-left : ∀ {G} {Γ : Con G} {x A} (s t : Script) (b : Body Γ x A) →
+    fst (fst (intersection s t) (fst (C.cut (s ∪ t) b))) ≡ fst (C.cut s b)
+  audit-left s t b = cong (λ v → decode s (fst v)) (read-both s t b) ∙ decode-encode (fst (C.cut s b))
+
+  audit-right : ∀ {G} {Γ : Con G} {x A} (s t : Script) (b : Body Γ x A) →
+    fst (snd (fst (intersection s t) (fst (C.cut (s ∪ t) b)))) ≡ fst (C.cut t b)
+  audit-right s t b = cong (λ v → decode t (snd v)) (read-both s t b) ∙ decode-encode (fst (C.cut t b))
 
   shared-cut : ∀ {G} {Γ : Con G} {x A} (s t : Script) (i : Bool) (b : Body Γ x A) →
     shared s t i (fst (C.cut (side i s t) b)) ≡ fst (C.cut (s ∩ t) b)
