@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cake.replay import native_worker
 from candle import common, rowmap
 from examples.scoped_family import FAMILY, WEST_FACT, policy, step, survey_return
-from runtime import json_words
+from runtime import json_words, scoped_map_audit
 from runtime.mesh import Mesh, local_member
 
 
@@ -54,7 +54,7 @@ def run(directory):
                                   replay_policy=replay, live_policy=rule(smaller_cases, partial))
         assert good["ticket"]["image"] == short["ticket"]["image"]
 
-    # From here on, only the custodian's SQLite database and its two kernels are available.
+    # Inspect both cuts with only the custodian's database and kernels available.
     local = {receiver: members[receiver]}
     with Mesh(local) as mesh:
         first = step(mesh, receiver, mapped_branch, good, edition=edition)
@@ -80,6 +80,12 @@ def run(directory):
         issued = [e for e in short_state["events"] if e["op"] == "prepare-scoped-transport"]
         question = issued[-1]["question"]
         assert question["claim"]["cases"] == [smaller_cases[1]]
+        publication = {"op": "publish-scoped-map-audit", "branch": uncovered_branch,
+                       "root": 92, "ticket": second["ticket"], "fact": WEST_FACT, "label": 53}
+        audit = mesh.invoke(receiver, publication)
+        assert audit["status"] == "no-total-map" and audit["alternative"] == 7
+        assert audit["witness_listed"] and audit["source_position"] == 0
+        assert mesh.invoke(receiver, publication) == audit
         assert mesh.invoke(receiver, {"op": "reopen-scoped", "branch": uncovered_branch}) == second
 
     with Mesh(local) as mesh:
@@ -135,11 +141,24 @@ def run(directory):
         assert again["event_sha256"] != settled["event_sha256"]
         assert finish(mesh, onward, 5, again) == result
 
+    # The obstruction to transporting *every* choice survives a successful
+    # fresh proof about this one witness. Read both judgments at the same owner.
+    with Mesh({w: members[w] for w in (receiver, donor)}) as mesh:
+        request = mesh.send_scoped_transport(receiver, uncovered_branch, second["ticket"], WEST_FACT)
+        recovered = mesh.receive_scoped_transport(request)
+        assert (recovered["reused"], recovered["requested"]) == ([41], [53])
+        assert finish(mesh, receiver, uncovered_branch, recovered) == result
+        historical = mesh.invoke(receiver, {"op": "root-info", "root": 92})
+        assert historical == audit
+        refutation = scoped_map_audit.verify_obstruction(historical)
+
     return {"old_cases": old_cases, "new_cases": new_cases, "destination_maps": maps,
             "proof_profile": rowmap.PROFILE, "receiving_event": checked,
             "reused": settled["reused"], "requested": settled["requested"],
             "unavailable_donor_cases": question["claim"]["cases"],
             "onward_event": again["event_sha256"], "onward_reused": again["reused"],
+            "counterexample": {"old_alternative": audit["alternative"], "receiving_case": 53,
+                               "candle_obstruction": refutation, "fresh_witness_event": recovered["event_sha256"]},
             "callback_value": result["value"]}
 
 
