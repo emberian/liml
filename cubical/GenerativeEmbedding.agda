@@ -30,6 +30,18 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
   EnvLine : ∀ {Γ} → D.Env Γ → D.Env Γ → Type ℓ
   EnvLine {Γ} ρ η = ∀ {a} (v : L.Var Γ a) → ρ v ≡ η v
 
+  under-ren : ∀ {Γ Δ a} (r : L.Ren Γ Δ) (δ : D.Env Δ) (η : D.Env Γ)
+    (h : EnvLine (D.renEnv r δ) η) (x : D.Val a) →
+    EnvLine (D.renEnv (L.liftR r) (D.extend δ x)) (D.extend η x)
+  under-ren r δ η h x L.vz = refl
+  under-ren r δ η h x (L.vs v) = h v
+
+  under-sub : ∀ {Γ Δ a} (σ : L.Sub Γ Δ) (δ : D.Env Δ) (η : D.Env Γ)
+    (h : EnvLine (D.subEnv σ δ) η) (x : D.Val a) →
+    EnvLine (D.subEnv (L.liftS σ) (D.extend δ x)) (D.extend η x)
+  under-sub σ δ η h x L.vz = refl
+  under-sub σ δ η h x (L.vs v) = D.rename-eval L.wk (σ v) (D.extend δ x) ∙ h v
+
   -- Keeping the target environment explicit lets the induction follow an
   -- open binder, including when the environment carries nontrivial loops.
   ren-family : ∀ {Γ Δ a} (r : L.Ren Γ Δ) (A : G.Ty Γ a)
@@ -41,11 +53,11 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
   ren-family r (G.pi A B) δ η h v i =
     (x : D.Val _) → ren-family r A δ η h x i →
       ren-family (L.liftR r) B (D.extend δ x) (D.extend η x)
-        (λ { L.vz → refl ; (L.vs z) → h z }) (v x) i
+        (under-ren r δ η h x) (v x) i
   ren-family r (G.sigma A B) δ η h v i =
     Σ (ren-family r A δ η h (fst v) i) (λ _ →
       ren-family (L.liftR r) B (D.extend δ (fst v)) (D.extend η (fst v))
-        (λ { L.vz → refl ; (L.vs z) → h z }) (snd v) i)
+        (under-ren r δ η h (fst v)) (snd v) i)
 
   sub-family : ∀ {Γ Δ a} (σ : L.Sub Γ Δ) (A : G.Ty Γ a)
     (δ : D.Env Δ) (η : D.Env Γ) → EnvLine (D.subEnv σ δ) η →
@@ -56,11 +68,11 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
   sub-family σ (G.pi A B) δ η h v i =
     (x : D.Val _) → sub-family σ A δ η h x i →
       sub-family (L.liftS σ) B (D.extend δ x) (D.extend η x)
-        (λ { L.vz → refl ; (L.vs z) → D.rename-eval L.wk (σ z) (D.extend δ x) ∙ h z }) (v x) i
+        (under-sub σ δ η h x) (v x) i
   sub-family σ (G.sigma A B) δ η h v i =
     Σ (sub-family σ A δ η h (fst v) i) (λ _ →
       sub-family (L.liftS σ) B (D.extend δ (fst v)) (D.extend η (fst v))
-        (λ { L.vz → refl ; (L.vs z) → D.rename-eval L.wk (σ z) (D.extend δ (fst v)) ∙ h z }) (snd v) i)
+        (under-sub σ δ η h (fst v)) (snd v) i)
 
   convert-family : ∀ {Γ a} {A B : G.Ty Γ a} → A G.≅ B → (η : D.Env Γ) (v : D.Val a) →
     El A η v ≡ El B η v
@@ -82,7 +94,7 @@ module Model {ℓ} (Key Ticket : Type ℓ) (Answers : Key → Ticket → Type �
       family Ω (G.atTy B (fst x)) ≡ I.at {Ω = Ω} {A = family Ω A} (family (I.extend Ω (family Ω A)) B) x
     specialized Ω A B (t , h) i γ v =
       sub-family (L.single t) B (I.env Ω γ) (D.extend (I.env Ω γ) (D.eval t (I.env Ω γ)))
-        (λ { L.vz → refl ; (L.vs z) → refl }) v i
+        (λ z → sym (D.single-extend t (I.env Ω γ) z)) v i
 
   Entry : ∀ {Γ a} (Ω : I.Context Γ) (A : I.Family Ω a) (t : L.Term Γ a) → Type (ℓ-suc ℓ)
   Entry Ω A t = Σ[ h ∈ I.Evidence {Ω = Ω} A t ] Old.Expr Ω A (t , h)
