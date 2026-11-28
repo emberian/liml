@@ -1,7 +1,8 @@
 Theory holeFutureOrder
 Ancestors
   holeFutureCertificate holeProtocol residentCalculus holeDonation holeFutureCuts replyProtocolObservation replyProtocolCut replyProtocol
-  dependentRepairSupport list rich_list pred_set pair option
+  dependentRepairSupport residentConvertedTyping residentConversion requestTransport
+  presentationAdmission list rich_list pred_set pair option arithmetic combin
 
 (* A demand manifest is the order in which its ungrounded facts are reported.
    A cut hides paid facts; it preserves the relative order of the survivors. *)
@@ -281,4 +282,95 @@ Theorem hfo_permute_screens:
      view [0] [a;b] = RPOOpen (RPOResult NONE 7) /\
      view [1] [a;b] = RPOOpen (RPOResult NONE 7)
 Proof simp[LET_THM,hfc_actual_screen,hfo_permute_views] >> EVAL_TAC
+QED
+
+(* Each cell accepts its own numerical addresses followed by a value of the
+   indicated ground type. Terminal display is independent of the cells. *)
+Definition hfo_cells_def:
+  hfo_cells 0 = RPReturn RNat (RLit 7) /\
+  hfo_cells (SUC n) =
+    RPRead RNat (RPRead RNat (RPRead (RGround (RVar 1) (RVar 0)) (hfo_cells n)))
+End
+
+Definition hfo_word_def:
+  hfo_word [] = [] /\ hfo_word ((r,k,v)::ds) = r::k::v::hfo_word ds
+End
+
+Theorem hfo_cells_checked:
+  !n G. rp_check_code G (hfo_cells n)
+Proof
+  Induct >> simp[hfo_cells_def,rp_check_code_def,rp_checks_def,cv_infer_def,cv_wft_def,
+                 cv_type_equal_def,Once arithmeticTheory.ONE]
+QED
+
+Theorem hfo_cells_walk:
+  !ds vs. rp_walk (hfo_cells (LENGTH ds),vs) (hfo_word ds) =
+    SOME ((hfo_cells 0,REVERSE (hfo_word ds) ++ vs),ds)
+Proof
+  Induct >> simp[hfo_cells_def,hfo_word_def,rp_walk_def] >>
+  rpt gen_tac >> PairCases_on `h` >>
+  simp[hfo_cells_def,hfo_word_def,rp_walk_def,rp_step_def,rp_peek_def,
+       pa_tyfacts_def,rq_env_def,Once arithmeticTheory.ONE]
+QED
+
+Theorem hfo_cells_describe:
+  rpo_describe [] [] (hfo_cells (LENGTH ds)) (hfo_word ds) =
+    SOME (RPOResult NONE 7,nub ds)
+Proof simp[rpo_describe_def,hfo_cells_checked,hfo_cells_walk,hfo_cells_def,rp_peek_def,pa_tyfacts_def]
+QED
+
+Theorem hfo_word_length:
+  !ds. LENGTH (hfo_word ds) = 3 * LENGTH ds
+Proof Induct >> simp[hfo_word_def] >> rpt gen_tac >> PairCases_on `h` >> simp[hfo_word_def]
+QED
+
+Triviality hfo_env_element:
+  !w i. i < LENGTH w ==> rq_env w i = EL i w
+Proof Induct >> simp[] >> Cases_on `i` >> simp[rq_env_def]
+QED
+
+Triviality hfo_slots_identity:
+  MAP (rc_eval (rq_env w)) (GENLIST RVar (LENGTH w)) = w
+Proof simp[LIST_EQ_REWRITE,EL_MAP,EL_GENLIST,hfo_env_element]
+QED
+
+Triviality hfo_lookup_slot:
+  !n i. i < n ==> rc_lookup (REPLICATE n RNat) i = SOME RNat
+Proof Induct >> simp[] >> Cases_on `i` >> simp[]
+QED
+
+Theorem hfo_cells_enter:
+  hfc_enter (3*n) [] [] (hfo_cells n) (GENLIST RVar (3*n)) cut
+Proof
+  simp[hfc_enter_def,hfc_locals_def,hfo_cells_checked,cv_wfctx_def,
+       EVERY_MEM,MEM_GENLIST,rp_checks_def,cv_infer_def,cv_type_equal_def,PULL_EXISTS] >>
+  rpt strip_tac >> gvs[cv_infer_def,hfo_lookup_slot]
+QED
+
+Theorem hfo_manifest_view:
+  LENGTH ds = n ==>
+    hfc_view [] [] (hfo_cells n) (GENLIST RVar (3*n)) (hfo_word ds) =
+      SOME (RPOResult NONE 7,nub ds)
+Proof
+  strip_tac >> `3*n = LENGTH (hfo_word ds)` by simp[hfo_word_length] >>
+  asm_rewrite_tac[hfc_view_def,hfo_slots_identity] >> metis_tac[hfo_cells_describe]
+QED
+
+(* Each arity has one well-typed resident. Vary only its filling and the
+   order obstruction ranges over arbitrary manifests of that length. *)
+Theorem hfo_realized_order:
+  LENGTH first = n /\ LENGTH second = n ==>
+  ((!later.
+     hfc_screen [] [] (hfo_cells n) (GENLIST RVar (3*n)) (hfo_word first)
+       (later ++ (gift ++ base)) =
+     hfc_screen [] [] (hfo_cells n) (GENLIST RVar (3*n)) (hfo_word second)
+       (later ++ (gift ++ base))) <=>
+   hfo_covers (nub first) (nub second) (set gift UNION set base))
+Proof
+  strip_tac >>
+  pure_rewrite_tac[hfc_actual_screen] >>
+  asm_simp_tac (srw_ss()) [hfo_manifest_view] >>
+  mp_tac (Q.INST [`xs` |-> `nub first`,`ys` |-> `nub second`,
+                  `left` |-> `RPOResult NONE 7`,`right` |-> `RPOResult NONE 7`] hfo_future_exact) >>
+  simp[]
 QED
