@@ -4,6 +4,7 @@ module GenerativeGuardedCertificate where
 open import Cubical.Foundations.Prelude
 open import Cubical.Data.Bool using (Bool; true; false; _≟_; isSetBool; false≢true)
 open import Cubical.Data.Empty.Base using (rec)
+open import Cubical.Data.List.Base using (_∷_)
 open import Cubical.Data.Maybe.Base using (Maybe; just; nothing)
 open import Cubical.Data.Sigma.Base using (_×_)
 open import Cubical.Data.Unit.Base using (tt*)
@@ -81,6 +82,18 @@ private
     cong (mapReply (λ x _ → x) (in-case bit)) (round (body refl)) ∙
     cong ok (funExt (λ h → cong body (isSetBool _ _ refl h)))
 
+  new-slot : ∀ {A B : Type} (old fresh bit : Bool) (body : (old ≡ true) → A)
+    (write : A → Code) (read : Code → Reply B) → old ≡ false → fresh ≡ true →
+    read-slot fresh bit (write-slot old body write) read ≡ blocked (missing-case bit)
+  new-slot false true _ _ _ _ _ _ = refl
+  new-slot false false _ _ _ _ _ h = rec (false≢true h)
+  new-slot true _ _ _ _ _ h _ = rec (false≢true (sym h))
+
+  revoked-choice : ∀ {A B : Type} (active bit : Bool) (pack : (active ≡ true) → A → B)
+    (child : Reply A) → active ≡ false → selected active bit pack child ≡ blocked (unavailable bit)
+  revoked-choice false _ _ _ _ = refl
+  revoked-choice true _ _ _ h = rec (false≢true (sym h))
+
   handler : ∀ {enabled : Bool → Bool} {A : Bool → Type}
     → ((enabled false ≡ true) → A false) → ((enabled true ≡ true) → A true)
     → (q : Σ[ b ∈ Bool ] (enabled b ≡ true)) → A (fst q)
@@ -152,3 +165,41 @@ module At (Addr Cut Subject : Type) (live : Cut → Addr → Subject → Bool �
       ≡ ok (λ h → f (v , h))
     slot v = slot-round (live c m p v) v (λ h → f (v , h))
       (emit b c (v , ξ)) (reopen b c (v , ξ)) (round b c (v , ξ))
+
+  -- Revoking the selected grant rejects that existential witness even
+  -- if the receiver could construct a different witness on another bit.
+  revoked : ∀ {Ω} m p (b : S.Family Subject (S.result m ∷ Ω))
+    old fresh ξ (h : M.Holds (S.ask m p b) old ξ) → live fresh m p (fst (fst h)) ≡ false →
+    reopen (S.ask m p b) fresh ξ (emit (S.ask m p b) old ξ h) ≡ blocked (unavailable (fst (fst h)))
+  revoked m p b old fresh ξ ((v , _) , x) = revoked-choice (live fresh m p v) v
+    (λ g y → (v , g) , y) (reopen b fresh (v , ξ) (emit b old (v , ξ) x))
+
+  -- For an arbitrary archived handler, adding a formerly unavailable
+  -- output yields a precise case hole. The checker visits false first.
+  -- The true-hole law allows the false case to contain a dependent body
+  -- with its own grants that may themselves have changed between cuts.
+  module Growth {Ω} (m : Addr) (p : Subject) (b : S.Family Subject (S.result m ∷ Ω))
+    (old fresh : Cut) (ξ : M.Values Ω) (h : M.Holds (S.each m p b) old ξ) where
+
+    private
+      old-slot : Bool → Maybe Code
+      old-slot v = write-slot (live old m p v) (λ g → h (v , g)) (emit b old (v , ξ))
+
+    branch : (v : Bool) → Reply ((live fresh m p v ≡ true) → M.Holds b fresh (v , ξ))
+    branch v = read-slot (live fresh m p v) v (old-slot v) (reopen b fresh (v , ξ))
+
+    gap : (v : Bool) → live old m p v ≡ false → live fresh m p v ≡ true → branch v ≡ blocked (missing-case v)
+    gap v = new-slot (live old m p v) (live fresh m p v) v (λ g → h (v , g))
+      (emit b old (v , ξ)) (reopen b fresh (v , ξ))
+
+    checked = reopen (S.each m p b) fresh ξ (emit (S.each m p b) old ξ h)
+
+    missing-low : live old m p false ≡ false → live fresh m p false ≡ true →
+      checked ≡ blocked (missing-case false)
+    missing-low absent granted = cong (λ l → combine
+      (handler {live fresh m p} {λ v → M.Holds b fresh (v , ξ)}) l (branch true)) (gap false absent granted)
+
+    missing-high : ∀ {low} → branch false ≡ ok low →
+      live old m p true ≡ false → live fresh m p true ≡ true → checked ≡ blocked (missing-case true)
+    missing-high low-ok absent granted = cong₂ (combine
+      (handler {live fresh m p} {λ v → M.Holds b fresh (v , ξ)})) low-ok (gap true absent granted)
