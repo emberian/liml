@@ -272,7 +272,7 @@ class Registry:
             candidate, install = self.net.prepare_resident(next_name, package, allowed=lease.allowed)
             witness = None
             if relation is not None or lease.extra_pairs:
-                proposed = tuple(dict.fromkeys((*(() if relation is None else relation), *lease.extra_pairs)))
+                proposed = (relation or ()) + lease.extra_pairs
                 witness = ContractWitness(socket.contract, (candidate.pc, target.world), proposed)
                 if not witness.check(candidate, target.world):
                     missing, conflicts = witness.gaps(candidate, target.world)
