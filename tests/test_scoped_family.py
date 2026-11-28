@@ -19,6 +19,20 @@ from runtime.vat import Refused
 
 
 class ScopedFamilyReceipt(unittest.TestCase):
+    def test_archive_rechecks_the_return_carrier_before_grounding(self):
+        kernel = NativeKernel(native_worker())
+        for carrier, bad in [("Bool", 2), (["Pair", "Nat", "Bool"], 5)]:
+            with self.subTest(carrier=carrier):
+                family = ["Family", carrier, 0, []]
+                # In Cantor coordinates 5 is the pair (0, 2).
+                row = [0] * 7 + [bad]
+                with self.assertRaises(Refused):
+                    survey.scoped_family.assess(kernel, family, row, [], [])
+                words = survey.scoped_family.family_words(family)
+                forged = [1, len(words), *words, *row, 0, 0]
+                with self.assertRaises(Refused):
+                    reopen(kernel, forged, family, row, [], [])
+
     def test_equal_outer_answer_keeps_the_proof_of_its_own_nested_call(self):
         kernel = NativeKernel(native_worker())
         facts = [survey.WEST_FACT, survey.EAST_FACT, survey.EXTRA_FACT]

@@ -202,8 +202,12 @@ def extends(old, new):
 
 def specialize(kernel, family, row, journal):
     """Evaluate a family at its addressed result; inactive slots have no demands."""
-    _, _, _, cases = family_type(family)
+    from .operation_program import decode_value
+
+    _, carrier, _, cases = family_type(family)
     rows = (_row(row), *(_row(r) for r in journal))
+    # Direct archive reads do not pass through Session's typed handler.
+    decode_value(carrier, rows[0][7])
     slots = []
     for case_id, when, *triple in cases:
         if kernel.evaluate(rows, when.tape()):
