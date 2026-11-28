@@ -71,3 +71,24 @@ import QuotedSubstitution
 module NormalBodies = NormalizedResident.Source
 module NormalRequests = NormalizedResident.Requests
 module InternalLanguage = ReflectedCalculus.Syntax
+
+-- A resident may repair a changed reply type, fork its archive, or narrow
+-- the visible runs. These modules expose the obligations on each operation.
+import ForkMergeOrder
+import ForkMergeClock
+import ResidentGrowthRepair
+import GrowingExecutions
+import VisibilityGrowth
+import VisibleTotalSpace
+import FiniteDonorFamily
+import ReflectedFreeTheorems
+import ReflectedParametricGrowth
+import RelationalSequence
+import ReflectedForkTransport
+import VisibilityHolonomy
+import GeneratedDonorExample
+import ReflectedGrowthObservations
+import ReflectedWindingClassification
+import ResidentGrowthDonors
+import ReflectedTicketReadback
+import ReceiptQuantifiers

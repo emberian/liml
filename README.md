@@ -8,12 +8,15 @@ A saved continuation may depend on every answer that brought it to its current c
 
 A request key can change while the program is waiting for its reply. The source transports the warrant to the new key and moves the reply back into the saved continuation. The native worker exposes the chosen clock schedule to that continuation. [Equations and execution](EQUATIONS.md) · [Run a converted request](calculus/README.md)
 
+When the reply fiber grows, the saved program can run an archived case immediately or suspend on one newly selected case. A second vat supplies the new callback. The owner checks it against the old callbacks on their shared cases and runs it under the authority at the current cut. The formal account also covers a change in which runs a viewport reveals and a merge between forks with different clock histories. [Growing and merging live requests](GROWTH.md)
+
 ## Try changing the instrument
 
 From the repository root, run these commands with Python 3.10+, a C compiler, and GNU Make. The packaged CakeML kernel links locally on supported arm64 and x86-64 hosts.
 
 ```sh
 make observe    # Receive a reader, change what it observes, run it on two captures
+make grow       # Reopen two vats and resume a new reply under two clock schedules
 make refoliate  # Run an emitted clock on a suspended builder after a new event arrives
 make witness    # Reopen a screenshot waiting for a proof from another vat (requires Candle)
 make transport  # Carry a checked proof through a new clock and two platform births
