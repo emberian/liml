@@ -157,57 +157,115 @@ names those bytes.** Upstream's build of that release produced a theorem about t
 The same program at the pin, compiled in the logic, is upstream's own bootstrap: `compiler/bootstrap/translation`
 (the compiler translated to CakeML abstract syntax, `compiler64_prog`) and then
 `compiler/bootstrap/compilation/x64/64/x64BootstrapScript.sml`, which evaluates `compile` on that program inside
-HOL, writes `cake.S`, and proves `compiler64_compiled`. State of that build: **not finished. Started 2026-11-28 19:43 UTC on the build box and
-terminated at 20:03 UTC by the box's low-memory guard** (the machine as a whole ran short of memory; this build's
-peak was 12.7G of its 48G cap), with 101 theories built and 61 to go, none of the translation chain among them.
-It was not restarted; it resumes from where it stopped when the box has room. It runs in a private copy of the toolchain's CakeML tree
-(target `x64BootstrapTheory`, `Holmake -j 4`, 48G cap). Two things differ from a plain checkout of the pin, both
-build plumbing: the INCLUDES lines of four Holmakefiles (`compiler/bootstrap/translation`, `compiler/encoders/arm7`,
-`mips`, `riscv`) point at a private copy of HOL's `examples/l3-machine-code` instead of the shared HOL tree, so
-that the ARM, MIPS and RISC-V machine models are built outside the shared toolchain; no theory script is changed.
-Skipped: the 32-bit and s-expression bootstraps, the release tarball and its tests, and the `proofs`
-subdirectory (`replProof`, `x64BootstrapProof`: the REPL's never-fails theorem and the end-to-end statement).
-Until it finishes, nothing here was run on bytes that a theorem we built names.
+HOL, writes `cake.S`, and proves `compiler64_compiled`.
+
+**That build did not finish. There is no pinned `cake.S`, and nothing here was run on bytes that a theorem we
+built names.** What happened (target `x64BootstrapTheory`, in a private copy of the toolchain's CakeML tree):
+
+- First box, `Holmake -j 4`, 48G cap: terminated after 20 minutes by the box's low-memory guard, the machine as a
+  whole being short of memory (this build's peak was 12.7G). 101 theories built, none of the translation chain.
+- Second box, `Holmake -j 6`, 56G cap, four runs, each resuming where the last stopped, about five hours in all. Three
+  ended with Poly/ML's "Run out of store" within seconds of loading a large theory (`basisProg`, `lexerProg`,
+  `basis_defProg`), with 59G available on the box and the build far under its cap; the same theory loaded in a
+  fresh Holmake each time. Cause not found. The fourth run went through the translation chain up to and
+  including `mipsProg` (26 translation theories) and was killed by the kernel when `compiler64ProgTheory`, the
+  last translation step, took the build to its 56G cap. The memory in use had grown along the chain: 9G, 21G,
+  29G, 40G, then 56G ten minutes into `compiler64Prog`.
+- Left to build: `compiler64ProgTheory` and `x64BootstrapTheory` (the in-logic compilation itself). It needs a
+  cap above 56G for these two; how much, I did not measure. The built tree is kept on the second box, so a
+  further run starts at `compiler64Prog`.
+
+Two things differ from a plain checkout of the pin, both build plumbing: the INCLUDES lines of four Holmakefiles
+(`compiler/bootstrap/translation`, `compiler/encoders/arm7`, `mips`, `riscv`) point at a private copy of HOL's
+`examples/l3-machine-code` instead of the shared HOL tree, so that the ARM, MIPS and RISC-V machine models are
+built outside the shared toolchain; no theory script is changed. Skipped: the 32-bit and s-expression
+bootstraps, the release tarball and its tests, and the `proofs` subdirectory (`replProof`, `x64BootstrapProof`).
 
 ## Which theorem covers this run
 
-Short answer: today none. The statement that would cover it is not proved, here or upstream. In detail, against
-the statements as they stand:
+Short answer: the theorem now exists, and this run does not meet its hypotheses: the bytes that ran are not
+the ones a theorem names, and the safety hypothesis is not proved for the REPL.
 
-**The theorem.** `resumeReplayTheory.resume_by_replay_gen` (`deep/hol/t1`, built, no `cheat`): for any tree `src`,
+**The theorem.** `evalFinalTheory.resume_by_replay_eval` (`deep/hol/evalc`, built, no `cheat`; it is
+`resumeReplayTheory.resume_by_replay_gen` applied to `itree_compile_correct_eval`, with the three-clause
+characterisation discharged by `oracleSpecTheory.itree_of_sem_spec`):
 
-    prune (inr P) F src (machine_sem_itree cfgA0) ∧ prune (inr P) F src (machine_sem_itree cfgB0) ∧
-    EVERY P rs ∧ replay cfgA0 rs = SOME cfgA
-    ⇒ ∃img. follow src (MAP INR rs) = SOME img ∧ prune (inr P) F img (machine_sem_itree cfgA) ∧
-            ((∃cfgB. replay cfgB0 rs = SOME cfgB ∧ prune (inr P) F img (machine_sem_itree cfgB) ∧
-                     asked (machine_sem_itree cfgB0) (MAP INR rs) = asked (machine_sem_itree cfgA0) (MAP INR rs))
+    safe_itree (inr P) (itree_semantics_eval ev prog) ∧
+    loaded_eval prog ev mcA msA ∧ loaded_eval prog ev mcB msB ∧
+    EVERY P rs ∧ replay (mcA,msA) rs = SOME cfgA
+    ⇒ ∃img. follow (itree_semantics_eval ev prog) (MAP INR rs) = SOME img ∧
+            prune (inr P) F img (machine_sem_itree cfgA) ∧
+            ((∃cfgB. replay (mcB,msB) rs = SOME cfgB ∧ prune (inr P) F img (machine_sem_itree cfgB) ∧
+                     asked (machine_sem_itree (mcB,msB)) (MAP INR rs) = asked (machine_sem_itree (mcA,msA)) (MAP INR rs))
              ∨ B runs out of memory during the replay)
 
-For this run `rs` is the list of the 2103 recorded replies, `cfgA0` and `cfgB0` are the two machines at start,
-and `src` has to be the source-level tree of the REPL program started with the compiler as its Eval state.
+`itree_semantics_eval ev prog` is the tree of `prog` started with the Eval configuration `ev`, read off the
+big-step semantics. `loaded_eval prog ev mc ms` unfolds to the `compile` equation, `backend_config_ok`,
+`mc_conf_ok`, `mc_init_ok`, `opt_eval_config_wf asm_conf c' ev` and `installed`. For this run `rs` is the list of
+the 2103 recorded replies, `prog` is `compiler64_prog`, and `ev` is `SOME compiler_instance`. Both machines must
+be loaded with the same `ev`, hence the same compiler state: true here, they link the same `cake.S`.
 
 | hypothesis | status for this run |
 |---|---|
-| `prune (inr P) F src (machine_sem_itree cfgA0)`, and the same for B | **Not proved anywhere.** Upstream's `backend_itreeProofTheory.itree_compile_correct` gives it only for `src = itree_semantics prog`, the small-step tree, which has no Eval case; its proof needs `eval_state = NONE`. The REPL runs with `eval_state = SOME …`. The planned theorem (`itree_compile_correct_eval`, then `resume_by_replay_eval`) is not in the tree: `deep/hol/evalc/evalItree` at the time of writing contains the agreement lemma `itree_of_sem_agrees` (the new tree `itree_of_sem` equals upstream's when there is no Eval) and `ffi_invariant_itree_of_sem`, and announces `tree_spec_IMP_prune` and `itree_compile_correct_eval`, which will take the three-clause characterisation of `itree_of_sem` (`itree_of_sem_spec`, in progress in `deep/hol/eval/oracleSpec`) as a hypothesis. I did not build either directory. |
-| `EVERY P rs` | Depends on the `P` the missing theorem is stated for: the set of replies along which the source tree is safe. See "never fails" below. |
-| `replay cfgA0 rs = SOME cfgA` | **Assumed.** It says the modelled machine A, given these replies, reaches a further FFI call each time. That the physical process is that machine and that the journal holds exactly the replies it received rests on the C layer and `installed` below. |
+| `safe_itree (inr P) (itree_semantics_eval ev prog)` | **Not proved for the REPL.** `evalItreeTheory.not_Fail_IMP_safe_itree_eval` (ours, built) reduces it to: the program does not `Fail` against any list of replies. Upstream's `repl_not_fail_thm` is about one oracle, the file-system model, and does not give that; see below. |
+| `EVERY P rs` | Holds for whatever `P` the safety hypothesis is proved for, if the recorded replies lie in it. No such `P` is fixed, since safety is not proved. |
+| `replay (mcA,msA) rs = SOME cfgA` | **Assumed.** It says the modelled machine A, given these replies, reaches a further FFI call each time. That the physical process is that machine and that the journal holds exactly the replies it received rests on the C layer and `installed`. |
+| `loaded_eval prog ev mc ms`, each machine | Its conjuncts are the rows of the next table. |
 
-When `itree_compile_correct_eval` exists it will inherit the hypotheses of upstream's
-`backendProofTheory.compile_correct_eval` (built in the shared toolchain), instantiated at the REPL as upstream does
-in `compiler/bootstrap/compilation/x64/64/proofs/x64BootstrapProofScript.sml` (`compile_correct_applied`). For this
-program they stand as follows.
+The conjuncts of `loaded_eval`, instantiated at the REPL as upstream does in
+`compiler/bootstrap/compilation/x64/64/proofs/x64BootstrapProofScript.sml` (`compile_correct_applied`):
 
 | hypothesis | status |
 |---|---|
-| `compile x64_config init_conf compiler64_prog = SOME (code, data, info)` | Upstream theorem `x64BootstrapTheory.compiler64_compiled`, by evaluation in the logic. For the release bytes that ran: not built by us, and for a different commit. For the pin: the build above, stopped unfinished. |
+| `compile x64_config init_conf compiler64_prog = SOME (code, data, info)` | Upstream theorem `x64BootstrapTheory.compiler64_compiled`, by evaluation in the logic. For the release bytes that ran: not built by us, and for a different commit. For the pin: our build did not finish (see "Which bytes"). |
 | `backend_config_ok x64_config init_conf` | Upstream `backend_config_ok_init_conf` (`x64BootstrapProofScript.sml`). Not built by us (the `proofs` directory was skipped). |
 | `opt_eval_config_wf x64_config info (SOME compiler_instance)` | Upstream, discharged inside `compile_correct_applied2` from `compiler_instance_lemma` (same file). Not built by us. |
 | `mc_conf_ok mc`, `mc_init_ok x64_config x64_backend_config mc` | **Assumed**: the processor is the modelled x86-64. |
 | `installed code cbspace data data_sp … mc … ms` | **Assumed**: assembler, linker, loader and the start-up code in `basis_ffi.c` put the bytes in memory in a state meeting CakeML's entry conditions, on each machine. |
-| the program never fails (`Fail ∉ semantics_prog …`, or its tree form `safe_itree`) | Upstream `repl_not_fail_thm` (`x64BootstrapProofScript.sml`, from `replProofTheory`): `has_repl_flag (TL cl) ∧ STD_streams fs ∧ wfFS fs ∧ wfcl cl ∧ hasFreeFD fs ∧ file_content fs «config_enc_str.txt» = SOME conf ⇒ Fail ∉ semantics_prog (init_eval_state_for cl fs) init_env compiler64_prog`. Not built by us. **It does not reach this run**, for two reasons. (1) It is about one oracle, the file-system model `basis_ffi cl fs`, not about a list of replies; the tree theorem needs safety along the replies actually delivered, and no statement connects the two. (2) In that model the FFI name `poll_sigint` has no case (`basis_ffiTheory.basis_ffi_oracle_def` ends in `Oracle_final FFI_failed`), and the REPL's input loop (`repl_boot.cml`, `Interrupt.check`) calls it before reading every token. In this run it is reply number 1753, straight after the first prompt and before the first typed character is read. So in upstream's model the REPL's run ends there with a failed FFI call, and the theorem is silent about everything typed afterwards. This is from reading the definitions; I did not prove it. |
 | the FFI behaves as the oracle | **Assumed**: `replay_ffi.c`, `basis_ffi.c`, the C library and the OS change only the array `a`, keep its length, and in replay return exactly the recorded bytes. The question check and the two teeth test this on one run; they prove nothing. |
 | out of memory | The conclusion allows B to stop with `OutOfMemory` during the replay, and either machine at any time. Nothing bounds it. Both machines ran with the default 1 GB heap and did not run out. |
 
-What the run adds to the missing theorem is an observation of its conclusion on one input: B got through `rs`,
+## The REPL's never-fails theorem and `poll_sigint`
+
+Upstream proves (`x64BootstrapProofScript.sml`; not built by us):
+
+    Theorem repl_not_fail_thm:
+      has_repl_flag (TL cl) ∧ basis_init_ok cl fs ⇒
+      Fail ∉ semantics_prog (init_eval_state_for cl fs) init_env compiler64_prog
+
+where `init_eval_state_for cl fs` is `init_state (basis_ffi cl fs) with eval_state := …`. It does not supply the
+safety hypothesis above, for a reason that needs no finding: it speaks of the one oracle `basis_ffi cl fs`, and
+the hypothesis needs every list of replies (in `P`).
+
+Separately, reading the definitions at the pin:
+
+- `basis/basis_ffiScript.sml`, `basis_ffi_oracle_def`: a chain of `if name = ExtCall «write» then … else` over
+  the names `write`, `read`, `get_arg_count`, `get_arg_length`, `get_arg`, `open_in`, `open_out`, `close`,
+  `exit`, ending
+
+      if name = ExtCall «exit» then
+        case ffi_exit conf bytes () of
+        | SOME(FFIreturn bytes ()) => Oracle_return (cls,fs) bytes
+        | SOME(FFIdiverge) => Oracle_final FFI_diverged
+        | NONE => Oracle_final FFI_failed else
+      Oracle_final FFI_failed
+
+- `semantics/ffi/ffiScript.sml`, `call_FFI_def`: `| Oracle_final outcome => FFI_final (Final_event s conf bytes outcome)`.
+- `compiler/repl/repl_moduleProgScript.sml`: `fun check () = let val _ = #(poll_sigint) "" sigint in …`.
+- `compiler/repl/repl_boot.cml`, the lexer handed to the REPL: `fn () => (Interrupt.check (); nextToken ())`.
+
+So in the model `basis_ffi cl fs` a call of `poll_sigint` is answered `Oracle_final FFI_failed`, and the program's
+behaviour is to terminate there with that FFI outcome. In the recorded run the first `poll_sigint` is reply
+number 1753: after the banner and the first prompt, before the first read of typed input.
+
+What this shows: under upstream's file-system model the REPL's semantics appears to end at its first
+`Interrupt.check`, so `repl_not_fail_thm`, and the end-to-end statement built on it, constrain nothing the
+machine does after the first prompt. What it does not show: it is a reading of four definitions and one
+journal, not a theorem; I did not prove that the model's run reaches `check` (it rests on the model reading
+`repl_boot.cml` as the real run did). It does not make `repl_not_fail_thm` false: ending with an FFI outcome is
+not `Fail`. It does not touch `compile_correct_eval`, `itree_compile_correct_eval` or `resume_by_replay_eval`,
+which hold for every oracle and treat `poll_sigint` as one more reply; in the journal it is one.
+
+What the run adds is an observation of its conclusion on one input: B got through `rs`,
 asked the same 2103 questions as A (by hash), and its behaviour afterwards on six further declarations was that
 of the uninterrupted machine.
