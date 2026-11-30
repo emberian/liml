@@ -53,6 +53,15 @@ second machine and on arm64, and a frozen restore is shown beside it. Controls: 
 inconsistent cut and a flipped journal byte each give a different result. Needs two hosts reachable by `ssh`
 (`BOARD_A`, `BOARD_B` and their directories).
 
+**Replace a running vat's code while a request to it is pending.**
+[deep/upgrade/README.md](deep/upgrade/README.md): a counter that asks a keeper before acting, and the
+keeper, each have their process stopped and a new binary started on the same journal and spool while the
+rest runs; the keeper's new code answers with a reply constructor the old counter does not have, and the
+counter's new code finds that reply in the journal and finishes the pending request. `cd deep/upgrade &&
+./demo.sh` runs on one machine (`DEMO_REMOTE=<host>` puts the resume after `kill -9` on another), with two
+teeth. The new binary is compiled ahead and carries the old code; code arriving inside a running process
+is [OPEN.md](OPEN.md) O25.
+
 **Kill a program whose state is a function, and resume it.** [deep/vat/DEMO.md](deep/vat/DEMO.md): the
 first vat, whose resident's state is a CakeML closure built up from its inputs, killed with `kill -9` after
 four inputs and resumed on a second x86-64 box and on arm64 from a 256-byte journal. Needs `VAT_A`, `VAT_B`
@@ -151,6 +160,14 @@ arm8 machine code does that or stops early for lack of memory (`ws_vat_x64_serve
   `vatWitness`): two states of the running board show the same pixels, everything ever shown being equal, and
   the same next click goes to different vats; the journals as ordered lists, not the picture and not the set
   of consumed messages, determine what happens next.
+
+**Replacing code in use** (`deep/hol/upgrade`, `upgradeProg`, `upgradec`). Built. On every journal without
+an upgrade record, the compiled new binary of the counter (and of the keeper) emits exactly what the old one
+emits, in corresponding states (`counter_binaries_agree`, about `itree_semantics` of both programs), so the
+binary can be swapped at any point; after an upgrade record the state is the migrated state fed the kept and
+later records (`counter_upgrade_run`). That the new code agrees with the old on a pending request exactly for
+the old reply constructors is proved for this counter only, at the level of its HOL functions
+(`counter_obligation`; O11).
 
 **From the first run**, the results that survive reading ([LEDGER.md](LEDGER.md) grades 71 statements: 12
 real, 13 routine, 19 textbook, 15 by definition, 12 toy): a first-order calculus (numbers, addition, `let`,
