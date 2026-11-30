@@ -10,12 +10,13 @@ other: no cryptography. The aim is a system like a Lisp machine, where the runni
 work in, but distributed and proved.
 
 It is far from that. Today there is one kind of program, a *vat*: a CakeML program that journals every input
-record before acting on it, with a resident written as a pure HOL function. Three vats exist and run: a
-terminal display with clickable, rewirable surfaces, a state worker holding routes and permissions, and a
-three-process dispatch board. Each can be killed and continued on another machine and another instruction
-set from its journal, with theorems from the HOL function down to the machine code; the board can be
-captured with messages in flight and restored elsewhere, with a theorem about which captures are states the
-system was in. Around them is a large body of code and proofs from an unsupervised first run, most of which
+record before acting on it, with a resident written as a pure HOL function. The main thing that runs is a
+terminal interface of seven vats, one process each: a compositor and residents (a clock, counters, a feed, a
+text field, a switch) that keep acting on their own, routed by the state worker's permission board. It can be
+captured while it runs and someone is clicking, restored live on another machine and used there, with a
+theorem that the capture is a state the interface could be in. Any vat can be killed and continued on another
+machine and instruction set from its journal, and a vat's code can be replaced while a request to it is
+pending, with theorems from the HOL function down to the machine code. Around them is a large body of code and proofs from an unsupervised first run, most of which
 says little. This page says which is which.
 
 - [AMBITION.md](AMBITION.md): what the machine is for, idea by idea, and how far each is.
@@ -31,8 +32,24 @@ linked from assembly that the verified compiler produced inside the logic and th
 building one needs a C compiler and nothing else, on arm64 or x86-64, Linux or macOS. The REPL demo and the
 first-run workers use a release compiler binary instead.
 
-**Use the display, kill it, and continue it elsewhere.** In a terminal of at least 80x24 with mouse
-reporting:
+**Use a living interface, capture it while it runs, and continue it elsewhere.** In a terminal of at least
+80x24 with mouse reporting:
+
+```sh
+cd deep/living && ./build.sh && ./living.sh fresh /tmp/ld && ./living.sh front /tmp/ld
+```
+
+The clock and the feed move by themselves. Click the pad to count, click the feed to raise its step, type
+into the field, click `[ rewire the pad ]` to give the pad to the other counter, `ctrl-R` / `ctrl-G` to revoke
+and grant. `ctrl-\` captures while everything keeps running (markers, no stop); `living.sh pack`, `unpack`,
+`restore` and `start` continue the capture on another machine, where the messages that were in flight at the
+cut are delivered and the interface takes your clicks; `restore` without `start` is the frozen picture.
+`ctrl-Q` leaves the front; `./living.sh stop /tmp/ld` stops the vats by their PID files. `./demo.sh` does all
+of it without a person, with a tooth (the same running system copied without markers gives a capture in which
+messages were consumed that were never sent). Details: [deep/living/README.md](deep/living/README.md).
+
+**Use the single-process display, kill it, and continue it elsewhere.** In a terminal of at least 80x24
+with mouse reporting:
 
 ```sh
 cd deep/display && ./build.sh && ./display
@@ -131,7 +148,10 @@ cell; an update from before a rewire is refused for ever; a revoked resident is 
 (`compose_visible`, `redraw_compose`, `press_reaches_visible`, `rewired_route_never_reappears`,
 `revoked_stays_silent`). `display_vat_frame` ties these to the interaction tree of the compiled program. The
 painter's-algorithm facts are textbook alone; they carry weight because the frame they describe is the one
-the program holds and hit-tests against. The residents are still data inside the compositor (O21).
+the program holds and hit-tests against. In the living interface (`deep/hol/living`) the residents are separate vats, and
+the compositor's routing board is a state of the state worker changed only by its step function
+(`living_board_is_worker`), so the worker's epoch and revocation theorems are about the display that runs
+(`living_rewired_refused_run`, `living_revoked_refused`, `living_press`, `living_frame`).
 
 **The state worker** (`hol/liveStateScript.sml`, `deep/hol/wstate`, `wstatec`; table in
 [worker/README.md](worker/README.md)). Built. Any sequence of requests computes the fold of the HOL step
@@ -156,6 +176,13 @@ arm8 machine code does that or stops early for lack of memory (`ws_vat_x64_serve
   from which the actual state is reachable; an inconsistent one restores to no state it could be in. With the
   names removed, the first is the Chandy-Lamport theorem; it is stated over upstream's trees, so it holds of
   every vat in this tree.
+- *A cut taken while the vats run* (`marker_copy`, `living_capture`): every vat of the living interface
+  stamps each message with the highest capture colour it has consumed (proved of the compiled program,
+  `living_painted`), and the cut by colours, computed from copies of the journals and spools made one file at
+  a time while the vats keep running, is local and consistent, so its live restore is a state the interface
+  can reach. With the names removed the cut by colours is Lai and Yang's; the copy theorem and its discharge
+  for the compiled program are the new part. The cut is computed from the files by trusted C
+  (`living_tool.c`) to the HOL definition.
 - *What a screenshot must hold* (`same_pixels_different_click`, `logs_determine`, and four counterexamples in
   `vatWitness`): two states of the running board show the same pixels, everything ever shown being equal, and
   the same next click goes to different vats; the journals as ordered lists, not the picture and not the set
@@ -180,8 +207,7 @@ dependent system.
 
 Not true, whatever older text says: that there is a dependent source language (the Agda "syntax" indexes
 each term by its own meaning); that Candle checks any theorem of this tree; that anything forks, merges or
-saves a heap; that membranes are verified; that a cut can be taken while the vats run (the board demo stops
-them first).
+saves a heap; that membranes are verified.
 
 ## What is trusted
 
@@ -193,8 +219,10 @@ them first).
 - The C foreign-function files, which move bytes and decide nothing: `deep/vat/vat_ffi.c`,
   `deep/display/display_ffi.c` (150 lines, plus the terminal implementing three escape sequences as
   modelled), `deep/wstate/ws_ffi.c`, and `deep/screenshot/board/board_ffi.c` (260 lines: spool files,
-  deduplication by file name, journal headers; it is the cluster model's transport only by reading). That a
-  journal write is atomic. The operating system under all of them.
+  deduplication by file name, journal headers; it is the cluster model's transport only by reading; the
+  living interface and the upgrade demo use it unchanged), and `deep/living/living_tool.c` (the terminal front,
+  the wall clock for ticks, and computing the capture's cut from the files exactly as the HOL definition
+  says). That a journal write is atomic. The operating system under all of them.
 - Out of memory: any machine may stop at any point. Nothing bounds it for a resident that runs.
 - Every machine in the cluster. There is no defence against a dishonest one, and an edited journal or
   snapshot chooses the state it installs.
@@ -246,9 +274,9 @@ demonstration.
 
 ## Where it is going
 
-In order ([OPEN.md](OPEN.md) has the full list and the owners): the display's residents as separate vats,
-so that the screenshot theorems are about the interface a person uses, and a cut taken while it runs; forks
-whose outputs are held back until one is chosen; upgrading a resident while a request to it is pending;
-saving a heap instead of replaying journals; one typed language with requests, compiled to the vat; the
-pinned `Eval` image under its theorem, then residents installed at run time and Candle in a vat; outputs
-exactly once; replies checked against a type; theorems as values passed between vats.
+In order ([OPEN.md](OPEN.md) has the full list and the owners): forks of the living interface whose
+outputs to the world are held back until one is chosen (proved for the specification machine, not yet run);
+the upgrade obligation for every resident, not one counter; saving a heap instead of replaying journals; one
+typed language with requests, compiled to the vat; the pinned `Eval` image under its theorem, then residents
+installed at run time and Candle in a vat; outputs exactly once; replies checked against a type; theorems as
+values passed between vats.
