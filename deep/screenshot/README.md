@@ -94,7 +94,28 @@ in the picture plus the set of consumed messages; it is in the journals as order
 
 ## False as first stated
 
-See `OPEN.md` for the list with the counterexamples.
+Each with its counterexample, built in `hol/live/vatWitness` or `hol/board/boardRun`.
+
+1. *"Frozen and live restores agree until the first event, and differ on it."* False both ways.
+   `live_moves_unprompted`: a live restore with a pending message changes its surface with no new event.
+   `event_without_trace`: a live restore consumes a new event and shows nothing; only its history differs.
+   True statement: `vatLive.still_same` and `first_step_shows` (they agree while no vat has acted; the first
+   act of a vat grows a log).
+2. *"A capture whose consumed messages were all sent is restorable."* False for arbitrary logs:
+   `cyclic_cut_unreachable` (two vats, each log replays alone, every consumed message is in a spool, no run
+   produces them). The condition is sufficient only for prefixes of the logs of one real run
+   (`cut_reachable` needs `sub J G s` with `s` reachable).
+3. *"The surface and the set of consumed messages determine what the interface does next."* False:
+   `order_matters`. The journals as ordered lists do (`logs_determine`).
+4. *"The picture determines what a click does."* False for the running panel:
+   `same_pixels_different_click` (everything ever shown is equal; the same REFRESH reaches a different vat).
+5. *A source adopts the latest subscription it receives* (the first board): wrong under reordered delivery,
+   found by running it with highest-first delivery. Now: adopt only a greater epoch.
+
+## Open
+
+In the root [OPEN.md](../../OPEN.md): O9 (what the cluster model leaves out), O20 (cuts taken live, the display,
+partial restores, frozen restore of the running system), O11 (upgrade beyond replay), O26 (reordering).
 
 ## Layout
 

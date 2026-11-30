@@ -92,4 +92,4 @@ compile theorems.
 
 ## Open
 
-See `OPEN.md` at the root, item O21, and `../OPEN.md`.
+[OPEN.md](../../OPEN.md) at the root, item O21 (and O20 for capturing it).

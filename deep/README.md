@@ -21,9 +21,17 @@ Nothing in here defines its own language or machine. The objects are upstream's:
 | `hol/evalc` | The compiler theorem and T1 at the interaction-tree level for programs that use Eval. |
 | `hol/space` | When out-of-memory during replay is excluded. |
 | `vat-eval` | The CakeML REPL as a live image: record and replay of its FFI, kill and resume across machines. |
+| `hol/host` | The one vat program: `host_prog P` hosts any translated turn function as a journalling vat (`host_prog_host_tree`). |
+| `hol/display`, `hol/displayProg`, `hol/displayc` | The compositor: pure HOL, translated and hosted (`display_prog`), compiled in the logic. |
+| `hol/net` | A link to `../../hol/interactionNetScript.sml`, so that `deep/` builds the display's wires without building `hol/`. |
+| `hol/wstate`, `hol/wstatec` | The state worker as a resident of the host (`ws_vat_prog`), compiled and proved at machine level. See `../worker/README.md`. |
 | `vat` | The trusted C FFI, build scripts, and the kill-and-resume demonstration (`DEMO.md`). |
+| `display` | The display's C FFI and demonstration (`README.md`). |
+| `wstate` | The state worker's C FFI. |
+| `screenshot` | Several vats: the specification machine, cuts, the cluster, the running three-vat board (`README.md`). |
 
-`OPEN.md` lists what is still open. A change counts only if it closes or narrows an item there.
+What is left is in the root [OPEN.md](../OPEN.md), the one list (O8, O9, O19 to O26, O31 are about `deep/`). A
+change counts only if it closes or narrows an item there.
 
 ## Building
 

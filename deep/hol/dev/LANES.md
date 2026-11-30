@@ -26,4 +26,4 @@ Edit in the checkout, then from `deep/hol`:
 No `cheat`. A statement that is not proved is a `*_goal_def` definition or a visible hypothesis, never a weakened
 theorem under the same name. State each theorem before proving it and check it is not definitional or a textbook
 fact under a new name. If a target statement is false, find the counterexample, say so, and prove the true one.
-`deep/OPEN.md` is the ledger: a change counts only if it closes or narrows an item there.
+The root `OPEN.md` is the ledger: a change counts only if it closes or narrows an item there.

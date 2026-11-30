@@ -1,13 +1,16 @@
 # Open
 
 The hard things between today's tree and what the machine is for ([AMBITION.md](AMBITION.md)). A piece of
-work counts if it closes or narrows an item here. A report of progress that closes none says why.
+work counts if it closes or narrows an item here. A report of progress that closes none says why. This is the
+only list: `deep/OPEN.md` and `deep/screenshot/OPEN.md` were folded into it on 30 November, and what the
+screenshot work found false is kept in [deep/screenshot/README.md](deep/screenshot/README.md).
 
 Rules of this file. `scripts/doc_checks.py` requires each item heading to be `## O<n>. <title>` followed by
 `Status: open` or `Status: closed by <commit or file>`. Numbers are never reused and closed items are not
 deleted. An item is closed by a theorem or a measurement a reader can check, named on the status line.
 "Narrowed" notes say what was proved and what is left; the status stays open until nothing is left. The
-steward keeps the order; whoever does the work edits the item (lock the file on the bus first).
+steward keeps the order; whoever does the work edits the item (lock the file on the bus first). "Built"
+means compiled on a build box against HOL4 `a9846ebe` and CakeML `ed31510b` with no `cheat`.
 
 Before stating a theorem for an item, apply the four tests in AMBITION.md: not a textbook fact with the names
 removed; not an unfolding of a definition written for it; about code that runs; replacing the proved check
@@ -19,26 +22,27 @@ Most important first. "Owner" is the peer working on it now; "none" means nobody
 
 | # | Item | Owner | Why here |
 |---|---|---|---|
-| 1 | O17 One vat, one protocol | worker | Everything below should land on one journalled vat. Two exist. |
-| 2 | O18 `Eval` at the interaction-tree level | eval, eval-compile | Installing residents and running Candle both need it. |
-| 3 | O19 The vat program never reaches a type error; the node theorem at machine level | eval-safe | The two hypotheses left under resume and crash refinement. |
-| 4 | O9 More than one vat | shot | The specification machine every multi-vat claim is stated against. |
-| 5 | O20 Cuts: save and restore several vats | shot | The screenshot theorem. |
-| 6 | O21 A display in verified code | compositor | The thing to take a screenshot of. |
-| 7 | O8 Save a running heap | none | Without it every resume and fork replays the whole journal. |
-| 8 | O2 One typed language with requests, compiled to the vat | none | "Programs as queries"; also what residents are written in. |
-| 9 | O11 New cases while a program waits | none | The founding question, restated about a running continuation. |
-| 10 | O22 Outputs exactly once | none | Needed before any effect on the outside world is trusted. |
-| 11 | O23 Fork with outputs held back, and choosing one | none | Speculation; also the rule for which copy may act. |
-| 12 | O24 The vat checks replies against a type | none | The first real guarded hole. Follows O19. |
-| 13 | O10 Theorems as values | none | Blocked on O18 and O9. |
-| 14 | O25 Residents installed at run time | none | Follows O17 and O18. |
-| 15 | O26 Reordering independent turns | none | Refoliation. Follows O9. |
-| 16 | O12 Membranes, merge and cull | none | Needs a definition before any proof. |
-| 17 | O27 Changing the past | none | Needs a notion of what a turn read. |
-| 18 | O28 Counted resources and updates across two vats | none | "Replacing contract systems". |
-| 19 | O29 What a run learned by finding nothing | none | Follows O2. |
-| 20 | O30 The machine installs its successor | none | Last. |
+| 1 | O21 A display in verified code: residents as separate vats | living | The interface exists and runs, but its residents live inside the compositor, so nothing about several vats is about it. |
+| 2 | O20 Cuts: taking one while the vats run, and restoring it | living | The screenshot theorem holds for a stopped board; a person using the display cannot stop it. |
+| 3 | O23 Fork with outputs held back, and choosing one | fork | Speculation, and the rule for which copy may act. |
+| 4 | O11 New cases while a program waits: upgrade in use | upgrade | The founding question, about a running continuation. |
+| 5 | O8 Save a running heap | none | Every resume, fork and screenshot still replays whole journals. |
+| 6 | O2 One typed language with requests, compiled to the vat | none | "Programs as queries"; also what residents are written in. |
+| 7 | O31 The `Eval` image that runs is not the one the theorems name | none | `resume_by_replay_eval` exists; the bytes that run are the release binary. |
+| 8 | O22 Outputs exactly once | none | Needed before any effect on the outside world is trusted. Fork needs it too. |
+| 9 | O24 The vat checks replies against a type | none | The first real guarded hole. |
+| 10 | O25 Residents installed at run time | none | Needs O31's program: the vat with `Eval` in it. |
+| 11 | O19 The node at machine level; memory | none | (a) is closed; (b) and (c) are left. |
+| 12 | O9 More than one vat: what the model leaves out | none | Drops, migration in flight, the C transport, liveness. |
+| 13 | O10 Theorems as values | none | Follows O31 and O9. |
+| 14 | O26 Reordering independent turns | none | The commuting half is built. |
+| 15 | O12 Membranes, merge and cull | none | Needs a definition before any proof. |
+| 16 | O27 Changing the past | none | Needs a notion of what a turn read. |
+| 17 | O28 Counted resources and updates across two vats | none | "Replacing contract systems". |
+| 18 | O29 What a run learned by finding nothing | none | Follows O2. |
+| 19 | O30 The machine installs its successor | none | Last. |
+
+Closed on 28 November: O17 (one vat), O18 (`Eval` at the interaction-tree level).
 
 Left from the first run, to be finished or retired, in no order: O1, O3, O4, O5, O6, O7, O13, O14, O15, O16.
 
@@ -83,18 +87,23 @@ by definition. Closing this means those modules are restated over the language o
 ## O5. A theorem about a whole worker program
 Status: open
 
-Narrowed: for the state worker, `main_whole_prog_spec` covers parser, loop and step function, and
-`liveState_x64_replies` / `liveState_arm8_replies` (`worker/`) apply CakeML's compiler theorem to the machine
-code that ships. Left: the eleven stateless workers still use an unverified input harness and a release
-compiler binary. They should move onto the one vat (O17) or be retired, not each get this treatment.
+Narrowed: the state worker is now a vat (O17) and its theorems go from the step function through the parser,
+the reassembly of requests that span records and the loop to the machine code that ships
+(`ws_vat_serves`, `ws_vat_x64_serves`, `ws_vat_arm8_serves`, `worker/README.md`). The standard-input build
+and its `whole_prog_spec` theorem are deleted. Left: the eleven stateless workers still use an unverified
+input harness (`cake/harness.cml`) and a release compiler binary. They should become residents of the one
+vat or be retired, not each get a theorem of their own.
 
 ## O6. State lives in Python
 Status: open
 
-Narrowed: the binding table, permission table and custody records of the interaction graph are in the state
-worker, with `ws_threading` (any call sequence folds the HOL step functions). Left, listed in
-`worker/TRUST-PYTHON.md`: scheduling and fan-out, output ports, node functions, snapshots, and everything in
-`runtime/membrane_*.py`, the stores and the cluster host. The worker's own state is not journalled (O17).
+Narrowed: the binding table, permission table, grant law, guarded targets and custody heads of the
+interaction graph are in the state worker, which is journalled (O17) and has a snapshot (`ws_resume_exact`).
+Store grants, guarded writes and membrane writer custody are decided by the worker (6a4d7e4). Left, listed
+in `worker/TRUST-PYTHON.md`: scheduling and fan-out, output ports, node functions, everything else in
+`runtime/membrane_*.py`, the stores and the cluster host; the store worker is durable only through a dump
+row that Python writes; a crash between a worker reply and the SQLite commit has no idempotent regraft;
+`ws_vat_serves` covers one sender, not records of several senders interleaved.
 
 ## O7. Agda and HOL say nothing to each other
 Status: open
@@ -107,30 +116,37 @@ description. Nothing new should be proved in Agda about a language the machine d
 ## O8. Save a running heap
 Status: open
 
-Narrowed: a vat whose state is a function value is killed and resumed on another machine and another
-instruction set by replaying its journal (`deep/vat/DEMO.md`); `resume_by_replay`
-(`deep/hol/t1/resumeReplayScript.sml`) is the theorem for programs without `Eval`, and
-`resume_image_is_state` says the state reached is a concrete small-step state (store, stamps, environment,
-continuation stack). Left, and it is the real item: write that state to bytes and read it back. `capture` at
-a point where the program waits for input, `restore` on a machine with the same compiled code, and the
-theorem that the restored machine's remaining tree is the original's (up to stopping for lack of memory).
-First step: at CakeML's `dataLang` level, where a copying collector with a byte buffer as its to-space is
-the marshaller; then lift through `data_to_word`. Until this exists, resume and fork cost a replay of the
-whole journal.
+Narrowed: a vat is killed and resumed on another machine and another instruction set by replaying its
+journal, for the closure vat (`deep/vat/DEMO.md`), the display (`deep/display/README.md`) and the three-vat
+board (`deep/screenshot/board/DEMO.md`). The theorems are `resume_by_replay` (`deep/hol/t1`),
+`vat_x64_arm8_resume` (`deep/hol/safe`, hypotheses: the two machine configurations and the two `installed`
+facts, nothing else), and `resume_image_is_state`: the state reached after a nonempty replay is a concrete
+small-step state (store, stamps, environment, continuation stack). The state worker has a snapshot of its own
+data (`ws_resume_exact`, requests 13 and 14), which is a resident saving its state, not the vat saving a heap.
+Left, and it is the real item: write the vat's state to bytes and read it back. `capture` at a point where the
+program waits for input, `restore` on a machine with the same compiled code, and the theorem that the restored
+machine's remaining tree is the original's (up to stopping for lack of memory). First step: at CakeML's
+`dataLang` level, where a copying collector with a byte buffer as its to-space is the marshaller; then lift
+through `data_to_word`. For a program with `Eval` there is no first-order state at the tree level at all
+(`resume_image_is_log` names the residual only by program and reply log; upstream has no small-step semantics
+with `Eval`), so an `Eval` image needs one first. Until this exists, restore cost is linear in the journals, and
+epochs, revisions and click counts in the board are bytes with no wrap-around rule.
 
 ## O9. More than one vat
 Status: open
 
-Narrowed: one node with a journal that may crash at any step refines one sequential run
-(`crash_refinement`, `vat_prog_crash_refinement`, `deep/hol/node/`), at the level of the source tree. The
-specification machine for several vats exchanging messages is built (`deep/screenshot/hol/sys/vatSysScript.sml`),
-and a cluster of journalling nodes that crash at any step, with a spool transport that drops a repeated emit
-by sender and index and delivers in any order, refines it and is refined by it (`cluster_refines`,
-`cluster_step`, `cluster_complete`, `deep/screenshot/hol/sys/vatClusterScript.sml`). Left: a network that
-drops (the spool is a durable queue in the model); the trusted C transport is the model only by reading;
-moving a vat between nodes while messages are in flight; every message to a live vat is eventually delivered
-under a fairness assumption; the machine-level statement. The journal write is atomic in the model and a torn
-record is handled only in C.
+Narrowed: the specification machine for several vats exchanging messages is built
+(`deep/screenshot/hol/sys/vatSysScript.sml`: every reachable state is a replay of its logs, `reach_minv`;
+steps of different vats commute, `mstep_comm`). A cluster of journalling nodes that crash at any step, with a
+spool transport that drops a repeated emit by sender and index, acknowledges by journal entry and delivers in
+any order, refines it and is refined by it (`cluster_step`, `cluster_refines`, `cluster_complete`,
+`restored_related`, `deep/screenshot/hol/sys/vatClusterScript.sml`; `related` is a weak bisimulation with crash
+and replay silent). Every vat in the tree (closure vat, display, worker, board) has `vat_tree`, so it is a
+vat of this machine. Left: a network that drops (the spool is a durable queue in the model); the trusted C
+transport (`deep/screenshot/board/board_ffi.c`) is the model's `cstep` only by reading, and a torn spool file or
+journal record is handled in C and not modelled; moving a vat between nodes while messages are in flight;
+every message to a live vat is eventually consumed under a fairness assumption; the machine-level trees (out
+of memory).
 
 ## O10. Theorems as values
 Status: open
@@ -141,7 +157,7 @@ unmarshal of theorem values inside the Candle kernel with the kernel invariant p
 monotone when definitions are added; one cluster-wide list of definitions; and, for every run of the
 cluster, every theorem any node prints is valid. First step that needs nothing else: get the definition of
 the specification machine of O9 into Candle, so that a statement about the machine exists inside it.
-Blocked on O18 (Candle's top level uses `Eval`) and O9.
+Candle's top level is the CakeML read-eval-print loop, so a Candle vat is O31's program.
 
 ## O11. New cases while a program waits
 Status: open
@@ -154,6 +170,12 @@ continuation behaves exactly as before on old replies, all stored values and pen
 still well typed, and the replies that need new code are exactly the new constructors (those the adapter
 rejects). The upgrade is one step of the specification machine. Start from upstream's `repl_types`.
 
+Narrowed only in the trivial direction: `upgrade_then_cut` (`deep/screenshot/hol/live/vatLive`) covers a new
+program that replays the old logs to a state of its own; pending messages all survive and later captures
+restore under the new code. It holds by the definition of `upgrade` plus `cut_reachable_from`. A new program
+that does not replay the old journal (a state migration, a changed message type, a changed wiring) is not
+treated, and that is where the item has content.
+
 ## O12. Membranes, merge and cull have no definition
 Status: open
 
@@ -162,7 +184,7 @@ filtering a sequence by a range gives a sorted list. Closing this starts with de
 any proof: a membrane as a boundary with an interposition law (every message crossing it is seen by it, and
 withdrawing it cuts every path); merge as either a declared three-way function on data or the replay of a
 fork's inputs on the trunk (pick one, AMBITION.md idea 3); cull as a restriction with the theorem that the
-recipient's behaviour depends only on what was sent.
+recipient's behaviour depends only on what was sent. Culling inside the display is O21 item 3.
 
 ## O13. Examples that do not depend on a proved check
 Status: open
@@ -178,7 +200,7 @@ Status: open
 
 See `records/BUILD.md`. Closing this means every live theory builds on one machine from a clean checkout
 with the log committed under `records/`, including `deep/` and `worker/`, whose builds so far are recorded
-only in their own documents.
+only in their own documents and on the bus.
 
 ## O15. The function worker still runs on fuel
 Status: open
@@ -195,36 +217,57 @@ of 320 HOL theorems found 4% with independent content. Closing this means each r
 ledger line or is moved to the attic.
 
 ## O17. One vat, one protocol
-Status: open
+Status: closed by `deep/hol/host/vatHostScript.sml` (`host_prog_host_tree`) and 1c04111
 
-There are two long-lived programs with state: the deep vat (`deep/hol/vat/vatProgScript.sml`: journalled,
-four foreign calls, one built-in resident, theorems on its interaction tree) and the state worker
-(`worker/`: standard input and output, not journalled, theorems through `whole_prog_spec`, which cannot say
-that reply k is written before request k+1 is read). Closing this means one generic vat program that takes
-any pure step function with a translator certificate as its resident, with one theorem: its tree has the
-journalling shape, and turn n emits what the step function returns on input n. Then the state worker's
-`ws_step` and the display's turn function are residents by instantiation, and the standard-input twin is
-deleted. Records wider than 64 bytes are part of this.
+One generic vat program, `host_prog P tn inn bn = P ++ shim_decs ++ host_decs`, takes any translated pure
+turn function `state -> 64-byte record -> state # message list` as its resident. `host_prog_host_tree` (built,
+no hypothesis beyond the translator's certificates and two syntactic side conditions, discharged by
+`vatHostLib.host_prog_thms`) says its interaction tree is the journalling vat whose resident is that
+function: a turn's messages are emitted before the next record is asked for, and `mrun` on any journal is the
+turn folded over it (`host_prog_mrun`). The display (`display_prog`), the state worker (`ws_vat_prog`) and the
+board (`board_prog`) are instances; the worker's standard-input twin and its `whole_prog_spec` theorem are
+deleted (1c04111). Requests longer than one record are reassembled by the worker's resident
+(`ws_vat_replies`), not by the host. The first closure vat (`deep/hol/vat/vatProgScript.sml`) has its own loop
+over the same shim and record format, because its resident is a closure, not a translated function.
 
 ## O18. `Eval` at the interaction-tree level
-Status: open
+Status: closed by `deep/hol/evalc/evalFinalScript.sml` (`resume_by_replay_eval`)
 
 Upstream's interaction-tree semantics has no `Eval` case and its compiler theorem assumes there is none.
-Narrowed (`deep/hol/eval`, recorded as proved in its `STATUS.md`): `evaluate` is continuous in a list of
-replies, through `Eval` (`evaluate_lext`), and `semantics_prog` does not change when unreached replies are
-appended (`semantics_prog_lext`). Left: the three-clause characterisation of the tree built from the
-big-step semantics; agreement with upstream's tree when there is no `Eval`; the compiler theorem for that
-tree; then `resume_by_replay` for programs with `Eval`. Upstream supports `Eval` on x64 only.
+Built, with no hypothesis on `eval_state`: `evaluate_lext` (the big-step semantics is continuous in a list FFI
+oracle, through `Eval`); `itree_of_sem_spec` (`deep/hol/eval/oracleSpec`: the tree read off `semantics_prog` by
+probing with list oracles has upstream's three-clause trace characterisation); `itree_of_sem_agrees`
+(`deep/hol/evalc/evalItree`: it is upstream's tree when there is no `Eval`); `itree_compile_correct_eval`
+(upstream's `compile_correct_eval` lifted to `prune` for a program compiled with an `Eval` configuration);
+`resume_by_replay_eval` and `migration_prunes_source_eval`. How deep the last step is: given a `prune` between
+source and machine trees, resume follows from "`prune` is closed under residuals along well-formed paths", a
+short coinductive lemma; the content is in getting that `prune`. What is left is about the program that runs,
+not about the semantics: O31 (which bytes), O8 (a first-order state for an `Eval` image), O25 (the vat with
+`Eval` in it). Both machines share one `Eval` configuration, and upstream supports `Eval` on x64 only.
 
-## O19. The two hypotheses under resume and crash refinement
+## O19. The node at machine level, and memory
 Status: open
 
-(a) `safe_itree` for the vat program (it never reaches a type error) is assumed. `vat_prog_infers` proves
-the type inferencer accepts it; the step through inference soundness and type soundness is left. (b) The
-node theorem runs the source tree; the node that runs the machine tree is not connected to it, and
-`vat_resume` assumes the relation between live and replayed answers instead of deriving it from the journal.
-(c) Nothing bounds memory: either machine may stop with `OutOfMemory` at any point, including during replay.
-Narrowing (c) needs `is_safe_for_space` for the vat program or a heap budget carried in the image.
+(a) Closed: `infers_safe_itree` (`deep/hol/safe/vatSafe`: a program the inferencer accepts, evaluated in the
+logic, never reaches a type error, through upstream's inference and type soundness), with instances
+`vat_prog_safe`, `display_prog_safe`, `ws_vat_prog_safe`. The relation between a live run and its replay is
+derived, not assumed (`vrep_total`, `vrep_sound`, `deep/hol/safe/vatReplay`). So `vat_x64_arm8_resume`,
+`display_arm8_x64_resume` and `ws_vat_x64_arm8_resume` have only the machine configurations and `installed` as
+hypotheses.
+
+(b) Open: the node theorem (`crash_refinement`) runs the source tree. The node that runs
+`machine_sem_itree (mc,ms)` and crashes is not stated; it needs a crash refinement that tolerates
+`OutOfMemory`.
+
+(c) Narrowed: `itree_compile_correct_exact`, `exact_no_oom` and `resume_by_replay_exact`
+(`deep/hol/space/replaySpace`): if the program is `is_safe_for_space` at the limits the machine starts with,
+the machine tree is the source tree with no `OutOfMemory` leaf, and B gets through the replay. False as first
+stated: "B needs no more memory than A did plus an overhead" does not follow from the compiler theorem, which
+relates memory to the source only through `is_safe_for_space`, a property of all runs at fixed limits; a run of
+A that happened not to run out says nothing about B. Left: `is_safe_for_space` for a real resident (the closure
+vat's state grows with every input, so it holds at no fixed limit; a bounded-state resident such as the board
+or the display, or O8, are the ways out); or a per-path statement, safe for space along the journalled replies,
+from a cost semantics of the turn.
 
 ## O20. Cuts: save and restore several vats
 Status: open
@@ -235,13 +278,27 @@ other vats point at the live ones behaves as the original paused since the save.
 about a real interface program: two states that draw the same pixels and answer the next click differently,
 so that the theorem says what a save must hold beyond the picture.
 
-Narrowed (`deep/screenshot/`, see its `README.md` and `OPEN.md`): `cut_reachable` and `cut_inconsistent`
-(a consistent cut of a run restores to a state of the system from which the actual state is reachable; an
-inconsistent one restores to no state), instantiated for the running three-vat board (`board_live_restore`);
-`same_pixels_different_click` for that program; counterexamples to four natural claims (`vatWitness`); a
-capture taken on one machine with messages in flight and restored on a second and on another instruction
-set (`deep/screenshot/board/DEMO.md`). Left: a restore of some vats with the others left live; taking a cut
-without stopping the vats; the same for the display of O21; the machine-level statement.
+Narrowed (`deep/screenshot/`, see its `README.md`): `cut_reachable` and `cut_inconsistent` (a consistent cut
+of a run restores to a state of the system from which the actual state is reachable; an inconsistent one
+restores to no state; with the names removed the first is the Chandy-Lamport theorem, stated over upstream's
+trees so that it holds of any CakeML program with `vat_tree`), instantiated for the running three-vat board
+(`board_live_restore`); `logs_determine` (the journals as ordered lists determine the state);
+`same_pixels_different_click` for that program; counterexamples to four natural claims
+(`event_without_trace`, `live_moves_unprompted`, `order_matters`, `cyclic_cut_unreachable`, in `vatWitness`); a
+capture taken on one machine with messages in flight and restored on a second and on another instruction set
+(`deep/screenshot/board/DEMO.md`). Left:
+
+1. **A cut taken while the vats run.** The demonstration stops all processes and copies their files. No marker
+   protocol is in a CakeML program, and nothing proves that an unsynchronised copy of append-only files is a
+   cut (each file is a prefix, so the copy is `sub`; `consistent` and `local` can both fail).
+2. **The display.** `display_prog` has `vat_tree`, so the instance is a few lines after `boardShot`'s pattern;
+   it is not written, and it says little until the residents are other vats (O21 item 1).
+3. **Some vats restored, the others left live.** Not stated.
+4. **Frozen restore exists on the specification machine only** (`frozen`). The running "frozen" is the tool
+   `screen` reading spool files; no theorem connects them.
+5. **Bisimilarity, not reachability.** With `logs_determine` the restore *is* the original at the cut, so the
+   statement at the specification level is equality. A bisimulation with content needs the machine-level trees
+   (`prune`, out of memory) on both sides: not started.
 
 ## O21. A display in verified code
 Status: open
@@ -271,24 +328,26 @@ Still open, hardest first:
 4. **The board is not the worker's.** The wire is `interactionNet`'s `icell`, admitted by `ireceive` and
    reinstalled by `iinstall` directly. It is not `ws_step`, so the worker's `wire_*` theorems and its
    snapshot do not cover it; `rewired_route_never_reappears` and `revoked_stays_silent` are proved here
-   instead. One board, not two (O17).
+   instead. One board, not two.
 5. **The terminal is a model.** `screen_follows` is about a grid applying cell writes. That the bytes of
    `render_op` make a terminal do those writes is trusted. A byte-level terminal model with
    `term (render ops) = FOLDL put` would move the trust to three escape sequences.
 6. **Only a terminal.** No framebuffer, image file or browser canvas. Cells are a glyph and a colour.
 7. **Views are one row per update message** (60 payload bytes), and a pointer event is one message of 8
-   bytes. Larger views need chunking or a wider record.
+   bytes. Larger views need chunking in the resident or a wider record in the host.
 8. Fuel: `drain` makes at most 64 deliveries per input event and leaves the rest pending. No theorem says
    the pending queue empties.
 
 ## O22. Outputs exactly once
 Status: open
 
-A resumed vat repeats the outputs of the turns it replays, and an input received but not yet journalled is
-lost with the machine. Closing this means: the journal record is durable before the output is released;
-after a crash between the two the output is released again with the same turn number; and, with a receiver
-that discards repeated turn numbers stated as a hypothesis, the outside world sees each output once. A torn
-journal record is part of the model, not only of the C.
+A resumed vat repeats the outputs of the turns it replays (`vrep_sound`: the emits along the live run and
+along the replay are equal), and an input received but not yet journalled is lost with the machine. In the
+cluster, deduplication by sender and index makes the spool exactly-once between vats (`sim_emit_old` in
+`vatCluster`); the outside world has no such sink. Closing this means: the journal record is durable before
+the output is released; after a crash between the two the output is released again with the same turn
+number; and, with a receiver that discards repeated turn numbers stated as a hypothesis, the outside world
+sees each output once. A torn journal record is part of the model, not only of the C.
 
 ## O23. Fork with outputs held back, and choosing one
 Status: open
@@ -297,30 +356,32 @@ Nothing forks. Closing this means: a fork is a copy whose outputs are held back 
 guesses; choosing a fork against the real inputs succeeds exactly when its guesses match the inputs it
 consumed; the outputs then released are those of one unforked run. Also the rule for a request that was
 pending at the fork: which copies may receive its answer. Hard cases: inputs partly guessed and partly real;
-forks that exchanged messages. Cheap only after O8.
+forks that exchanged messages. With replay only, a fork costs a replay of the whole journal (O8).
 
 ## O24. The vat checks replies against a type
 Status: open
 
 The vat waits for any bytes. Closing this means: a pending request carries the type of its reply, computed
 by the program; verified code in the vat checks each reply and a rejected reply leaves the request pending;
-the continuation is safe for every admitted reply (this is O19(a) with a real predicate); and a reply is
-consumed at most once across crash, replay and fork.
+the continuation is safe for every admitted reply (`resume_by_replay` is already stated for replies satisfying
+a predicate `P`; today `P` is "any bytes"); and a reply is consumed at most once across crash, replay and fork.
 
 ## O25. Residents installed at run time
 Status: open
 
 O17 fixes the resident when the vat is built. Closing this means a vat that installs a resident from a
 message with `Eval`, holds several, and: installing a second does not change the behaviour of the first; a
-resident's behaviour is the vat's tree restricted to its messages. Needs O18.
+resident's behaviour is the vat's tree restricted to its messages. The program is O31's REPL with the
+journalling shim in front of its foreign calls; it is not built.
 
 ## O26. Reordering independent turns
 Status: open
 
-In the multi-vat machine, steps of different vats that do not consume the same message commute, so a run is
-determined up to exchanging them; and a resident that re-orders deliveries refines the machine exactly when
-it makes only such exchanges. Then: when a program observed two such events in one order, which of its
-results cannot change under the other.
+Narrowed: in the multi-vat machine, steps of different vats commute (`mstep_comm`, `msteps_slide`,
+`vatSys`); with the names removed this is the diamond property of an interleaving. Left: a run is determined
+up to such exchanges; a resident that re-orders deliveries refines the machine exactly when it makes only
+such exchanges; and, when a program observed two such events in one order, which of its results cannot change
+under the other (`order_matters` in `vatWitness` shows some can).
 
 ## O27. Changing the past
 Status: open
@@ -355,3 +416,24 @@ The running system holds the compiler and Candle. It accepts a successor when Ca
 successor refines the same specification, compiles it, hands the images over (O8), and exits. By induction
 every generation refines the specification. The logic and the specification stay fixed. First step is the
 first step of O10.
+
+## O31. The `Eval` image that runs is not the one the theorems name
+Status: open
+
+`deep/vat-eval` kills CakeML's read-eval-print loop with `kill -9` in the middle of a declaration and resumes
+it on a second x86-64 machine from the journal of its foreign-call replies alone. The bytes that ran are the
+v3400 release `cake.S`, a different compiler commit from the pin; no theorem in this tree names them.
+`resume_by_replay_eval` (O18) applies to a program once three facts about it are known: the compiler's
+evaluation on it (`compile ... = SOME ...`), `opt_eval_config_wf`, and that it never fails. For the REPL at
+the pin these are upstream theorems (`x64BootstrapTheory.compiler64_compiled`, `x64BootstrapProof`), and
+upstream's never-fails theorem is stated for an FFI model without the `poll_sigint` call that the REPL makes
+(`deep/vat-eval/DEMO.md`).
+
+The pinned bootstrap, which evaluates the compiler on its own translation inside HOL and writes `cake.S`, has
+not finished. On the second build box the translation chain is built through `compiler64ProgTheory` (peak
+66.8G). The last theory, `x64BootstrapTheory` (the in-logic compilation itself), was killed at 63G by the box's
+shared 100G build slice, although the build's own cap was 90G: other builds in the slice made up the rest. The
+built tree is kept on that box, so a further run starts at `x64Bootstrap`; it needs the slice to itself, and
+should be started only by agreement on the bus. Left after it: build `x64BootstrapProof`, state never-fails
+for the FFI the REPL uses, run the demo on the pinned bytes, and put the journalling shim in front of its
+foreign calls (O25).

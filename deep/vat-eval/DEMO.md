@@ -171,9 +171,11 @@ built names.** What happened (target `x64BootstrapTheory`, in a private copy of 
   including `mipsProg` (26 translation theories) and was killed by the kernel when `compiler64ProgTheory`, the
   last translation step, took the build to its 56G cap. The memory in use had grown along the chain: 9G, 21G,
   29G, 40G, then 56G ten minutes into `compiler64Prog`.
-- Left to build: `compiler64ProgTheory` and `x64BootstrapTheory` (the in-logic compilation itself). It needs a
-  cap above 56G for these two; how much, I did not measure. The built tree is kept on the second box, so a
-  further run starts at `compiler64Prog`.
+- Fifth run, second box, 90G cap: `compiler64ProgTheory` built (peak 66.8G). `x64BootstrapTheory`, the in-logic
+  compilation itself, was then killed at 63G: the box runs all builds inside one shared 100G memory slice, and
+  other builds held the rest. Its own cap was never reached.
+- Left to build: `x64BootstrapTheory`, which needs the box's build slice to itself. The built tree is kept on the
+  second box, so a further run starts there. Root `OPEN.md` item O31 has what follows it.
 
 Two things differ from a plain checkout of the pin, both build plumbing: the INCLUDES lines of four Holmakefiles
 (`compiler/bootstrap/translation`, `compiler/encoders/arm7`, `mips`, `riscv`) point at a private copy of HOL's
