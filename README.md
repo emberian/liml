@@ -2,45 +2,69 @@ trying to explore the idea of "why did the computer die when you took a screensh
 
 # Live Image ML
 
-Live Image ML (LIML) is an attempt to build a computer in which a running program can be saved, sent to
-another machine, opened there and continued, with a machine-checked theorem that the continuation is the one
-the original would have had. It is built from HOL4 (the prover), CakeML (a verified ML compiler) and Candle
-(a verified HOL Light), and it is meant for a cluster of machines that trust each other: no cryptography.
-The aim is a system like a Lisp machine, where the running image is the thing you work in, but distributed
-and proved.
+Live Image ML (LIML) is an attempt to build a computer in which a running program, or an interface made of
+several programs, can be saved, sent to another machine, opened there and continued, with a machine-checked
+theorem that the continuation is the one the original would have had. It is built from HOL4 (the prover),
+CakeML (a verified ML compiler) and Candle (a verified HOL Light), for a cluster of machines that trust each
+other: no cryptography. The aim is a system like a Lisp machine, where the running image is the thing you
+work in, but distributed and proved.
 
-It is far from that. Today one small program with a function as its state can be killed on one machine and
-resumed on two others from a 256-byte journal, with a theorem about why; and one long-lived program that
-holds routing and permission state has a theorem from its specification down to its machine code. Around
-them is a large body of code and proofs from an unsupervised first run, most of which says little. This
-page says which is which.
+It is far from that. Today there is one kind of program, a *vat*: a CakeML program that journals every input
+record before acting on it, with a resident written as a pure HOL function. Three vats exist and run: a
+terminal display with clickable, rewirable surfaces, a state worker holding routes and permissions, and a
+three-process dispatch board. Each can be killed and continued on another machine and another instruction
+set from its journal, with theorems from the HOL function down to the machine code; the board can be
+captured with messages in flight and restored elsewhere, with a theorem about which captures are states the
+system was in. Around them is a large body of code and proofs from an unsupervised first run, most of which
+says little. This page says which is which.
 
 - [AMBITION.md](AMBITION.md): what the machine is for, idea by idea, and how far each is.
-- [OPEN.md](OPEN.md): the ordered list of hard things left, and who is on each.
+- [OPEN.md](OPEN.md): the one ordered list of hard things left, and who is on each.
 - [LEDGER.md](LEDGER.md): what the first run's theorems say with the project's names removed.
 - [docs/HISTORY-first-run.md](docs/HISTORY-first-run.md): the audit of the first run (27 to 28 November
   2026: about 2,080 commits and 310,000 lines), with the worker and opcode tables.
 
-## What works today
+## What you can do with it today
 
-Only things that have been run are listed.
+Only things that have been run are listed. The display, the board, the first vat and the state worker are
+linked from assembly that the verified compiler produced inside the logic and that is checked in, so
+building one needs a C compiler and nothing else, on arm64 or x86-64, Linux or macOS. The REPL demo and the
+first-run workers use a release compiler binary instead.
 
-**Kill a program and resume it elsewhere.** `deep/vat/demo.sh` builds the vat program on two Linux build
-boxes and on the machine it is started from, runs it on the first box, kills it with `kill -9` after four
-inputs, copies only its journal away, and resumes it on the second box and locally. The state of the
-program is a function built up from its inputs, which exists only in the dead machine's memory; the resumed
-machines rebuild it by running the same code on the journal. The recorded run and what it does not show are
-in [deep/vat/DEMO.md](deep/vat/DEMO.md): three machines, two instruction sets, the same seven output lines,
-and a different continuation when one byte of the journal is changed. It needs two hosts reachable by
-`ssh` (`VAT_A`, `VAT_B`) with a C compiler, and `VAT_SCRATCH` set to a scratch directory.
-`deep/vat-eval/demo.sh` does the same to CakeML's read-eval-print loop, a program that compiles and
-installs new code while it runs, killed in the middle of a declaration. That one uses the release compiler
-binary, no theorem covers it yet ([OPEN.md](OPEN.md), O18), and its run is not recorded in the tree.
+**Use the display, kill it, and continue it elsewhere.** In a terminal of at least 80x24 with mouse
+reporting:
 
-**The state worker.** One long-lived CakeML process holds the routing table, permission table and custody
-records of a dataflow graph. Python still schedules the graph and computes the node functions
-([worker/TRUST-PYTHON.md](worker/TRUST-PYTHON.md)). Needs Python 3.10 or later and a C compiler; the
-verified assembly is bundled and links on arm64 and x86-64, Linux and macOS.
+```sh
+cd deep/display && ./build.sh && ./display
+```
+
+Click the blue pad to count; click `[ rewire the pad ]` and the same cells belong to another resident; type
+into the `type>` field; right-drag a surface to move and raise it (the `note` has a hole you can click
+through); `ctrl-R` revokes the focused surface's resident, `ctrl-G` grants again, `ctrl-C` quits. Kill it any
+way you like and start it again, here or on another machine with `display.journal` copied over: the screen,
+the wiring, the counts and the text come back and the next click continues. `./demo.sh` does this without a
+person, with a control and a tooth (one changed journal byte changes the screen); `DEMO_REMOTE=<host>` puts
+the second half on another machine. Details: [deep/display/README.md](deep/display/README.md).
+
+**Capture a running three-vat interface and restore it on another machine.**
+[deep/screenshot/board/DEMO.md](deep/screenshot/board/DEMO.md): three processes of one binary (two sources
+and a panel) talk through spool files; the capture is taken with messages in flight, restored live on a
+second machine and on arm64, and a frozen restore is shown beside it. Controls: no deduplication, an
+inconsistent cut and a flipped journal byte each give a different result. Needs two hosts reachable by `ssh`
+(`BOARD_A`, `BOARD_B` and their directories).
+
+**Kill a program whose state is a function, and resume it.** [deep/vat/DEMO.md](deep/vat/DEMO.md): the
+first vat, whose resident's state is a CakeML closure built up from its inputs, killed with `kill -9` after
+four inputs and resumed on a second x86-64 box and on arm64 from a 256-byte journal. Needs `VAT_A`, `VAT_B`
+and `VAT_SCRATCH`.
+
+**Kill the CakeML REPL mid-declaration and resume it.** [deep/vat-eval/DEMO.md](deep/vat-eval/DEMO.md):
+`cake --repl`, a program that compiles and installs code while it runs, resumed on a second x86-64 machine
+from its foreign-call replies alone. It runs the release compiler binary, so no theorem here names its bytes
+([OPEN.md](OPEN.md), O31).
+
+**The state worker under the Python dataflow graph.** The worker is a vat; Python schedules the graph and
+computes the node functions ([worker/TRUST-PYTHON.md](worker/TRUST-PYTHON.md)). Needs Python 3.10 or later.
 
 ```sh
 python3 examples/reactive_view.py         # a small reactive display over the worker
@@ -49,92 +73,114 @@ python3 tests/always_accept.py            # the same two against a worker that a
                                           # both outputs change, so the proved checks matter
 ```
 
-**The first-run prototype.** Python scenarios over eleven stateless CakeML functions. They run, and they
-are scenarios: each script writes its own programs and inputs. For at least 35 of the 93, a worker that
+**The first-run prototype.** Python scenarios over eleven stateless CakeML functions (`make demo`, `make
+grow`, `make handoff`; `make witness`, `make transport` and `make escrow` need a Candle binary). They are
+scenarios: each script writes its own programs and inputs. For at least 35 of the 93 examples, a worker that
 accepted everything would print the same thing; another 38 could not be run where that was measured
 ([OPEN.md](OPEN.md), O13).
 
-```sh
-make demo        # a three-address board moved between two processes
-make grow        # a request over the first-order calculus
-make handoff     # an instruction table stopped at a yield
-```
-
-`make witness`, `make transport` and `make escrow` need a Candle binary and were not run for this page.
-`make spatial` serves a page built by Python from a database.
-
 ## What is proved
 
-Plain statements. "Recorded" means the tree's own documents say the theory was built on a build box at the
-pinned versions with no `cheat`; [records/BUILD.md](records/BUILD.md) covers only the first-run trees, and
-no build log for `deep/` or `worker/` is committed ([OPEN.md](OPEN.md), O14).
+Plain statements. All of it is over upstream CakeML's own semantics (`itree_semantics`, `machine_sem_itree`,
+`prune`, the compiler and its correctness theorem); nothing in `deep/` defines a language or a machine of its
+own. "Built" means compiled on a build box at the pinned versions with no `cheat`; the builds are reported in
+the directories' own documents and on the project's message bus, and no build log for `deep/` or `worker/` is
+committed yet ([OPEN.md](OPEN.md), O14).
 
-**About the vat program** (`deep/`, over upstream CakeML's own semantics; nothing there defines a language
-or a machine of its own). Recorded.
+**One vat** (`deep/hol/host`, `deep/hol/node`, `deep/hol/safe`). Built.
 
-- *Resume by replay* (`resume_by_replay`, `deep/hol/t1/resumeReplayScript.sml`). Take a CakeML program
-  that does not use `Eval` and never reaches a type error, loaded on machines A and B. If A has received a
-  list of replies, then feeding B the same list leaves B at the same point of the source program's
-  interaction tree as A, asking the same questions on the way, or B ran out of memory during the replay.
-  This follows from upstream's compiler theorem for interaction trees and a short lemma about cutting
-  trees; it is not a new compiler result.
-- *The vat program keeps its journal for ever* (`vat_prog_vat_tree`, `deep/hol/node/vatLoopScript.sml`):
-  at every point where its tree takes input, a live input is written to the journal before the program
-  continues, and continuing after it is the same tree as reading that record back from the journal. The
-  proof is a coinduction over the event loop whose invariant is that the state, a CakeML closure built by
-  the inputs so far, is a total function on bytes.
-- *A crashing node refines one run* (`vat_prog_crash_refinement`): however often the node crashes and
-  restarts from its journal, each incarnation's outputs are outputs of the one sequential run on that
-  journal. This is about the source program's tree, not yet the machine.
-- *The binary is the compiler's output* (`vat_x64_compiled_thm`, `vat_arm8_compiled_thm`,
-  `deep/hol/compile/`): the verified compiler, evaluated inside the logic on the program, yields the
-  assembly that is checked in. The type inferencer accepts the program (`vat_prog_infers`).
-- In progress, stated as goals where not proved: the same for programs that use `Eval`
-  (`deep/hol/eval/STATUS.md`); several vats (`deep/screenshot/`, not built).
+- *Any translated function is a journalling vat* (`host_prog_host_tree`). For any pure HOL function `turn :
+  state -> record -> state # messages` that CakeML's translator accepts, the program `host_prog` (the
+  translated declarations, a journalling shim of four foreign calls, and an event loop) has the interaction
+  tree of a vat whose resident is `turn`: every live input is written to the journal before the program acts
+  on it, a turn's messages are emitted before the next record is asked for, and on any journal it emits
+  `turn` folded over the journal (`host_prog_mrun`).
+- *A crashing node refines one run* (`crash_refinement`): however often a vat crashes and restarts from its
+  journal, each incarnation's outputs are outputs of the one sequential run on that journal. This is about the
+  source program's tree; the node on the machine's tree is not yet stated (O19).
+- *It never reaches a type error* (`infers_safe_itree`): a program that the type inferencer, evaluated in the
+  logic, accepts has `safe_itree`. Applied to every vat in the tree.
+- *Resume across instruction sets* (`vat_x64_arm8_resume`, `display_arm8_x64_resume`,
+  `ws_vat_x64_arm8_resume`): stop the machine code on one architecture after any run, start the other
+  architecture's machine code on the journal, and it either runs out of memory or pauses in a state whose
+  remaining behaviour is the same source residual. The only hypotheses are the machine configurations and
+  that the loader put the proved bytes in memory (`installed`). The relation between a live run and its replay
+  is derived from the journal (`vrep_sound`, `vrep_total`), not assumed. The resumed machine emits the replayed
+  turns' outputs again (O22).
+- *Resume by replay with `Eval`* (`resume_by_replay_eval`, `deep/hol/evalc`): the same for programs that
+  compile and run code at run time, over an interaction tree for `Eval` programs read off the big-step
+  semantics (`itree_of_sem_spec`), which agrees with upstream's tree when there is no `Eval`. Upstream's
+  interaction-tree compiler theorem assumes no `Eval`; this lifts it.
+- *When running out of memory is excluded* (`resume_by_replay_exact`, `deep/hol/space`): if the program is
+  safe for space at the machine's limits, there is no out-of-memory leaf. No resident in the tree is yet shown
+  safe for space, and "B needs no more than A did" is false as a consequence of the compiler theorem (O19).
 
-**About the state worker** (`worker/`, `hol/liveStateScript.sml`). Recorded.
+**The display** (`deep/hol/display`, `displayProg`, `displayc`). Built. After any journal, the frame the
+display holds is the painter's composition of its scene, and incremental redraw equals full redraw; a press
+is delivered to a resident exactly when that resident is the unrevoked peer of the surface visible at that
+cell; an update from before a rewire is refused for ever; a revoked resident is sent nothing and not stepped
+(`compose_visible`, `redraw_compose`, `press_reaches_visible`, `rewired_route_never_reappears`,
+`revoked_stays_silent`). `display_vat_frame` ties these to the interaction tree of the compiled program. The
+painter's-algorithm facts are textbook alone; they carry weight because the frame they describe is the one
+the program holds and hit-tests against. The residents are still data inside the compositor (O21).
 
-- Any sequence of requests computes the fold of the HOL step functions (`ws_threading`).
-- A replaced route never delivers again, a revoked provider stays silent, and a revoked permission does not
-  come back, after any later requests (`wire_replaced_route_never_reappears` and three others).
-- For every text on standard input, the program writes exactly the specified replies
-  (`main_whole_prog_spec`), and the machine code that ships does that or stops early for lack of memory
-  (`liveState_x64_replies`, `liveState_arm8_replies`). The parser and the loop are inside the program the
-  theorem is about.
+**The state worker** (`hol/liveStateScript.sml`, `deep/hol/wstate`, `wstatec`; table in
+[worker/README.md](worker/README.md)). Built. Any sequence of requests computes the fold of the HOL step
+functions (`ws_threading`); a replaced route never delivers again, a revoked provider stays silent, a revoked
+permission does not come back, a write needs a grant that was made, after any later requests (`wire_*`); the
+worker's own snapshot request restores exactly the abstract state, and revocations survive it
+(`ws_resume_exact`, `wire_revocation_survives_resume`). As a vat: however a sender cuts its requests into
+records, the vat emits exactly the replies of the step function (`ws_vat_serves`), and the installed x64 and
+arm8 machine code does that or stops early for lack of memory (`ws_vat_x64_serves`, `ws_vat_arm8_serves`).
+
+**Several vats** (`deep/screenshot`; statements in
+[deep/screenshot/README.md](deep/screenshot/README.md)). Built.
+
+- *The specification machine* (`vatSys`): vats indexed by a byte, every emit a message addressed by its first
+  byte, delivery exactly once in any order. Every reachable state is a replay of its logs, and steps of
+  different vats commute.
+- *The cluster refines it* (`cluster_refines`, `cluster_step`, `cluster_complete`): nodes with durable
+  journals that crash at any step, and a spool transport that drops a repeated emit and delivers in any
+  order, have exactly the runs of the specification machine.
+- *Cuts* (`cut_reachable`, `cut_inconsistent`, instantiated for the running board as `board_live_restore`): a
+  capture of journals and spools that is a consistent cut of a run restores to a state the system can reach,
+  from which the actual state is reachable; an inconsistent one restores to no state it could be in. With the
+  names removed, the first is the Chandy-Lamport theorem; it is stated over upstream's trees, so it holds of
+  every vat in this tree.
+- *What a screenshot must hold* (`same_pixels_different_click`, `logs_determine`, and four counterexamples in
+  `vatWitness`): two states of the running board show the same pixels, everything ever shown being equal, and
+  the same next click goes to different vats; the journals as ordered lists, not the picture and not the set
+  of consumed messages, determine what happens next.
 
 **From the first run**, the results that survive reading ([LEDGER.md](LEDGER.md) grades 71 statements: 12
-real, 13 routine, 19 textbook, 15 by definition, 12 toy):
-
-- A first-order calculus (numbers, addition, `let`, types that name a row of a fact table; no functions):
-  substitution, exact type inference, that a checked term of such a type evaluates to a listed fact, and
-  preservation and progress for a five-rule step relation that agrees with the evaluator. The checker and
-  the evaluator run in a worker; the step relation does not.
-- Termination, by a logical relation, of the simply typed language one worker interprets (it still runs
-  with a fuel counter).
-- Two small compiler-correctness results, and one adequacy theorem that quantifies over every input of one
-  opcode.
-- In Agda, in no worker: normalization by evaluation for the simply typed lambda calculus, and a decision
-  procedure for typing normal forms in a small dependent system. Nothing is compiled from Agda; in three
-  examples Python runs the Agda type checker on a generated module and forwards the numbers it prints.
+real, 13 routine, 19 textbook, 15 by definition, 12 toy): a first-order calculus (numbers, addition, `let`,
+types that name a row of a fact table; no functions) with exact type inference, the theorem that a checked
+term evaluates to a listed fact, and preservation and progress, whose checker and evaluator run in a worker;
+termination of the simply typed language one worker interprets (it still runs on fuel); two small compiler
+results and one adequacy theorem over every input of one opcode; and, in Agda and in no worker,
+normalization by evaluation for the simply typed lambda calculus and typing of normal forms in a small
+dependent system.
 
 Not true, whatever older text says: that there is a dependent source language (the Agda "syntax" indexes
-each term by its own meaning); that Candle checks any theorem of this tree; that anything about more than
-one process is proved outside `deep/`; that membranes, forks, merges or screenshots are verified.
+each term by its own meaning); that Candle checks any theorem of this tree; that anything forks, merges or
+saves a heap; that membranes are verified; that a cut can be taken while the vats run (the board demo stops
+them first).
 
 ## What is trusted
 
 - The HOL4 kernel and Poly/ML; the definitions of CakeML's semantics and of the x64 and ARMv8 machine
   models.
 - That the assembler, linker and loader put the proved bytes in memory as the compiler theorem assumes
-  (`installed`), and that the hardware is the modelled instruction set.
-- The C: about a hundred lines of foreign-function code for the vat (`deep/vat/vat_ffi.c`), CakeML's
-  `basis_ffi.c` for the state worker, and the operating system under both.
-- For the vat: that the program never reaches a type error (`safe_itree`, assumed; [OPEN.md](OPEN.md),
-  O19), and that the journal write is atomic.
-- For the state worker: that replies are written before the next request is read (the theorem fixes the
-  whole output for the whole input and cannot say this), and the contents of any snapshot it is given.
-- Either machine may stop for lack of memory at any point. Nothing bounds it.
-- Every machine in the cluster. There is no defence against a dishonest one.
+  (`installed`), that the `.S` files in the tree are the bytes of the compile theorems, and that the hardware
+  is the modelled instruction set.
+- The C foreign-function files, which move bytes and decide nothing: `deep/vat/vat_ffi.c`,
+  `deep/display/display_ffi.c` (150 lines, plus the terminal implementing three escape sequences as
+  modelled), `deep/wstate/ws_ffi.c`, and `deep/screenshot/board/board_ffi.c` (260 lines: spool files,
+  deduplication by file name, journal headers; it is the cluster model's transport only by reading). That a
+  journal write is atomic. The operating system under all of them.
+- Out of memory: any machine may stop at any point. Nothing bounds it for a resident that runs.
+- Every machine in the cluster. There is no defence against a dishonest one, and an edited journal or
+  snapshot chooses the state it installs.
 
 ## What is Python and unverified
 
@@ -148,8 +194,8 @@ transport only, and anything that decides something is HOL and CakeML.
 
 | Path | Contents |
 |---|---|
-| `deep/` | The machine being built: the vat program, resume by replay, crash refinement, `Eval`, several vats. Start at [deep/README.md](deep/README.md). |
-| `worker/` | The state worker's whole-program and machine-code theorems. [worker/README.md](worker/README.md). |
+| `deep/` | The machine being built: the one vat, resume, `Eval`, the display, the worker as a vat, and several vats (`deep/screenshot/`). Start at [deep/README.md](deep/README.md). |
+| `worker/` | The state worker: what is proved and trusted. [worker/README.md](worker/README.md). |
 | `hol/`, `cake/` | First-run HOL4 theories that some worker depends on ([ROOTS](ROOTS)), the worker sources, bundled assembly and link scripts. `hol/liveStateScript.sml` is the state worker's model. |
 | `cubical/` | First-run Cubical Agda reachable from `cubical/Resident.agda`, including the 103 modules that Python has the Agda checker evaluate at run time for three examples. Nothing is compiled from it. |
 | `attic/` | First-run theories and modules nothing depends on, moved unedited. |
@@ -163,14 +209,14 @@ Proofs are built on a build box, not on a laptop. Pins: HOL4
 `a9846ebe221d7c6617188a6bf66f30d5d8136b84`, CakeML `ed31510b3b0d0523283b68ef7066882526d77df9`; for the
 first-run Agda, Agda 2.8.0 and the cubical library v0.9. CakeML's backend proofs take hours and tens of
 gigabytes from cold, so keep one built toolchain read-only and build this tree beside it under a memory
-cap.
+cap, with `Holmake --no_prereqs` so that nothing is rebuilt inside the toolchain.
 
-- `deep/`: set `HOLDIR` and `CAKEMLDIR` and run `Holmake` in a `deep/hol/<dir>`. `deep/hol/dev/hm.sh
-  <dir>` syncs one directory to the host named by `LIML_BOX` and builds it there detached, with a PID file
-  and a log; see [deep/hol/dev/LANES.md](deep/hol/dev/LANES.md). `deep/hol/t1` needs CakeML's
-  `backend_itreeProof`; `base`, `vat` and `node` need only `semantics/`.
-- `worker/`: `Holmake liveStateProofTheory.uo liveStateArm8ProofTheory.uo` in `worker/`; needs `basis`,
-  `cv_translator` and the x64 and arm8 backend proofs (about 20 GB at peak).
+- `deep/`: set `HOLDIR` and `CAKEMLDIR` and run `Holmake --no_prereqs` in a `deep/hol/<dir>` or
+  `deep/screenshot/hol/<dir>`. `deep/hol/dev/hm.sh <dir>` syncs one directory to the host named by
+  `LIML_BOX` and builds it there detached, with a PID file and a log; see
+  [deep/hol/dev/LANES.md](deep/hol/dev/LANES.md). The in-logic compilations (`compile`, `displayc`,
+  `wstatec`, `screenshot/hol/boardc`) write the `.S` files that the demos link.
+- `worker/` and `hol/liveStateScript.sml`: see [worker/README.md](worker/README.md).
 - First-run trees: `make proof` (`hol/`), `make translation` (`cake/`), `make cubical`; what failed is in
   [records/BUILD.md](records/BUILD.md).
 - `make static-gates` takes seconds and needs no prover: every live theory is reachable from a root, no
@@ -183,11 +229,9 @@ demonstration.
 
 ## Where it is going
 
-In order ([OPEN.md](OPEN.md) has the full list): one journalled vat that takes any certified step function
-as its resident, replacing the two that exist; resume by replay for programs that use `Eval`, so that
-residents can be installed while the vat runs and Candle can run inside it; several vats, and saving and
-restoring them at a consistent moment; a display drawn by verified code, so that there is an interface to
-take a screenshot of; saving a heap instead of replaying a journal; and one typed language, with requests
-to other vats, compiled to the vat. After those: upgrade with requests pending, outputs exactly once, forks
-whose outputs are held back until one is chosen, replies checked against a type, and theorems as values
-passed between vats.
+In order ([OPEN.md](OPEN.md) has the full list and the owners): the display's residents as separate vats,
+so that the screenshot theorems are about the interface a person uses, and a cut taken while it runs; forks
+whose outputs are held back until one is chosen; upgrading a resident while a request to it is pending;
+saving a heap instead of replaying journals; one typed language with requests, compiled to the vat; the
+pinned `Eval` image under its theorem, then residents installed at run time and Candle in a vat; outputs
+exactly once; replies checked against a type; theorems as values passed between vats.

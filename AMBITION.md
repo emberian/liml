@@ -71,35 +71,37 @@ answered. Someone else opens the save on another machine and clicks. The interfa
 would have.
 
 **Exists today.**
-- One vat whose state is a function value built up by its inputs is killed with `kill -9` on one machine
-  and resumed on a second x86-64 machine and on an arm64 machine from a 256-byte journal, and all three
-  print the same continuation (`deep/vat/DEMO.md`, with a corrupted-journal control that changes the
-  output).
-- `resume_by_replay` (`deep/hol/t1/resumeReplayScript.sml`): for a CakeML program without `Eval`, loaded
-  on two machines, feeding the second the replies the first received leaves it at the same point of the
-  source program's interaction tree, or it ran out of memory. This follows from upstream's compiler theorem
-  plus a short lemma; `deep/OPEN.md` says so itself.
-- `vat_prog_vat_tree`, `vat_prog_crash_refinement` (`deep/hol/node/`): the vat program's tree keeps the
-  journal discipline for ever, and a node that crashes at any step and restarts from its journal only ever
-  outputs what one uninterrupted run would. These are at the level of the source program's tree.
-- `deep/screenshot/hol/sys/vatSysScript.sml`: a specification of several vats exchanging messages, with the
-  invariant that every reachable state is what each vat's tree gives on the messages it consumed
-  (`reach_minv`). Its commit message says it has not been built.
+- One kind of program, the vat (`host_prog`, `deep/hol/host`): any pure HOL turn function the translator
+  accepts, behind a journalling shim, with the theorem that its tree journals every input before acting and
+  emits the function folded over the journal. Every vat in the tree is killed and resumed on another machine
+  and instruction set from its journal, and `vat_x64_arm8_resume` and its instances say why with only the
+  loader and machine configuration assumed.
+- A display you can click (idea 8), which is such a vat, killed and resumed across machines with the same
+  screen, wiring and counts (`deep/display`).
+- Several vats: a specification machine (`vatSys`), the theorem that crashing journalling nodes with a
+  deduplicating spool transport have exactly its runs (`vatCluster`), and cuts: a capture of journals and
+  spools that is a consistent cut restores to a state the system can reach, an inconsistent one to none
+  (`cut_reachable`, `cut_inconsistent`; Chandy-Lamport with the names removed). Instantiated for a running
+  three-process board, captured with messages in flight and restored live on a second machine and on arm64,
+  with a frozen restore beside it (`deep/screenshot/board/DEMO.md`).
+- The negative half, as theorems about that board: two states with the same pixels where the same click goes
+  to different vats (`same_pixels_different_click`); the journals as ordered lists determine the state
+  (`logs_determine`); and counterexamples to four natural claims about captures (`vatWitness`, listed in
+  `deep/screenshot/README.md`).
 
-This is resume, not a screenshot. The whole journal is replayed; nothing saves a heap; there is one vat;
-nothing is drawn. The older Python prototype saves a JSON record with a program counter and exports an HTML
-page from a database. That is a picture of a database.
+This is resume and capture by replay, not a screenshot of a heap. Every restore replays whole journals;
+nothing saves a heap. The board is stopped before it is captured; nothing takes a cut while the vats run.
+The display's residents are data inside the compositor, so the cut theorems are not yet about the interface a
+person uses.
 
-**The theorem that would make it real.** For a set of vats behind one interface, saved at a cut:
-`restore (capture s)` has the same remaining behaviour as `s` (bisimilar interaction trees, allowing the
-target to stop for lack of memory), where `capture` writes the reachable heap, code and stack to bytes and
-`restore` may be on a different instruction set. For several vats: a restore from a cut gives the joint
-state at that cut, and a save that is not a cut corresponds to no state the system was ever in. And the
-negative half: two interfaces showing the same pixels can respond differently, so the pixels are not
-enough; state exactly what else the save must hold.
+**The theorem that would make it real.** For a set of vats behind one interface, saved at a cut taken while
+they run: `restore (capture s)` has the same remaining behaviour as `s` (bisimilar machine-level trees,
+allowing the target to stop for lack of memory), where `capture` writes the reachable heap, code and stack to
+bytes and `restore` may be on a different instruction set; and a restore of some vats with the others left
+live behaves as the original paused since the save.
 
-**Not started.** Capture of a heap (items on snapshots in OPEN.md). The cut theorem (`vatSys` mentions a
-`vatCut` theory that does not exist yet). Any interface program to capture.
+**Not started.** Capture of a heap (OPEN.md O8). A cut taken live (O20). Residents of the display as vats of
+their own (O21).
 
 **Where the papers are loose.** "Screenshot" means three different things in them: a frozen copy, a copy
 whose references to other vats still point at the live ones, and a form with some values replaced by blanks
@@ -114,33 +116,29 @@ each other messages, are replaced by new versions without losing what they were 
 another vat.
 
 **Exists today.**
-- The deep vat (`deep/hol/vat/vatProgScript.sml`): an event loop, a journalling input shim and one built-in
-  resident whose state is a closure. Four foreign calls (`jget`, `recv`, `jput`, `emit`), about a hundred
-  lines of trusted C.
-- The state worker (`worker/`, `hol/liveStateScript.sml`): one long-lived process holding a table of
-  bindings with epochs, a permission table and custody records. `ws_threading` says any sequence of calls
-  computes the fold of the HOL step functions; `main_whole_prog_spec` covers the parser and loop;
-  `liveState_x64_replies` and `liveState_arm8_replies` carry that to the machine code through CakeML's
-  compiler theorem. This is the first theorem in the tree about a whole stateful program down to machine
-  code. Its state is not journalled and is lost when the process dies.
+- One vat program (`host_prog`) hosting a translated turn function, and three residents on it: the display,
+  the state worker and the board. The first vat (`deep/hol/vat/vatProgScript.sml`) has the same shim and a
+  resident whose state is a closure.
+- The state worker (`worker/`) is a vat: its tree is the journalling vat of the translated worker
+  (`ws_vat_host_tree`), it emits exactly the step function's replies however requests are cut into records
+  (`ws_vat_serves`), and the machine code does that or stops early (`ws_vat_x64_serves`). Its own snapshot
+  request restores the abstract state (`ws_resume_exact`).
+- `Eval` at the interaction-tree level: an interaction tree for programs with `Eval`, the compiler theorem for
+  it and resume by replay (`resume_by_replay_eval`, `deep/hol/evalc`). The CakeML REPL is killed and resumed
+  by replay (`deep/vat-eval`), but the bytes that run are the release binary; the pinned in-logic bootstrap
+  has not finished (OPEN.md O31).
 - Eleven older "workers" are pure functions from a list of numbers to a list of numbers, started fresh per
   call by Python, which holds all the state. They are not vats.
 
-There are therefore two vats with two protocols and no shared state model. That violates the rule of one
-vat and one protocol and is an open item. The proposal on the table is a generic vat program that takes any
-pure step function with a translator certificate as its resident, so that the state worker's step function
-and a display's turn function become residents of the one journalled vat.
+**The theorem that would make it real.** Residents are CakeML declarations installed with `Eval`, so the vat
+with `Eval` in it is the REPL with the journalling shim in front of its foreign calls. Then: the behaviour of
+one resident is the vat's tree restricted to its messages, and installing a second resident does not change
+the first's. Then upgrade: replacing a resident's code with pending requests keeps each waiting
+continuation exactly on the replies it was written for.
 
-**The theorem that would make it real.** Residents are CakeML declarations installed with `Eval`. So first:
-resume by replay for programs that use `Eval` (upstream's interaction-tree compiler theorem assumes there is
-none). Then: the behaviour of one resident is the vat's tree restricted to its messages, and installing a
-second resident does not change the first's. Then upgrade: replacing a resident's code with pending
-requests keeps each waiting continuation exactly on the replies it was written for.
-
-**Not started.** Installing anything at run time in the deep vat. More than one resident. Upgrade. Moving
-one resident rather than a whole vat. Work in progress on `Eval`: `evaluate` is continuous in a list of
-replies (`evaluate_lext`, `semantics_prog_lext` in `deep/hol/eval`, recorded as proved); the tree for an
-`Eval` program and its compiler theorem are stated as goals.
+**Not started.** Installing anything at run time in a vat. Moving one resident rather than a whole vat.
+Upgrade is being started (OPEN.md O11); the only theorem so far, `upgrade_then_cut`, is for a new program
+that replays the old journal, and holds by definition.
 
 **Where the papers are loose.** They never say what a resident is made of. The working definition is the one
 above. The Agda "resident language" of the first run indexes each term by its own meaning and is not a
@@ -154,7 +152,8 @@ they stood at the fork), and to cull (hand someone only what they are allowed to
 change means the culled copy is out of date).
 
 **Exists today.** A fork in the weakest sense: two machines started from the same journal both continue the
-same tree (the demonstration does this). Both then repeat the first machine's outputs; there is no rule for
+same tree (every resume demonstration does this; the worker's snapshot answer loaded into a second fresh
+worker is the same thing for its data). Both then repeat the first machine's outputs; there is no rule for
 which copy may act on the outside world. Merge and cull exist only as Python scenarios
 (`runtime/membrane_*.py`, about 1,400 lines) with no definition of what they must satisfy.
 
@@ -235,8 +234,9 @@ with what was seen. A machine that offers only the first has offered migration.
 **Exists today.** For (a): four facts under local names, none about a running program (LEDGER.md): a function
 factors through a map exactly when it is constant on the map's fibers; a function respecting a relation
 respects its equivalence closure; the dependent universal property of a pushout; the double cover of the
-circle has no section. For (b): the multi-vat specification lets a vat take pending messages in any order;
-no theorem yet says when two orders agree. For (c): resuming from a prefix of a journal is a branch from the
+circle has no section. For (b): in the multi-vat machine, steps of different vats commute
+(`mstep_comm`), and `order_matters` shows a system where the order of consumption changes the result; no
+theorem yet says which results cannot change. For (c): resuming from a prefix of a journal is a branch from the
 past, covered by `resume_by_replay`; nothing covers a changed past.
 
 **The theorems that would make it real.**
@@ -279,8 +279,8 @@ are explicit outcomes. Nobody is promised that an answer ever comes.
 
 **Exists today.** The deep vat blocked in `recv` is a blank in the weakest sense: it waits for any bytes,
 and the journal makes the wait survive a crash. There is no type, no proof and no check. `resume_by_replay`
-is already stated for replies satisfying a predicate `P`, with the program assumed safe for all such
-replies (`safe_itree`); that hypothesis has not been discharged for any program. The Python prototype
+is stated for replies satisfying a predicate `P`, with the program safe for all such replies
+(`safe_itree`). The Python prototype
 (`runtime/guarded_holes.py`) ran Candle as a separate process on hand-written restatements.
 
 **The theorem that would make it real.** In order: (i) `safe_itree` for the vat program with `P` a real
@@ -289,7 +289,9 @@ reply type, so that "the continuation is safe for every admitted reply" is a the
 rejected reply leaves the blank open; (iii) a fill is consumed at most once across crash, replay and fork;
 (iv) the proof is a Candle theorem (idea 7).
 
-**Not started.** (ii) to (iv). (i) is in progress in `deep/hol/safe`.
+**Not started.** (ii) to (iv). (i) is done for `P` = any bytes: `infers_safe_itree` (`deep/hol/safe`) gives
+`safe_itree` for every program the inferencer accepts, so the hypothesis is discharged for every vat in the
+tree. With a real reply type it is OPEN.md O24.
 
 **Where the papers are loose.** With no cryptography, "zkawait" is "await a checked statement". What the
 papers take from Mina is the pattern of recording a request in one transaction and consuming its answer in a
@@ -313,8 +315,9 @@ inside the Candle kernel, proved to keep the kernel's invariant; that invariant 
 definitions are added; and a rule that a theorem waits at the receiver until the receiver has the
 definitions it depends on.
 
-**Not started.** All of it. It depends on `Eval` at the interaction-tree level (Candle's top level is the
-CakeML read-eval-print loop) and on the multi-vat machine.
+**Not started.** All of it. `Eval` at the interaction-tree level and the multi-vat machine, which it needed,
+now exist; Candle's top level is the CakeML read-eval-print loop, so it waits on that program being under its
+theorem (OPEN.md O31).
 
 **Where the papers are loose.** They speak of "evidence under a profile" with keys and committees. In a
 trusted cluster that is replaced by this. Their warning is right and applies: a theorem is only worth
@@ -328,15 +331,20 @@ program on the vat, combines them, sends each click to the resident under the po
 what changed. Because the interface is made of residents, it can be saved, forked, culled to what is in view
 and restored like anything else.
 
-**Exists today.** Nothing in the tree draws from verified code. `make spatial` serves an HTML page that
-Python builds from a database. The state worker holds, in verified code, the binding table and permission
-rule that the Python dataflow graph (`runtime/interaction_net.py`) used to hold.
+**Exists today.** `deep/display`: a compositor that is a vat, in a terminal. Surfaces owned by residents,
+composited by the painter's algorithm, hit-tested, redrawn by damage; clicks, keys, a click that rewires a
+surface to another resident, revocation, dragging and raising. Proved about the compiled program: the frame is
+the composition of the scene after any journal, incremental redraw equals full redraw, a press goes exactly
+to the unrevoked peer of the visible surface, a rewired route never comes back, a revoked resident is sent
+nothing (`deep/display/README.md`).
 
-**The theorem that would make it real.** For the compositor as CakeML code: after any sequence of events
-the framebuffer equals drawing every resident's current state from scratch; a click goes to the top-most
-resident whose region contains the point and changes no other resident's state; then idea 1 applied to it.
+**The theorem that would make it real.** Still: the frame equals drawing every resident's current state from
+scratch (today it is drawing every wire's last admitted view, which differs exactly while a resident is
+revoked), with residents as vats of their own; culling with the theorem that the frame is unchanged; then
+idea 1 applied to it.
 
-**Not started.** In progress by one peer; nothing has landed.
+**Not started.** Residents outside the compositor (OPEN.md O21, being started), culling, anything but a
+terminal.
 
 **Where the papers are loose.** "Spatial" ranges from augmented reality in a novel to a canvas with pan and
 zoom. "First-class many things" (channels, wires, protocols as values) has no list. The polynomial-functor
@@ -350,9 +358,10 @@ history anyone entitled can audit. Here it is provided by verified programs in a
 by consensus and cryptography.
 
 **Exists today.** In the state worker: permissions with epochs and revocation, with theorems on the reply
-bytes that a replaced binding never reappears and a revoked permission never comes back after any later
-calls (`wire_revoked_token_never_resurrects` and three others), carried to machine code. It keeps no
-journal, is one process, and has no notion of a counted resource.
+bytes that a replaced binding never reappears, a revoked permission never comes back and a write needs a
+grant that was made, after any later calls and across a snapshot (`wire_revoked_token_never_resurrects`,
+`wire_revocation_survives_resume` and others), carried to machine code. It is a journalled vat, one process,
+and has no notion of a counted resource.
 
 **The theorem that would make it real.** Effects on the outside world happen exactly once across a crash
 (needs a journal record made durable before the effect and a receiver that discards repeats, stated as a
@@ -417,4 +426,4 @@ Ideas with definite content that neither the ten above nor the tree address:
 - **The machine replaces itself.** The running system checks a proof that a successor refines the same
   specification, compiles it with the compiler it carries, and hands over.
 
-Most of these are small and exact. None should be started before the vat can hold more than one resident.
+Most of these are small and exact. None should be started before a vat can hold more than one resident.
