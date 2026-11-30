@@ -300,6 +300,18 @@ End
 Definition lbl_sent_def:
   lbl_sent = ^(lbl `MAP ORD "/s   sent "`)
 End
+Definition lbl_pay_def:
+  lbl_pay = ^(lbl `MAP ORD " [ pay "`)
+End
+Definition lbl_paysent_def:
+  lbl_paysent = ^(lbl `MAP ORD " ]  sent "`)
+End
+Definition lbl_held_def:
+  lbl_held = ^(lbl `MAP ORD " held for the world: "`)
+End
+Definition lbl_released_def:
+  lbl_released = ^(lbl `MAP ORD "  released: "`)
+End
 Definition lbl_lnote_def:
   lbl_lnote = ^(lbl `MAP ORD "  note: a hole"`)
 End
@@ -315,12 +327,14 @@ Definition geoms0_def:
      <| gid := 3; gown := 0; gx := 2;  gy := 9; gw := 46; gh := 3; gstamp := 0 |>;
      <| gid := 4; gown := 0; gx := 2;  gy := 13; gw := 46; gh := 1; gstamp := 0 |>;
      <| gid := 5; gown := 0; gx := 2;  gy := 15; gw := 46; gh := 1; gstamp := 0 |>;
+     <| gid := 7; gown := 0; gx := 2;  gy := 17; gw := 46; gh := 1; gstamp := 0 |>;
+     <| gid := 8; gown := 0; gx := 2;  gy := 19; gw := 46; gh := 1; gstamp := 0 |>;
      <| gid := 9; gown := 0; gx := 0;  gy := 23; gw := 80; gh := 1; gstamp := 0 |>]
 End
 
 (* which resident draws on which surface at start *)
 Definition wired_def:
-  wired = [(1n,2n); (2,3); (3,4); (4,5); (5,6)]
+  wired = [(1n,2n); (2,3); (3,4); (4,5); (5,6); (7,8); (8,9)]
 End
 
 Definition note_value_def:
@@ -361,6 +375,9 @@ Datatype:
         | RFeed num num num             (* target vat, step, sent *)
         | RField (num list)             (* text *)
         | RSwitch num num num           (* surface, next peer, current peer *)
+        | RTeller num num num           (* amount, gate vat, sent *)
+        | RGate num ((num # num list) list) num
+                                        (* lax (1: the tooth), held effects, released *)
         | RNone
 End
 
@@ -384,6 +401,9 @@ Definition rvalue_def:
     digits n ++ [10] ∧
   rvalue (RField txt) = [236] ++ lbl_prompt ++ txt ++ [95] ∧
   rvalue (RSwitch t nxt cur) = [240] ++ lbl_wired ++ digits cur ∧
+  rvalue (RTeller a g n) = [28] ++ lbl_pay ++ digits a ++ lbl_paysent ++ digits n ∧
+  rvalue (RGate lx h r) =
+    [52] ++ lbl_held ++ digits (LENGTH h) ++ lbl_released ++ digits r ∧
   rvalue RNone = []
 End
 
@@ -435,6 +455,24 @@ Definition rturn_def:
              (r2, lmsg cc 1 4 [t; nxt] :: o2))
         else if snd = 1 ∧ kind = 5 then rupd cc r1 r1.rb
         else (r1, [])
+    | RTeller a g n =>
+        if snd = 1 ∧ kind = 1 then
+          (let (r2,o2) = rupd cc r1 (RTeller a g (n + 1)) in
+             (r2, lmsg cc g 10 [a; (n + 1) MOD 256] :: o2))
+        else if snd = 1 ∧ kind = 5 then rupd cc r1 r1.rb
+        else (r1, [])
+    | RGate lx h rl =>
+        if kind = 10 ∧ snd ≠ 255 ∧ snd ≠ 1 then
+          (if lx = 1 then
+             (let (r2,o2) = rupd cc r1 (RGate lx h (rl + 1)) in
+                (r2, lmsg cc 255 12 (snd :: TAKE 8 args) :: o2))
+           else rupd cc r1 (RGate lx (h ++ [(snd, TAKE 8 args)]) rl))
+        else if snd = 255 ∧ kind = 11 then
+          (let (r2,o2) = rupd cc r1 (RGate lx [] (rl + LENGTH h)) in
+             (r2, MAP (λ(u,p). lmsg cc 255 12 (u :: p)) h ++ o2))
+        else if snd = 255 ∧ kind = 13 then rupd cc r1 (RGate lx [] rl)
+        else if snd = 1 ∧ kind = 5 then rupd cc r1 r1.rb
+        else (r1, [])
     | RNone => (r1, [])
 End
 
@@ -446,6 +484,8 @@ Definition rinit_def:
              else if role = 4 then RFeed a1 1 0
              else if role = 5 then RField []
              else if role = 6 then RSwitch a1 a2 a3
+             else if role = 7 then RTeller a1 a2 0
+             else if role = 8 then RGate a1 [] 0
              else RNone |>
 End
 
@@ -467,7 +507,7 @@ Definition lconfig_def:
          (st with <| lrole := 1; lcp := cp1 |>,
           outs ++ [254 :: cbyte st.lcc ::
                    (lbl_setup ++ render (diff_rows 0 st.lcp.cframe cp1.cframe))]))
-    else if 2 ≤ lnth 0 args ∧ lnth 0 args ≤ 6 then
+    else if 2 ≤ lnth 0 args ∧ lnth 0 args ≤ 8 then
       (st with <| lrole := lnth 0 args;
                   lrs := rinit (lnth 0 args) (lnth 1 args) (lnth 2 args) (lnth 3 args) |>, [])
     else (st, [])

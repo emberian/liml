@@ -79,6 +79,8 @@ Theorem rturn_stamped:
   EVERY (stamped cc) (SND (rturn cc r snd kind args))
 Proof
   rw[rturn_def] >> rpt CASE_TAC >> rw[] >> rpt (pairarg_tac >> gvs[]) >>
+  TRY (conj_tac >- simp[EVERY_MAP, EVERY_MEM, FORALL_PROD] >>
+       metis_tac[rupd_stamped, SND] >> NO_TAC) >>
   metis_tac[rupd_stamped, SND]
 QED
 

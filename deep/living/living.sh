@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the living display: seven vats (one process each, all running the one program `living`) and the
+# Run the living display: nine vats (one process each, all running the one program `living`) and the
 # terminal.  This script starts and stops processes (by PID file only), injects the outside world's
 # configuration messages and copies files; what the vats do is decided by the CakeML program.
 #
@@ -18,7 +18,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 BIN=${BIN:-$here/bin}
-VATS="1 2 3 4 5 6 7"
+VATS="1 2 3 4 5 6 7 8 9"
 cmd=$1; shift
 start1() {
   D=$1; id=$2
@@ -42,7 +42,9 @@ case "$cmd" in
     inj "$D" 5 0 5
     inj "$D" 6 0 6 2 7 3
     inj "$D" 7 0 3 24 7
-    for id in 2 3 4 5 6 7; do start1 "$D" $id; done
+    inj "$D" 8 0 7 5 9
+    inj "$D" 9 0 8 ${LIVING_LAX:-0}
+    for id in 2 3 4 5 6 7 8 9; do start1 "$D" $id; done
     "$BIN/board_tool" settle "$D" > /dev/null
     inj "$D" 1 0 1
     start1 "$D" 1 ;;
