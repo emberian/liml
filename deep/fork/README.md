@@ -143,22 +143,22 @@ it can be enacted (`enact_exact`). Only the enacted branch's consumption enters 
 request it is still holding back, in any cut: it has to enact the request first (a cut that stops before the
 reply), and the real answer is consumed after.
 
-**Merging** (`vatForkMerge`). There is no merge of two runs that moved the same vat differently: a state whose
-logs extend both would need that vat's history to extend two lists that diverge. Two branches of one state
-that moved disjoint sets of vats merge:
+**Merging** (not proved yet; the draft is `deep/screenshot/hol/fork/vatForkMergeScript.sml`, untracked, not
+built). What is claimed and what is drafted: there is no merge of two runs that moved the same vat differently
+(a state whose logs extend both would need that vat's history to extend two lists that diverge, which is the
+prefix order, not a theorem worth stating). For two branches of one state that moved disjoint sets of vats the
+draft states
 
 ```
 merge_disjoint: minv roots a ∧ hrun ww a h1 s1 ∧ hrun ww a h2 s2 ∧ (∀v. v ≠ usr ⇒ ¬(moved a s1 v ∧ moved a s2 v)) ∧
                 fits R s1.hist s1.out ∧ fits R s2.hist s2.out ∧ fits R a.hist a.out ⇒
-                orun ww (respelt R a) (MAP ho (h1 ++ h2)) (overlay R a s2 (respelt R s1)) ∧
-                orun ww (respelt R a) (MAP ho (h2 ++ h1)) (overlay R a s1 (respelt R s2)) ∧
-                overlay R a s2 (respelt R s1) = overlay R a s1 (respelt R s2)
+                orun ww (respelt R a) (MAP ho (h1 ++ h2)) (overlay R a s2 (respelt R s1)) ∧ ... (both orders, same state)
 ```
 
-No hypothesis says the two consumed no message in common: that follows, because a message is consumed only by
-its addressee and the addressee moved in at most one of them. The general tool is `hrun_frame`: a run replayed
-on another state that agrees with its start on every vat it moves ends in the overlay, with the same outputs;
-that is also the answer to "which of a fork's inputs still make sense on the trunk".
+through `hrun_frame` (a run replayed on another state that agrees with its start on every vat the run moves ends
+in the overlay, with the same outputs). Its guessed-input and emit cases go through interactively; the delivery
+case does not yet. Note that no hypothesis says the branches consumed no message in common: that follows,
+because a message is consumed only by its addressee and the addressee moved in at most one of them.
 
 **The gate** (`deep/hol/livingfork`, on `lturn`, the turn function `living_prog` is translated from).
 
@@ -212,5 +212,5 @@ wrong (`fits` on a cut, `enact_exact`). `fork_exact` and `fork_held_unseen` foll
 - Counted resources (O28): a branch could spend a permission the trunk also spends. Here the only effects are
   the gate's messages, which are released once; a permission used once across all branches needs a model of
   such permissions in the vats.
-- A resident-supplied merge function with its proof obligation (merge = some interleaving of both branches'
-  inputs) is stated in prose only.
+- Merge: `hrun_frame` / `merge_disjoint` are drafted, not proved (delivery case). A resident-supplied merge
+  function with its proof obligation (merge = some interleaving of both branches' inputs) is prose only.

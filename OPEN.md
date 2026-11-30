@@ -22,7 +22,7 @@ Most important first. "Owner" is the peer working on it now; "none" means nobody
 
 | # | Item | Owner | Why here |
 |---|---|---|---|
-| 1 | O23 Fork with outputs held back, and choosing one | fork | Proved for the specification machine; the gate vat and the running fork are next. |
+| 1 | O23 Fork with outputs held back, and choosing one | fork | Narrowed: spec machine, partial guesses, reply slot, the gate in the running display, demo with control and tooth; merge and running trunk open. |
 | 2 | O11 New cases while a program waits: upgrade in use | upgrade | Code replacement runs; the obligation is proved for one counter only. |
 | 3 | O8 Save a running heap | none | Every resume, fork, upgrade and capture still replays whole journals. |
 | 4 | O2 One typed language with requests, compiled to the vat | none | "Programs as queries"; also what residents are written in. |
@@ -384,13 +384,26 @@ number; and, with a receiver that discards repeated turn numbers stated as a hyp
 sees each output once. A torn journal record is part of the model, not only of the C.
 
 ## O23. Fork with outputs held back, and choosing one
-Status: open
+Status: narrowed (deep/screenshot/hol/fork, deep/hol/livingfork, deep/fork)
 
-Nothing forks. Closing this means: a fork is a copy whose outputs are held back and whose inputs may be
-guesses; choosing a fork against the real inputs succeeds exactly when its guesses match the inputs it
-consumed; the outputs then released are those of one unforked run. Also the rule for a request that was
-pending at the fork: which copies may receive its answer. Hard cases: inputs partly guessed and partly real;
-forks that exchanged messages. With replay only, a fork costs a replay of the whole journal (O8).
+Done, built on hbox, no cheat. `vatFork.fork_refines`: in the fork machine over any vats (branches forked from
+the trunk or from each other, run ahead on guessed inputs with world-bound outputs held; enact a local consistent
+cut of a branch that fits the real inputs where its vats read them; drop), the world log is the observation of
+one run of the multi-vat machine on the inputs that really arrived, interleaved as they arrived; `fork_exact`,
+`fork_held_unseen`. It rests on `hrun_project` (the order-preserving cut theorem) and `respell`. Partly guessed
+inputs: `vatForkEnact.enact_exact` (a cut fits iff it consumes no bad message; bad = wrong guesses closed under
+the outputs made after reading them, across vats), `enact_join` (so a greatest enactable cut). Pending request:
+`fork_reply_needs_release` (against a world that only answers requests it has seen, no cut of a branch can
+enact the answer to a request the branch still holds; the request must be enacted first) and `slot_once`. The
+running thing: the gate resident in `living_prog` holds world effects until ENACT (`living_gate_world`,
+`living_gate_silent`, routine), `living_fork_refines`; `deep/fork/demo.sh` forks the living display at a marker
+cut while it runs, enacts one copy, and its world log equals the unforked control; the lax gate is the tooth.
+
+Open: (1) the trunk does not run while branches exist (`fs_run`); speculating while the real system moves
+needs rebasing branches; (2) merge: `hrun_frame` / `merge_disjoint` drafted, delivery case unproved; a
+resident-supplied merge function is prose; (3) counted resources a branch could spend twice (O28); (4) the
+front's forwarding of each world message once is trusted transport; (5) `fork.py play` not yet driven by a
+person.
 
 ## O24. The vat checks replies against a type
 Status: open
