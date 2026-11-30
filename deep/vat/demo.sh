@@ -1,14 +1,14 @@
 #!/bin/bash
 # Kill and resume, across machines.  Run from the Mac.
-#   A   = hbox (x86-64 Linux): runs the first inputs, is killed with SIGKILL
-#   B1  = bb2  (x86-64 Linux, another machine): resumes from A's journal
-#   B2  = this Mac (arm64 macOS, another instruction set): resumes from A's journal
+#   A   = VAT_A (an x86-64 Linux host): runs the first inputs, is killed with SIGKILL
+#   B1  = VAT_B (another x86-64 Linux host): resumes from A's journal
+#   B2  = this machine (arm64 here, another instruction set): resumes from A's journal
 # Only the journal file crosses between machines.  Each machine links its own
 # binary from the checked-in output of the in-logic compilation (vat.x64.S / vat.arm8.S) and vat_ffi.c.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-A=${VAT_A:-hbox}; Adir=lanes/liml-deep/work/vat/demo
-B=${VAT_B:-bb2};  Bdir=/home/build/liml-deep/demo
+A=${VAT_A:?set VAT_A to an ssh host}; Adir=${VAT_A_DIR:-liml-vat-demo}
+B=${VAT_B:?set VAT_B to a second ssh host}; Bdir=${VAT_B_DIR:-liml-vat-demo}
 M=${VAT_SCRATCH:?set VAT_SCRATCH to a scratch directory on this machine}
 mkdir -p "$M"; rm -f "$M"/*.journal "$M"/*.out
 first=$'+5\n^3\n@\n+1\n'          # inputs A sees before it is killed

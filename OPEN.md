@@ -463,10 +463,11 @@ upstream's never-fails theorem is stated for an FFI model without the `poll_sigi
 (`deep/vat-eval/DEMO.md`).
 
 The pinned bootstrap, which evaluates the compiler on its own translation inside HOL and writes `cake.S`, has
-not finished. On the second build box the translation chain is built through `compiler64ProgTheory` (peak
-66.8G). The last theory, `x64BootstrapTheory` (the in-logic compilation itself), was killed at 63G by the box's
-shared 100G build slice, although the build's own cap was 90G: other builds in the slice made up the rest. The
-built tree is kept on that box, so a further run starts at `x64Bootstrap`; it needs the slice to itself, and
-should be started only by agreement on the bus. Left after it: build `x64BootstrapProof`, state never-fails
+not finished. On a second build box, since withdrawn from this project, the translation chain was built
+through `compiler64ProgTheory` (peak 66.8G). The last theory, `x64BootstrapTheory` (the in-logic compilation
+itself), was killed at 63G by that box's shared 100G build slice, although the build's own cap was 90G: other
+builds in the slice made up the rest. That partial tree is not on a box this project uses, so a further run
+starts from the pin on hbox or persvati and needs about 70G to itself; agree it on the bus before starting.
+Left after it: build `x64BootstrapProof`, state never-fails
 for the FFI the REPL uses, run the demo on the pinned bytes, and put the journalling shim in front of its
 foreign calls (O25).
