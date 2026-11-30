@@ -176,9 +176,10 @@ restore under the new code. It holds by the definition of `upgrade` plus `cut_re
 that does not replay the old journal (a state migration, a changed message type, a changed wiring) is not
 treated, and that is where the item has content.
 
-Narrowed (`deep/upgrade`, `deep/hol/upgrade*`): a vat's code is replaced while it runs by stopping its
-process at any point and starting a binary that carries the old turn and the new one (`vturn`) on the same
-journal and spool; the upgrade is a journal record. For a counter that waits on a keeper's reply, with the
+Narrowed (`deep/upgrade`, `deep/hol/upgrade*`), for a replacement binary, not a change inside a running
+image (that is O25, `deep/living/eval`): a vat's process is stopped at any point and a binary compiled
+ahead, carrying the old turn and the new one (`vturn`), is started on the same journal and spool; the
+upgrade is a journal record. For a counter that waits on a keeper's reply, with the
 reply datatype grown by a constructor and a migration that adds a field: on every journal without an upgrade
 record the machine of the new compiled program emits exactly what the old one emits, in corresponding states
 (`counter_binaries_agree`, about `itree_semantics` of both programs); at a pending request the new code agrees
@@ -406,6 +407,14 @@ O17 fixes the resident when the vat is built. Closing this means a vat that inst
 message with `Eval`, holds several, and: installing a second does not change the behaviour of the first; a
 resident's behaviour is the vat's tree restricted to its messages. The program is O31's REPL with the
 journalling shim in front of its foreign calls; it is not built.
+
+Narrowed, running, not proved (`deep/living/eval`): vat 3 of the living display is CakeML's REPL; source
+sent to it as messages is compiled in that process with `Eval` and replaces the counter's turn while the
+display runs; a capture restored on another machine compiles it again from the journal. Left: everything
+O31 lists for the bytes (they are the release's), a model of the vat's start-up files and of `evat_ffi.c`
+so that the replies on restore are the recorded ones, the host construction for a vat whose turn changes
+(so `living_capture` covers it), arm8 (CakeML's `Eval` is x64 only), and a theorem relating the source sent
+to a HOL function.
 
 ## O26. Reordering independent turns
 Status: open

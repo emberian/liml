@@ -1,0 +1,27 @@
+(* New code for the counter, sent to the running vat: it now counts by twos, and a new button [0] at
+   the left of its surface sets the count to zero.  It keeps the counter's state (the refs of
+   structure Counter) and changes only what the vat calls on the next message. *)
+structure Counter2 = struct
+  fun label () =
+    "[0] by 2  clicks " ^ Int.toString (!Counter.clicks) ^
+    "  fed " ^ Int.toString (!Counter.fed);
+  fun turn r =
+    let val sender = List.nth r 1
+        val kind = List.nth r 5
+    in
+      (if sender = 1 andalso kind >= 1 andalso kind <= 5 then
+         (Counter.sid := Counter.arg r 0; Counter.ep := Counter.arg r 1;
+          Counter.bi := Counter.arg r 2)
+       else ());
+      if sender = 1 andalso kind = 1 then
+        ((if Counter.arg r 3 < 3 then Counter.clicks := 0
+          else Counter.clicks := !Counter.clicks + 2);
+         [Counter.update ()])
+      else if kind = 8 then (Counter.fed := !Counter.fed + Counter.arg r 0; [Counter.update ()])
+      else if sender = 1 andalso kind = 5 then [Counter.update ()]
+      else []
+    end;
+end;
+val () = Counter.view := Counter2.label;
+val () = Vat.turn := Counter2.turn;
+val () = List.app (fn m => Vat.emit (Vat.stamp m)) [Counter.update ()];

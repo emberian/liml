@@ -1,0 +1,110 @@
+(* The start-up source of a vat whose program is CakeML's read-eval-print loop.
+
+   The REPL reads this file from standard input, compiles it with the compiler that is inside the same
+   process, and runs it.  Its last declaration makes Vat.next the function the REPL calls for its next
+   input.  From then on the REPL's input is the vat's messages:
+
+     - a message from the outside world (255) of kind 30 carries up to 56 bytes of CakeML source,
+       [vat; colour; 30; n; bytes]; kind 31 [vat; colour; 31] says the source is complete.  Vat.next
+       returns that source to the REPL, which parses, type-checks, compiles and evaluates it here, in
+       this process, and then asks Vat.next for more.  Source that does not type-check is refused by the
+       REPL (it says why on standard output) and nothing changes.
+     - every other message is given to !Vat.turn, the resident's current turn function; new source
+       changes the resident by assigning a new function to Vat.turn.
+
+   Journalling is the host construction's discipline: while the journal has records, Vat.next reads
+   them (jget); after that it takes a message from the spool (recv) and appends it to the journal
+   (jput) before acting on it.  So a restart re-reads the whole journal, and the source in it is given
+   to the REPL again and compiled again, in order, at the same points.
+
+   The colour rule of the living display: the vat's colour is the highest colour of the records it has
+   read, and every message it emits carries it in byte 1. *)
+
+structure Vat = struct
+  val rec64 = Word8Array.array 64 (Word8.fromInt 0);
+  val none = Word8Array.array 0 (Word8.fromInt 0);
+  fun call code bytes a =
+    Runtime.customFFI (String.implode (List.map Char.chr (code :: bytes))) a;
+  fun byte i = Word8.toInt (Word8Array.sub rec64 i);
+  fun get64 () = List.tabulate 64 byte;
+  fun jget () = (call 1 [] rec64; get64 ());
+  fun recv () = (call 2 [] rec64; get64 ());
+  fun jput r = call 3 r none;
+  fun emit m = call 4 m none;
+
+  val replaying = Ref True;
+  fun next_record () =
+    if !replaying then
+      let val r = jget () in
+        if List.hd r = 1 then r else (replaying := False; next_record ())
+      end
+    else
+      let val r = 1 :: List.tl (recv ()) in (jput r; r) end;
+
+  (* the resident: a record (64 numbers) to the messages it sends, each [dest, kind, args...] *)
+  val turn = Ref (fn (r : int list) => ([] : int list list));
+
+  val colour = Ref 0;
+  fun stamp m = case m of d :: rest => d :: !colour :: rest | [] => [];
+
+  val src = Ref ([] : string list);
+
+  fun next () =
+    let val r = next_record ()
+        val sender = List.nth r 1
+        val kind = List.nth r 5
+        val _ = if List.nth r 4 > !colour then colour := List.nth r 4 else ()
+    in
+      if sender = 255 andalso kind = 30 then
+        (src := String.implode (List.map Char.chr (List.take (List.drop r 7) (List.nth r 6)))
+                :: !src;
+         next ())
+      else if sender = 255 andalso kind = 31 then
+        (Repl.nextString := String.concat (List.rev (!src));
+         src := [];
+         Repl.isEOF := False)
+      else
+        (List.app (fn m => emit (stamp m)) ((!turn) r); next ())
+    end;
+end;
+
+(* The counter of the living display (vat 3, drawn on the pad): a press counts one, a value from the
+   feed (kind 8) is added to `fed`, an attach asks for the view.  The same messages as lturn's
+   RCounter. *)
+structure Counter = struct
+  val sid = Ref 0;
+  val ep = Ref 0;
+  val bi = Ref 0;
+  val seq = Ref 0;
+  val clicks = Ref 0;
+  val fed = Ref 0;
+  val colour = Ref 160;
+  fun label () =
+    "  res 3  clicks " ^ Int.toString (!clicks) ^ "  fed " ^ Int.toString (!fed);
+  val view = Ref label;
+  fun update () =
+    let val q = !seq + 1
+        val full = !colour :: 10 :: List.map Char.ord (String.explode ((!view) ())) @ [10]
+        val v = if List.length full > 50 then List.take full 50 else full
+    in
+      seq := q;
+      [1, 2, !sid, !ep, !bi, q mod 256, (q div 256) mod 256, (q div 65536) mod 256,
+       List.length v] @ v
+    end;
+  fun arg r i = List.nth r (6 + i);
+  fun turn r =
+    let val sender = List.nth r 1
+        val kind = List.nth r 5
+    in
+      (if sender = 1 andalso kind >= 1 andalso kind <= 5 then
+         (sid := arg r 0; ep := arg r 1; bi := arg r 2)
+       else ());
+      if sender = 1 andalso kind = 1 then (clicks := !clicks + 1; [update ()])
+      else if kind = 8 then (fed := !fed + arg r 0; [update ()])
+      else if sender = 1 andalso kind = 5 then [update ()]
+      else []
+    end;
+end;
+
+val () = Vat.turn := Counter.turn;
+val () = Repl.readNextString := Vat.next;

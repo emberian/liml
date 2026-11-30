@@ -1,4 +1,11 @@
-# Replacing a running vat's code
+# Replacing a running vat's binary (not a change to a living image)
+
+What this directory is: the vat's process is stopped and a different binary, compiled ahead of time and
+containing both the old and the new code, is started on the same journal. That is a process restart with
+pre-linked code, not a change made inside a running image. The change made inside a running process (new
+source compiled there by the REPL's `Eval`, no restart) is `../living/eval`. What is proved here (the two
+binaries agree on the old journal, the pending reply recovered from the journal, the teeth) is about these
+replacement binaries only.
 
 Two residents of the living display have their code replaced while everything else keeps running: the
 counter (vat 3) and the keeper (vat 7). The counter does not act on a press at once: it asks the keeper and
