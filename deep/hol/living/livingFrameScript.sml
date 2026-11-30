@@ -514,3 +514,101 @@ Proof
   >- (qexistsl_tac [`s`,`(ic1,ic2)`] >> gvs[])
   >- (`s' = s` by metis_tac[visible_unique] >> gvs[])
 QED
+
+(* ---------- a revoked resident stays revoked until ctrl-G ---------- *)
+
+(* A record that cannot grant: anything but terminal bytes from the outside
+   world that contain ctrl-G (7) among the bytes the record carries. *)
+Definition no_grant_def:
+  no_grant (r : num list) ⇔
+    ∀n bytes. lnth 1 r = 255 ∧ lnth 5 r = 1 ∧ DROP 6 r = n::bytes ⇒
+              ¬MEM 7 (TAKE n bytes)
+End
+
+Theorem ws_step_keeps_revoked:
+  ¬granted w p ∧ (HD xs = 1 ∨ HD xs = 2 ∨ ∃r. xs = [5; r; 0]) ⇒
+  ¬granted (FST (ws_step F w xs)) p
+Proof
+  rw[] >> gvs[]
+  >- (Cases_on `xs` >> gvs[ws_step_def, ws_bind_def, granted_def] >>
+      rpt CASE_TAC >> gvs[])
+  >- (Cases_on `xs` >> gvs[ws_step_def, ws_mail_def, granted_def] >>
+      rpt CASE_TAC >> gvs[])
+  >- (gvs[ws_step_def, ws_law_def, granted_def, law_of_aset,
+          combinTheory.APPLY_UPDATE_THM] >>
+      rw[] >> Cases_on `law_of w.wlaw p` >> simp[regraftGuardTheory.set_policy_def])
+QED
+
+Theorem mouse_no_key[local]:
+  ¬MEM (Key k) (mouse p fin)
+Proof
+  rw[mouse_def] >> rpt CASE_TAC >> rw[]
+QED
+
+Theorem tty_feed_no_grant:
+  b ≠ 7 ⇒ ¬MEM (Key 7) (SND (tty_feed p b))
+Proof
+  rw[tty_feed_def, mouse_no_key]
+QED
+
+Theorem lhandle_keeps_revoked:
+  ¬granted cp.wsb p ∧ ev ≠ Key 7 ⇒ ¬granted (FST (lhandle cc cp ev)).wsb p
+Proof
+  Cases_on `ev` >> rw[lhandle_def] >> rpt CASE_TAC >> gvs[reframe_def] >>
+  irule ws_step_keeps_revoked >> simp[]
+QED
+
+Theorem lsteps_keeps_revoked:
+  ∀evs cp. ¬granted cp.wsb p ∧ ¬MEM (Key 7) evs ⇒
+           ¬granted (FST (lsteps cc cp evs)).wsb p
+Proof
+  Induct >> rw[lsteps_def, pairTheory.UNCURRY] >>
+  first_x_assum irule >> simp[] >> irule lhandle_keeps_revoked >> simp[]
+QED
+
+Theorem lfeed_keeps_revoked:
+  ∀bs cp. ¬granted cp.wsb p ∧ ¬MEM 7 bs ⇒ ¬granted (FST (lfeed cc cp bs)).wsb p
+Proof
+  Induct >> rw[lfeed_def, pairTheory.UNCURRY] >>
+  first_x_assum irule >> simp[] >>
+  irule lsteps_keeps_revoked >> simp[tty_feed_no_grant]
+QED
+
+Theorem foldl_boot_keeps_revoked[local]:
+  ∀calls cp. ¬granted cp.wsb p ∧ EVERY (λxs. HD xs = 1 ∨ HD xs = 2) calls ⇒
+             ¬granted (FOLDL wcall cp calls).wsb p
+Proof
+  Induct >> rw[] >> first_x_assum irule >> simp[] >>
+  irule ws_step_keeps_revoked >> simp[]
+QED
+
+Theorem lturn_keeps_revoked:
+  ¬granted st.lcp.wsb p ∧ no_grant r ⇒ ¬granted (FST (lturn st r)).lcp.wsb p
+Proof
+  rw[lturn_def, lconfig_def, pairTheory.UNCURRY]
+  >- (simp[cconfig_def] >> irule foldl_boot_keeps_revoked >>
+      simp[boot_calls_def, wired_def, statics_def])
+  >- (gvs[cturn_def, cupdate_def, crewire_def] >> rw[] >> rpt CASE_TAC >> gvs[] >>
+      TRY (irule ws_step_keeps_revoked >> simp[] >> NO_TAC) >>
+      irule lfeed_keeps_revoked >> gvs[no_grant_def])
+QED
+
+(* After the compositor's board has revoked resident p (ctrl-R on its
+   surface, the worker's request [5;p;0]), and as long as no ctrl-G is typed,
+   p stays revoked: every update it sends is refused (living_revoked_refused)
+   and no event is routed to it (lroute).  This is the worker's
+   wire_revoked_provider_stays_silent for the running display, with the
+   "no grant in between" stated on the records the display consumes. *)
+Theorem living_revoked_stays:
+  ∀J st. ¬granted st.lcp.wsb p ∧ EVERY no_grant J ⇒ ¬granted (lturns st J).lcp.wsb p
+Proof
+  Induct >> rw[lturns_def] >> first_x_assum irule >> simp[] >>
+  irule lturn_keeps_revoked >> simp[]
+QED
+
+Theorem lroute_granted:
+  MEM m (lroute cc cp kind i x y arg) ⇒ ∃r rest. m = r :: rest ∧ granted cp.wsb r ∧ r ≠ 1
+Proof
+  strip_tac >> qpat_x_assum `MEM _ _` mp_tac >> simp[lroute_def] >>
+  rpt CASE_TAC >> rw[lmsg_def] >> gvs[]
+QED

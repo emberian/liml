@@ -103,6 +103,7 @@ HOL4 `a9846ebe`, CakeML `ed31510b`, built on the build box, no `cheat`.
 | | `living_board_is_worker` | `∃calls. (lturns linit J).lcp.wsb = ws_exec F ws_init calls`: the routing board is a state of the worker, changed only by `ws_step F`, so the theorems of `hol/liveState` apply to it. |
 | | `living_rewired_refused_run` | After a turn in which the board went through the worker's rebinding of surface `i`, and any journal after it, an update for surface `i` carrying an epoch from before the rebinding, from any sender, leaves the compositor's state unchanged and emits nothing (`wire_replaced_route_never_reappears` at the running display). |
 | | `living_revoked_refused` | An update from a resident the worker's law has revoked changes nothing and emits nothing. |
+| | `living_revoked_stays` | `¬granted st.lcp.wsb p ∧ EVERY no_grant J ⇒ ¬granted (lturns st J).lcp.wsb p`: once revoked (ctrl-R), a resident stays revoked through any journal in which no ctrl-G byte is typed, so with `living_revoked_refused` and `lroute_granted` it is sent nothing and every update it sends is refused (`wire_revoked_provider_stays_silent`, with "no grant in between" stated on the records the display consumes). |
 | | `living_press` | A press at a visible cell is sent to `r` exactly when `r` is, at that moment, the worker's peer for the slot of the visible surface, granted, and not the compositor. |
 | | `lturn_stamped`, `lturn_lcc` | Every message a vat emits in a turn carries the colour it has after the turn, and that colour is the highest it has consumed. |
 | `../hol/livingProg/livingProg` | `living_prog_host_tree`, `living_prog_vat_tree` | The program's interaction tree is the journalling vat whose resident is `lturn`; so `vatCluster`, the node's crash refinement and the cut theorems apply to every vat of the living display. |
@@ -148,9 +149,8 @@ byte 1 ≥ k; the outside world's spool whole, copied last).
 - Liveness: that every vat eventually consumes its marker (needed for the capture to finish) is not proved.
 - Epochs, cursors and colours are bytes: after 255 rebindings a surface refuses every update; 255 captures
   exhaust the colours; the cursor wraps after 2^24 updates.
-- `living_rewired_refused_run` and `living_revoked_refused` are about one update record; that a revoked
-  resident stays revoked until `ctrl-G` is the worker's `wire_revoked_provider_stays_silent`, but the
-  request sequence is existential in `living_board_is_worker`, so the "no grant in between" hypothesis is not
-  yet stated on records.
+- `living_board_is_worker` gives the request sequence existentially; the epoch and grant theorems are
+  restated at the display (`living_rewired_refused_run`, `living_revoked_stays`), but the worker's snapshot
+  theorems (requests 13/14) are not yet used to snapshot the display's board.
 - The frozen restore is the spool rendered, as in `../screenshot` (item 5 there).
 - Spool files are never removed and every restart replays whole journals (O8).

@@ -359,8 +359,8 @@ Still open, hardest first:
    revoking or granting request 5); `living_board_is_worker`: after any journal the board is
    `ws_exec F ws_init calls` for some calls; `living_rewired_refused_run` is
    `wire_replaced_route_never_reappears` at the running display; `living_revoked_refused` the grant law.
-   Left: the call sequence is existential, so `wire_revoked_provider_stays_silent`'s "no grant in between" is
-   not yet stated on records; `deep/display` keeps its own board until it is retired.
+   `living_revoked_stays`: once revoked, a resident stays revoked through any journal in which no ctrl-G byte
+   is typed. Left: `deep/display` keeps its own board until it is retired.
 5. **The terminal is a model.** `screen_follows` is about a grid applying cell writes. That the bytes of
    `render_op` make a terminal do those writes is trusted. A byte-level terminal model with
    `term (render ops) = FOLDL put` would move the trust to three escape sequences.
