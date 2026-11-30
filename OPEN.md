@@ -305,11 +305,18 @@ trees so that it holds of any CakeML program with `vat_tree`), instantiated for 
 capture taken on one machine with messages in flight and restored on a second and on another instruction set
 (`deep/screenshot/board/DEMO.md`). Left:
 
-1. **A cut taken while the vats run.** The demonstration stops all processes and copies their files. No marker
-   protocol is in a CakeML program, and nothing proves that an unsynchronised copy of append-only files is a
-   cut (each file is a prefix, so the copy is `sub`; `consistent` and `local` can both fail).
-2. **The display.** `display_prog` has `vat_tree`, so the instance is a few lines after `boardShot`'s pattern;
-   it is not written, and it says little until the residents are other vats (O21 item 1).
+1. ~~**A cut taken while the vats run.**~~ Done for the specification machine and for the living display
+   (`deep/screenshot/hol/sys/vatMarker`, `deep/living`): every vat stamps every message with the highest
+   colour it has consumed (Lai-Yang; plain markers are not enough without FIFO channels, and the spool
+   reorders); `marker_cut`: in every reachable state of painted vats the cut "journals before the first
+   coloured record, spools before the first coloured message" is local and consistent; `marker_copy`: the
+   same cut computed from copies made file by file at different moments while the vats run, so
+   `cut_reachable` applies (`marker_copy_restore`); `host_painted`, `living_painted`, `living_capture`: the
+   compiled `living_prog` keeps the discipline, for every vat. Run: `deep/living/demo.sh`, a capture taken
+   while a user process clicks, restored live on another machine and instruction set; a copy without markers
+   of the same running system has consumed messages its spool lacks, the marker capture none. Left: the cut
+   is computed in C to the HOL definition; that every vat eventually takes its marker (liveness).
+2. ~~**The display.**~~ `living_capture` is that instance, with the residents as other vats (O21 item 1).
 3. **Some vats restored, the others left live.** Not stated.
 4. **Frozen restore exists on the specification machine only** (`frozen`). The running "frozen" is the tool
    `screen` reading spool files; no theorem connects them.
@@ -330,11 +337,16 @@ refused for ever; a revoked resident is sent nothing and is not stepped.
 
 Still open, hardest first:
 
-1. **Residents are inside the compositor.** The four residents are data in the compositor's state
-   (`res_step`). The message formats for residents in other vats exist (`enc_ev`, record kinds 2 and 4) and
-   deliveries to an unknown id are emitted, but nothing is proved or run with a second vat. Closing it means
-   the display is the panel of `deep/screenshot`'s board, and a capture at a consistent cut restores screen
-   and routing (O20).
+1. ~~**Residents are inside the compositor.**~~ Narrowed by `deep/living` (`deep/hol/living`,
+   `livingProg`, `livingc`): `lturn` is one CakeML program for all vats; the compositor holds no resident
+   state, a resident is another vat (clock, counter, feed, text field, switch, a second counter), events are
+   messages and views reach the screen only as admitted update messages; residents act on their own (the
+   clock and the feed on the outside world's ticks, the counter on the feed's messages). Proved:
+   `living_prog_host_tree` (so `vatCluster` and the cuts apply), `living_frame` (after any journal the frame
+   is the composition of the surfaces as the worker's board has them), `living_press`, `living_capture`
+   (O20). Left: `deep/display`'s `display_prog` with built-in residents is still there (to be retired when
+   no one builds on it); one program for all roles, so a resident cannot be other code yet (see
+   `deep/upgrade`'s per-vat binaries).
 2. **The frame is the wires, not the residents.** `compose` draws each wire's last admitted view. "The frame
    equals drawing every resident's state from scratch" needs: every surface whose peer is an unrevoked
    built-in resident shows `res_view` of that resident's state at the end of a turn. Not proved; it is false
@@ -342,10 +354,13 @@ Still open, hardest first:
 3. **Culling.** Every surface is composited and no resident is asked for a view except at attach (kind 5).
    Wanted: only residents with a visible cell are asked, with a theorem that the frame is the same.
    `damage` already gives the rectangles; `visible` gives the predicate.
-4. **The board is not the worker's.** The wire is `interactionNet`'s `icell`, admitted by `ireceive` and
-   reinstalled by `iinstall` directly. It is not `ws_step`, so the worker's `wire_*` theorems and its
-   snapshot do not cover it; `rewired_route_never_reappears` and `revoked_stays_silent` are proved here
-   instead. One board, not two.
+4. ~~**The board is not the worker's.**~~ In `deep/living` it is: the compositor holds a `ws` and changes
+   it only through `ws_step F` (surface i is slot (0,i); rebinding is request 1, admitting a view request 2,
+   revoking or granting request 5); `living_board_is_worker`: after any journal the board is
+   `ws_exec F ws_init calls` for some calls; `living_rewired_refused_run` is
+   `wire_replaced_route_never_reappears` at the running display; `living_revoked_refused` the grant law.
+   Left: the call sequence is existential, so `wire_revoked_provider_stays_silent`'s "no grant in between" is
+   not yet stated on records; `deep/display` keeps its own board until it is retired.
 5. **The terminal is a model.** `screen_follows` is about a grid applying cell writes. That the bytes of
    `render_op` make a terminal do those writes is trusted. A byte-level terminal model with
    `term (render ops) = FOLDL put` would move the trust to three escape sequences.
@@ -353,7 +368,8 @@ Still open, hardest first:
 7. **Views are one row per update message** (60 payload bytes), and a pointer event is one message of 8
    bytes. Larger views need chunking in the resident or a wider record in the host.
 8. Fuel: `drain` makes at most 64 deliveries per input event and leaves the rest pending. No theorem says
-   the pending queue empties.
+   the pending queue empties. (`deep/living` has no `drain`: deliveries are messages between vats; that each
+   is eventually consumed is O9's liveness.)
 
 ## O22. Outputs exactly once
 Status: open
