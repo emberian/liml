@@ -1,0 +1,7 @@
+INCLUDES = ../net ../lstate ../display ../living ../base ../vat ../node ../host \
+           ../../screenshot/hol/sys \
+           $(CAKEMLDIR)/misc $(CAKEMLDIR)/semantics/ffi $(CAKEMLDIR)/semantics \
+           $(CAKEMLDIR)/semantics/proofs \
+           $(CAKEMLDIR)/semantics/alt_semantics \
+           $(CAKEMLDIR)/semantics/alt_semantics/proofs \
+           $(CAKEMLDIR)/basis/pure $(CAKEMLDIR)/translator

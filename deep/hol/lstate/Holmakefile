@@ -1,0 +1,3 @@
+# hol/liveState and the two theories it rests on, linked here so that deep/ can build the worker
+# against ../net (the interactionNet the display is built on) without building all of hol/
+INCLUDES = ../net

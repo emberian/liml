@@ -1,0 +1,14 @@
+INCLUDES = ../net ../display ../lstate ../living ../livingProg ../base ../vat ../node ../host \
+           ../t1 ../compile ../safe \
+           $(CAKEMLDIR)/misc \
+           $(CAKEMLDIR)/semantics $(CAKEMLDIR)/semantics/proofs \
+           $(CAKEMLDIR)/semantics/alt_semantics \
+           $(CAKEMLDIR)/semantics/alt_semantics/proofs \
+           $(CAKEMLDIR)/basis/pure $(CAKEMLDIR)/translator \
+           $(CAKEMLDIR)/compiler/inference \
+           $(CAKEMLDIR)/compiler/inference/proofs \
+           $(CAKEMLDIR)/compiler/backend/semantics \
+           $(CAKEMLDIR)/compiler/backend/proofs \
+           $(CAKEMLDIR)/compiler/backend/x64/proofs \
+           $(CAKEMLDIR)/compiler/backend/arm8/proofs \
+           $(CAKEMLDIR)/cv_translator
