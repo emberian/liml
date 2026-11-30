@@ -29,8 +29,8 @@ says little. This page says which is which.
 
 Only things that have been run are listed. The display, the board, the first vat and the state worker are
 linked from assembly that the verified compiler produced inside the logic and that is checked in, so
-building one needs a C compiler and nothing else, on arm64 or x86-64, Linux or macOS. The REPL demo and the
-first-run workers use a release compiler binary instead.
+building one needs a C compiler and nothing else, on arm64 or x86-64, Linux or macOS. The two REPL demos
+(`deep/vat-eval`, `deep/living/eval`) and the first-run workers use a release compiler binary instead.
 
 **Use a living interface, capture it while it runs, and continue it elsewhere.** In a terminal of at least
 80x24 with mouse reporting:
@@ -190,8 +190,8 @@ arm8 machine code does that or stops early for lack of memory (`ws_vat_x64_serve
   the same next click goes to different vats; the journals as ordered lists, not the picture and not the set
   of consumed messages, determine what happens next.
 
-**Replacing a vat's binary** (`deep/hol/upgrade`, `upgradeProg`, `upgradec`; a restart with code compiled ahead, not a change inside a running image). Built. On every journal without
-an upgrade record, the compiled new binary of the counter (and of the keeper) emits exactly what the old one
+**Replacing a vat's binary** (`deep/hol/upgrade`, `upgradeProg`, `upgradec`; a restart with code compiled
+ahead, not a change inside a running image). Built. On every journal without an upgrade record, the compiled new binary of the counter (and of the keeper) emits exactly what the old one
 emits, in corresponding states (`counter_binaries_agree`, about `itree_semantics` of both programs), so the
 binary can be swapped at any point; after an upgrade record the state is the migrated state fed the kept and
 later records (`counter_upgrade_run`). That the new code agrees with the old on a pending request exactly for
