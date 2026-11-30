@@ -22,18 +22,18 @@ Most important first. "Owner" is the peer working on it now; "none" means nobody
 
 | # | Item | Owner | Why here |
 |---|---|---|---|
-| 1 | O21 A display in verified code: residents as separate vats | living | The interface exists and runs, but its residents live inside the compositor, so nothing about several vats is about it. |
-| 2 | O20 Cuts: taking one while the vats run, and restoring it | living | The screenshot theorem holds for a stopped board; a person using the display cannot stop it. |
-| 3 | O23 Fork with outputs held back, and choosing one | fork | Speculation, and the rule for which copy may act. |
-| 4 | O11 New cases while a program waits: upgrade in use | upgrade | The founding question, about a running continuation. |
-| 5 | O8 Save a running heap | none | Every resume, fork and screenshot still replays whole journals. |
-| 6 | O2 One typed language with requests, compiled to the vat | none | "Programs as queries"; also what residents are written in. |
-| 7 | O31 The `Eval` image that runs is not the one the theorems name | none | `resume_by_replay_eval` exists; the bytes that run are the release binary. |
+| 1 | O23 Fork with outputs held back, and choosing one | fork | Proved for the specification machine; the gate vat and the running fork are next. |
+| 2 | O11 New cases while a program waits: upgrade in use | upgrade | Code replacement runs; the obligation is proved for one counter only. |
+| 3 | O8 Save a running heap | none | Every resume, fork, upgrade and capture still replays whole journals. |
+| 4 | O2 One typed language with requests, compiled to the vat | none | "Programs as queries"; also what residents are written in. |
+| 5 | O31 The `Eval` image that runs is not the one the theorems name | none | `resume_by_replay_eval` exists; the bytes that run are the release binary. |
+| 6 | O21 The display: culling, the frame as the residents' state, retire `display_prog` | none | Residents are vats now (living); what is left is items 2, 3, 5-7. |
+| 7 | O20 Cuts: the cut in CakeML, partial restores, frozen restore of the running system | none | A cut taken while the vats run is done (living); the cut is still computed in C. |
 | 8 | O22 Outputs exactly once | none | Needed before any effect on the outside world is trusted. Fork needs it too. |
 | 9 | O24 The vat checks replies against a type | none | The first real guarded hole. |
 | 10 | O25 Residents installed at run time | none | Needs O31's program: the vat with `Eval` in it. |
 | 11 | O19 The node at machine level; memory | none | (a) is closed; (b) and (c) are left. |
-| 12 | O9 More than one vat: what the model leaves out | none | Drops, migration in flight, the C transport, liveness. |
+| 12 | O9 More than one vat: what the model leaves out | none | Drops, migration in flight, the C transport, liveness (markers included). |
 | 13 | O10 Theorems as values | none | Follows O31 and O9. |
 | 14 | O26 Reordering independent turns | none | The commuting half is built. |
 | 15 | O12 Membranes, merge and cull | none | Needs a definition before any proof. |
