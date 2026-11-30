@@ -176,6 +176,23 @@ restore under the new code. It holds by the definition of `upgrade` plus `cut_re
 that does not replay the old journal (a state migration, a changed message type, a changed wiring) is not
 treated, and that is where the item has content.
 
+Narrowed (`deep/upgrade`, `deep/hol/upgrade*`): a vat's code is replaced while it runs by stopping its
+process at any point and starting a binary that carries the old turn and the new one (`vturn`) on the same
+journal and spool; the upgrade is a journal record. For a counter that waits on a keeper's reply, with the
+reply datatype grown by a constructor and a migration that adds a field: on every journal without an upgrade
+record the machine of the new compiled program emits exactly what the old one emits, in corresponding states
+(`counter_binaries_agree`, about `itree_semantics` of both programs); at a pending request the new code agrees
+with the old exactly on the replies that are not the new constructor (`counter_obligation`, about the HOL
+turns); a new-case reply that reached the old code is recovered from the journal at the upgrade, and a lax
+twin that does not keep it loses it (`counter_reply_early`, `counter_lax_differs`); a non-conservative upgrade
+makes the record's position observable and new code alone does not replay the old journal
+(`keeper_position_matters`, `keeper_unrecorded`, `keeper_old_consumed_upgrade`); the programs type-check in
+the logic and resume across arm8 and x64. Runs: arm64 then x86_64 after `kill -9`, with both teeth.
+Left: code arriving inside a running process (O25: here it is compiled ahead into the new binary); the
+obligation theorem for every resident whose reply type extends the old one, not only this counter; the
+`repl_types` statement (stored values and closures typed across a datatype redefinition in the REPL); the
+counter drawn by the living display's compositor instead of `deep/upgrade/live.sh`.
+
 ## O12. Membranes, merge and cull have no definition
 Status: open
 
