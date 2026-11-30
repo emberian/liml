@@ -247,13 +247,13 @@ Definition uncolour_def:
 End
 
 Theorem coloured_feed:
-  ∀J c s. EVERY (λr. 6 ≤ LENGTH r) J ⇒
+  ∀t J c s. EVERY (λr. 6 ≤ LENGTH r) J ⇒
     FST (feed (coloured t) (c,s) J) =
       (FOLDL MAX c (MAP rcol J), FST (feed t s (MAP rmsg J))) ∧
     MAP uncolour (SND (feed (coloured t) (c,s) J)) =
       MAP (λ(d,k,a). d::k::a) (SND (feed t s (MAP rmsg J)))
 Proof
-  Induct >> simp[feed_def] >> rpt gen_tac >> strip_tac >>
+  gen_tac >> Induct >> simp[feed_def] >> rpt gen_tac >> strip_tac >>
   `∃x1 snd x2 x3 col kind args. h = x1::snd::x2::x3::col::kind::args`
     by (Cases_on `h` >> gvs[] >> rename1 `LENGTH t0` >>
         Cases_on `t0` >> gvs[] >> rename1 `LENGTH t0` >>
@@ -290,4 +290,50 @@ Theorem position_free:
   feed (vturn t1 t2 mig isup keep) (Old s0 []) (u :: J1 ++ J2)
 Proof
   metis_tac[position_free_iff]
+QED
+
+(* the binary with old and new code, on records the old binary could have
+   been given (no upgrade among them), emits exactly what the old one emits
+   and is in the corresponding state *)
+Theorem coloured_vturn_old:
+  ∀J c s pk.
+    EVERY (λr. 6 ≤ LENGTH r ∧ ¬isup (rmsg r)) J ⇒
+    feed (coloured (vturn t1 t2 mig isup keep)) (c, Old s pk) J =
+      ((FST (FST (feed (coloured t1) (c,s) J)),
+        Old (SND (FST (feed (coloured t1) (c,s) J)))
+            (pk ++ FILTER keep (MAP rmsg J))),
+       SND (feed (coloured t1) (c,s) J))
+Proof
+  Induct >> simp[feed_def] >> rpt gen_tac >> strip_tac >>
+  `∃x1 snd x2 x3 col kind args. h = x1::snd::x2::x3::col::kind::args`
+    by (Cases_on `h` >> gvs[] >> rename1 `LENGTH t0` >>
+        Cases_on `t0` >> gvs[] >> rename1 `LENGTH t0` >>
+        Cases_on `t0` >> gvs[] >> rename1 `LENGTH t0` >>
+        Cases_on `t0` >> gvs[] >> rename1 `LENGTH t0` >>
+        Cases_on `t0` >> gvs[] >> rename1 `LENGTH t0` >>
+        Cases_on `t0` >> gvs[]) >>
+  gvs[coloured_def, rmsg_def, vturn_def] >>
+  Cases_on `t1 s (snd,kind,args)` >> simp[] >>
+  first_x_assum (qspecl_then [`MAX c col`,`q`,
+     `if keep (snd,kind,args) then pk ++ [(snd,kind,args)] else pk`] mp_tac) >>
+  simp[] >> strip_tac >>
+  Cases_on `feed (coloured t1) (MAX c col,q) J` >> gvs[] >>
+  rw[]
+QED
+
+(* and across an upgrade record *)
+Theorem coloured_vturn_run:
+  EVERY (λr. 6 ≤ LENGTH r) (J1 ++ u :: J2) ∧ EVERY (λr. ¬isup (rmsg r)) J1 ∧
+  isup (rmsg u) ⇒
+  FST (feed (coloured (vturn t1 t2 mig isup keep)) (c, Old s []) (J1 ++ u :: J2)) =
+    (FOLDL MAX c (MAP rcol (J1 ++ u :: J2)),
+     New (FST (feed t2 (mig (FST (feed t1 s (MAP rmsg J1))))
+                (FILTER keep (MAP rmsg J1) ++ MAP rmsg J2))))
+Proof
+  strip_tac >>
+  qspecl_then [`vturn t1 t2 mig isup keep`,`J1 ++ u :: J2`,`c`,`Old s []`]
+    mp_tac coloured_feed >>
+  impl_tac >- simp[] >> strip_tac >> simp[] >>
+  `EVERY (λm. ¬isup m) (MAP rmsg J1)` by gvs[EVERY_MAP] >>
+  simp[vturn_run]
 QED

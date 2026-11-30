@@ -1,7 +1,7 @@
 (*
   Two residents of the living display that are upgraded while in use.
 
-  The counter (vat 3) shows " [ +1 ] [ reset ]  n = 12".  A press on a
+  The counter (vat 3) shows " [ +1 ] [ reset ]  n = 12  asking keeper".  A press on a
   button does not act at once: the counter asks the keeper (vat 7) for
   permission and WAITS.  Its state holds the pending request: the request
   number and what it will do with the answer (the frame kont, KAdd or
@@ -97,7 +97,7 @@ Definition lbl_buttons_def:
   lbl_buttons = ^(lbl `MAP ORD " [ +1 ] [ reset ]  n = "`)
 End
 Definition lbl_asking_def:
-  lbl_asking = ^(lbl `MAP ORD "  asking the keeper"`)
+  lbl_asking = ^(lbl `MAP ORD "  asking keeper"`)
 End
 Definition lbl_refused_def:
   lbl_refused = ^(lbl `MAP ORD "  refused"`)
@@ -121,11 +121,13 @@ Definition view2_def:
     (if s.note = 3 then lbl_by ++ digits s.ext else status1 s)
 End
 
-(* one row of at most 50 glyphs, colour 24 *)
+(* the living display's update: surface, epoch, birth, a three-byte cursor,
+   and the value [colour; rows separated by 10], at most 50 bytes *)
 Definition cupd_def:
   cupd (view : 'e cst -> num list) (s:'e cst) =
-    let g = TAKE 50 (view s) in
-      (1n, 2n, [s.sid; s.ep; s.bi; s.cur MOD 256; 24; LENGTH g] ++ g)
+    let v = TAKE 50 ([24; 10] ++ view s ++ [10]) in
+      (1n, 2n, [s.sid; s.ep; s.bi; s.cur MOD 256; (s.cur DIV 256) MOD 256;
+                (s.cur DIV 65536) MOD 256; LENGTH v] ++ v)
 End
 
 Definition ans1_def:

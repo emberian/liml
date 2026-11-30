@@ -1,0 +1,6 @@
+INCLUDES = ../upgrade ../net ../display ../base ../vat ../node ../host \
+           $(CAKEMLDIR)/misc $(CAKEMLDIR)/semantics/ffi $(CAKEMLDIR)/semantics \
+           $(CAKEMLDIR)/semantics/proofs \
+           $(CAKEMLDIR)/semantics/alt_semantics \
+           $(CAKEMLDIR)/semantics/alt_semantics/proofs \
+           $(CAKEMLDIR)/basis/pure $(CAKEMLDIR)/translator
