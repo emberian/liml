@@ -80,7 +80,7 @@ e      ::= x | lit | C e | (e, ..., e) | {l = e, ...} | e.l | fn p => e | e e
          | raise e | e handle p => e | ...
          | x := e                                  -- assign a state field of this object
          | ask e.m(e)                              -- request: suspend this strand until the reply
-         | ask e.[e](e)                            -- the same with a selector that is a value
+         | ask e.⟦e⟧(e)                            -- the same with a selector that is a value
          | tell e.m(e)                             -- send; no reply slot
          | e @ spec                                -- a reference narrowed to a part (PROTOCOL.md, specifiers)
          | new K(e, ...)                           -- an object in this vat: {it : ref I_K, meta : ref Meta}
@@ -134,7 +134,7 @@ its own interface, `Γ` the variables. The rules that are not ML's:
 
 Γ ⊢ r : ref I    Γ ⊢ s : sel I A R    Γ ⊢ a : A
 ------------------------------------------------- ASK-SEL
-Γ ⊢ ask r.[s](a) : R ! a
+Γ ⊢ ask r.⟦s⟧(a) : R ! a
 
 Γ ⊢ r : ref I    (m : A -> R) ∈ I    Γ ⊢ a : A
 ------------------------------------------------ TELL
@@ -169,8 +169,8 @@ class K (x_i : τ_i) : I ∈ Σ    Γ ⊢ e_i : τ_i                  Γ ⊢ c :
 ```
 
 HANDLER-ANY is what types a forwarder, a logger or a membrane: one handler for every selector, polymorphic
-in the argument and reply types, which can only pass the request on (`ask target.[s](a)`), since it knows
-nothing about `'a`. `delegate e` on an object is HANDLER-ANY with body `ask e.[s](a)` except that the
+in the argument and reply types, which can only pass the request on (`ask target.⟦s⟧(a)`), since it knows
+nothing about `'a`. `delegate e` on an object is HANDLER-ANY with body `ask e.⟦s⟧(a)` except that the
 runtime passes the original reply slot on instead of making a second one, so the delegate answers the
 original asker. The object's interface is its handlers' plus the delegate's (HyperCard's message path, as a
 rule of the language).

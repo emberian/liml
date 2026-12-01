@@ -391,7 +391,9 @@ number; and, with a receiver that discards repeated turn numbers stated as a hyp
 sees each output once. A torn journal record is part of the model, not only of the C.
 
 ## O23. Fork with outputs held back, and choosing one
-Status: narrowed (deep/screenshot/hol/fork, deep/hol/livingfork, deep/fork)
+Status: open
+
+Narrowed by deep/screenshot/hol/fork, deep/hol/livingfork and deep/fork.
 
 Done, built on hbox, no cheat. `vatFork.fork_refines`: in the fork machine over any vats (branches forked from
 the trunk or from each other, run ahead on guessed inputs with world-bound outputs held; enact a local consistent
