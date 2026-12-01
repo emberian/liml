@@ -383,8 +383,10 @@ pub enum Class {
 }
 
 /// Every device operation, its class and its name. `DESCRIBE` is this table.
-pub const OPS: [(u8, u8, Class, &str); 31] = [
+pub const OPS: [(u8, u8, Class, &str); 33] = [
     (ev::SYS, 1, Class::Question, "sys.describe"),
+    (ev::SYS, 2, Class::View, "sys.viewport"),
+    (ev::SYS, 3, Class::View, "sys.retire"),
     (ev::VIDEO, 1, Class::View, "video.spans"),
     (ev::VIDEO, 2, Class::View, "video.cursor"),
     (ev::VIDEO, 3, Class::View, "video.blit"),
@@ -620,6 +622,27 @@ pub fn cmd(c: &[u8], a: &mut [u8]) {
             return HELD;
         }
         match (port, op) {
+            // A viewport for a vat of this machine (a console of its own, as a branch: its own
+            // window, input and sound; effects refused), or none; and the end of a vat's
+            // process. The launcher acts on the files; the vat's journal and spool stay.
+            (ev::SYS, 2 | 3) => {
+                let text = if op == 2 { args.get(1..) } else { Some(args) };
+                let Some(v) =
+                    text.and_then(|t| std::str::from_utf8(t).ok()).and_then(parse_vid).filter(|v| !v.is_empty())
+                else {
+                    return MALFORMED;
+                };
+                let name = g3_core::codec::vid_name(&v);
+                let (view, gone) = (format!("{}/view", m.dir), format!("{}/gone", m.dir));
+                let _ = std::fs::create_dir_all(&view).and_then(|_| std::fs::create_dir_all(&gone));
+                if op == 3 {
+                    let _ = std::fs::write(format!("{gone}/{name}"), b"");
+                } else if args[0] == 0 {
+                    let _ = std::fs::remove_file(format!("{view}/{name}"));
+                } else {
+                    let _ = std::fs::write(format!("{view}/{name}"), b"");
+                }
+            }
             (ev::SYS, 1) if args.is_empty() => {
                 let mut e = vec![ev::SYS, 3];
                 e.extend_from_slice(describe().as_bytes());

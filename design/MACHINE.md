@@ -92,7 +92,7 @@ A record's first byte is its kind:
 
 | Port | Device | Commands | Events |
 |---|---|---|---|
-| 0 | system | 1 DESCRIBE | 1 BOOT, 2 OVERRUN, 3 DESCRIPTION |
+| 0 | system | 1 DESCRIBE, 2 VIEWPORT, 3 RETIRE | 1 BOOT, 2 OVERRUN, 3 DESCRIPTION |
 | 1 | video | 1 SPANS, 2 CURSOR, 3 BLIT, 4 READ | none |
 | 2 | input | none | 1 DOWN, 2 UP, 3 MOVE, 4 KEY, 5 KEYUP, 6 WHEEL |
 | 3 | clock | 1 TICKS, 2 TIMER, 3 RTC | 1 TICK, 2 TIMER, 3 RTC |
@@ -197,6 +197,23 @@ stop v pending l = l  \/  (pending = SOME r /\ jput v r l)          (* 3 above *
 for every vat identifier that some spool frame is addressed to, restarts one that dies, and stops when
 `DIR/stop` exists (PID files `DIR/pid/<vid>.pid`). It reads destinations and nothing else: a vat is born
 by being sent its first message (G3.md S1).
+
+**A viewport for a vat, and the end of a vat's process** (system port; runs, exercised by the living
+desktop, no fault test yet). A fork made by the language runtime is a new vat, and so a new process
+with no devices. **2 VIEWPORT** `on u8, vat` (the vat as text, `0.5`): with `on` not 0 that vat's
+process gets a console of its own, as a branch (section 14): its own window, input, sound and retrace,
+and every effect refused; with 0 it loses it. **3 RETIRE** `vat`: the vat's process is ended and not
+started again; its journal and spool stay, so nothing a capture needs is lost. Both are views in the
+table of classes: they change what is shown at this machine and nothing outside it. The machine only
+writes `$G3_DIR/view/<vat>` or `$G3_DIR/gone/<vat>`; the launcher acts on the files, ending a process
+whose console must change (it resumes from its journal). The launcher stops the machine when the
+window of vat `0` is closed; closing a branch's window ends that viewport only.
+
+**The machine room.** `g3 winject DIR VAT --file F` injects the bytes of `F` (an Install is binary;
+`res/build/resboot frame` makes one). While a console process runs, creating `$G3_DIR/shot` makes it
+write video memory to `$G3_DIR/shot.bmp` and remove the file: the screen as it is, with or without a
+window. `g3 vshow CMDS OUT.bmp` applies a file of video commands (`length u32, op, arguments`) to a
+blank screen. None of the three is visible to a program.
 
 ---
 

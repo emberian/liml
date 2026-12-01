@@ -100,10 +100,14 @@ fn run(args: &[String]) -> Result<i32, String> {
                 std::fs::create_dir_all(format!("{dir}/{d}")).map_err(io)?;
             }
             let mut tails = std::collections::BTreeMap::new();
-            let mut vats: std::collections::BTreeMap<String, Option<std::process::Child>> =
+            // a vat's process, and whether it was started with a console
+            let mut vats: std::collections::BTreeMap<String, Option<(std::process::Child, bool)>> =
                 std::collections::BTreeMap::new();
             vats.insert("0".into(), None);
-            while !std::path::Path::new(&format!("{dir}/stop")).exists() {
+            let mut closed = false;
+            // a whole machine started as a branch (a copied directory, MACHINE.md section 14)
+            let inherited_branch = std::env::var("G3_BRANCH").as_deref() == Ok("1");
+            while !closed && !std::path::Path::new(&format!("{dir}/stop")).exists() {
                 for e in std::fs::read_dir(format!("{dir}/out")).map_err(io)?.flatten() {
                     let name = e.file_name().to_string_lossy().into_owned();
                     if name.ends_with(".g3s") && !tails.contains_key(&name) {
@@ -120,10 +124,43 @@ fn run(args: &[String]) -> Result<i32, String> {
                     }
                 }
                 for (vid, child) in vats.iter_mut() {
+                    // DIR/view/<vid>: the vat has a viewport (a console of its own, as a branch).
+                    // DIR/gone/<vid>: the vat is retired; its process is ended and not started.
+                    // Both are written by the machine when a program asks (system port, ops 2, 3).
+                    let view = std::path::Path::new(&format!("{dir}/view/{vid}")).exists();
+                    let gone = std::path::Path::new(&format!("{dir}/gone/{vid}")).exists();
+                    let console = vid == "0" || view;
                     let dead = match child {
                         None => true,
-                        Some(c) => c.try_wait().map_err(io)?.is_some(),
+                        Some((c, had)) => {
+                            if gone || *had != console {
+                                // a vat resumes from its journal, so ending its process loses nothing
+                                let _ = c.kill();
+                                let _ = c.wait();
+                                true
+                            } else {
+                                match c.try_wait().map_err(io)? {
+                                    None => false,
+                                    Some(st) => {
+                                        if st.code() == Some(0) && *had {
+                                            // its window was closed: the machine's own ends the
+                                            // run, a branch's ends the viewport
+                                            if vid == "0" {
+                                                closed = true;
+                                            } else {
+                                                let _ = std::fs::remove_file(format!("{dir}/view/{vid}"));
+                                            }
+                                        }
+                                        true
+                                    }
+                                }
+                            }
+                        }
                     };
+                    if gone || closed {
+                        *child = None;
+                        continue;
+                    }
                     if dead {
                         let log = std::fs::OpenOptions::new()
                             .create(true)
@@ -133,16 +170,20 @@ fn run(args: &[String]) -> Result<i32, String> {
                         let c = std::process::Command::new(&prog)
                             .env("G3_DIR", &dir)
                             .env("G3_VAT", vid)
-                            .env("G3_CONSOLE", if vid == "0" { "1" } else { "0" })
+                            .env("G3_CONSOLE", if console { "1" } else { "0" })
+                            .env("G3_BRANCH", if view || inherited_branch { "1" } else { "0" })
                             .stdout(log.try_clone().map_err(io)?)
                             .stderr(log)
                             .spawn()
                             .map_err(io)?;
                         std::fs::write(format!("{dir}/pid/{vid}.pid"), c.id().to_string()).map_err(io)?;
-                        *child = Some(c);
+                        *child = Some((c, console));
                     }
                 }
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if closed {
+                std::fs::write(format!("{dir}/stop"), b"").map_err(io)?;
             }
             // the vats see DIR/stop themselves and leave
             Ok(0)
