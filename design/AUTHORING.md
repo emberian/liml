@@ -1,6 +1,6 @@
 # Authoring: using the machine and programming it are one activity
 
-Status: a design, with one small prototype that runs today (`design/proto/card.py`, section 9). Nothing here
+Status: a design. The Python prototype that section 9 describes was removed on 2026-11-30 (no Python in this project; see OPEN.md O32); section 9 stays as a record of what it showed and is to be redone in ML. Nothing here
 is built in HOL. Every claim about what is proved names a theorem that exists in the tree; everything else is
 marked as missing and listed in section 7. Names for the language and the protocol are those `lang` gave on
 the bus for `design/LANGUAGE.md` and `design/PROTOCOL.md` (vat, object, facet, meta facet, `ast`, `code I`,

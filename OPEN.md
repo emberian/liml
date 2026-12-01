@@ -502,3 +502,22 @@ starts from the pin on hbox or persvati and needs about 70G to itself; agree it 
 Left after it: build `x64BootstrapProof`, state never-fails
 for the FFI the REPL uses, run the demo on the pinned bytes, and put the journalling shim in front of its
 foreign calls (O25).
+
+## O32. No Python, and Rust in place of C
+Status: open
+
+The owner's rule (2026-11-30): everything is ML (HOL4, CakeML, and the resident language of
+`design/LANGUAGE.md` once it runs); a platform affordance that ML cannot reach goes through a small Rust shim.
+No Python for prototypes, tools, tests, demos or glue, and no new C.
+
+Debt in the live tree when the rule was stated: 414 Python files, about 59,400 lines (`runtime/` 131 files,
+`tests/` 122, `examples/` 94, `calculus/` 38, `candle/` 10, `cake/` 8, `scripts/` 5, `cluster/` 2, and the front
+ends `deep/fork/fork.py`, `deep/display` and `deep/screenshot` helpers), and ten C files (the FFI shims
+`vat_ffi.c`, `board_ffi.c`, `display_ffi.c`, `ws_ffi.c`, `evat_ffi.c`, `replay_ffi.c`, two `basis_ffi.c`, and the
+tools `living_tool.c`, `board_tool.c`).
+
+Closing this means: the first-run Python runtime, examples and tests are deleted or moved to the attic once
+nothing live depends on them; the demo front ends and the cut, fork and capture tools are residents or CakeML
+programs; the FFI shims are Rust; the repository's own gates (`scripts/`) are ML. The authoring prototype
+removed from `design/proto` is redone in ML on the display.
+
