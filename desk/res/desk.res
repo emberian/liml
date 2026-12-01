@@ -52,24 +52,8 @@ object finder (wm : ref Wm, here : ref Catalog, trash : ref Catalog, opener : re
     | _ => ()
 }
 
-fun finder_menus () =
-  [Menu ("File", [("New Folder", 78, 0, "newfolder"), ("Open", 79, 0, "open"), ("", 0, 0, ""),
-                  ("Move to Trash", 8, 0, "trash"), ("Close", 87, 0, "close")]),
-   Menu ("Edit", [("Undo", 90, 0, "undo")])]
-
--- The About box tells the truth about this screen, in three lists.
-fun about_text () =
-  "This machine\n\n" ^
-  "PROVED IN THE TREE (older, character-cell display):\n" ^
-  "  compose_visible, redraw_compose, press_reaches_visible, living_frame, living_press\n\n" ^
-  "WRITTEN IN HOL, NOT YET BUILT (this screen's graphics):\n" ^
-  "  rgn_row_has, compose_painter, cstep_frame, hit_inverse, press_exact, char_at_caret, wrap_flat\n\n" ^
-  "RUNNING, UNPROVED:\n" ^
-  "  the CakeML rendering of those definitions (res/derive), the resident language machine,\n" ^
-  "  every resident you see, and the Rust devices behind the glass.\n"
-
 -- The first object.  It is handed the ports and builds the desktop.
-object desk (screen : ref Port, sound : ref Port) : View + Input = {
+object desk (screen : ref Port, sound : ref Port, ctl : ref Ctl) : View + Input = {
   state inp  : (ref Input) option = None      -- device records go to the compositor
   state wmr  : (ref Wm) option = None
   state clip : (ref Clipboard) option = None
@@ -77,17 +61,16 @@ object desk (screen : ref Port, sound : ref Port) : View + Input = {
   state bin  : (ref Catalog) option = None
   state n    : int = 0
   fun open_note (wm, c, title, text) =
-    let d = new note (wm, c, text) in (ask wm.window (title, 300 + 24 * n, 110 + 24 * n, 380, 260, 0, d.it, note_menus ()); n := n + 1)
+    let d = new note (wm, c, text) in (ask wm.window (title, "note", 300 + 24 * n, 110 + 24 * n, 380, 260, d.it, d.meta); n := n + 1)
   on attach s = s ! update (flat [prim look_desk (1024, 768), prim look_icon (950, 40, 4, 0, "Store"), prim look_icon (950, 680, 3, 0, "Trash")])
   on resized p = ()
   on active a = ()
   on event e = ()
   on command v = case (wmr, clip, docs, bin) of
       (Some wm, Some c, Some here, Some trash) =>
-        if v = "about" then open_note (wm, c, "About This Machine", about_text ())
-        else if v = "new" then open_note (wm, c, "untitled", "")
+        if v = "new" then open_note (wm, c, "untitled", "")
         else if v = "Documents" orelse v = "Stacks" then
-          (let f = new finder (wm, here, trash, self, v) in ask wm.window (v, 90, 300, 420, 280, 0, f.it, finder_menus ()); ())
+          (let f = new finder (wm, here, trash, self, v) in ask wm.window (v, "catalog", 90, 300, 420, 280, f.it, f.meta); ())
         else open_note (wm, c, v, "")
     | _ => ()
   on device d = (case inp of Some c => c ! device (d) | None => ())
@@ -95,14 +78,21 @@ object desk (screen : ref Port, sound : ref Port) : View + Input = {
     let comp = new compositor (screen, 1024, 768) in
     let root = restrict comp.it to Surface tag 0 in
     let rs = root.it in
-    let back = ask rs.make (0, 0, rect (1024, 768), self) in
     let c = new clipboard () in
-    let wmo = new wm (rs, sound, 1024, 768, None) in
+    let wmo = new shell (rs, sound, ctl, 1024, 768) in
+    let back = ask rs.make (0, 0, rect (1024, 768), wmo.it) in
+    let op = new opener () in
+    let g = new gate (ctl) in
     let wm = wmo.it in
     let here = new catalog ([("Documents", 1), ("Stacks", 1), ("Read Me", 2), ("Chores", 2), ("Notes", 5)]) in
     let trash = new catalog ([]) in
       (inp := Some comp.it; wmr := Some wm; clip := Some c.it; docs := Some here.it; bin := Some trash.it;
-       let f = new finder (wm, here.it, trash.it, self, "Macintosh HD") in
-         (ask wm.window ("Store", 90, 300, 420, 280, 0, f.it, finder_menus ());
-          open_note (wm, c.it, "Read Me", "Fantasy G3\n\nEverything on this screen was drawn by ML.\nPoint at anything to open it.\n")))
+       let f = new finder (wm, here.it, trash.it, self, "Store") in
+         (wm ! opener (op.it);
+          ask wm.window ("Opener", "opener", 640, 420, 340, 120, op.it, op.meta);
+          ask wm.window ("Shell", "shell", 40, 560, 300, 110, op.it, wmo.meta);
+          ask wm.window ("Compositor", "compositor", 350, 560, 300, 110, op.it, comp.meta);
+          ask wm.window ("Gate", "gate", 0, 700, 1024, 63, g.it, g.meta);
+          ask wm.window ("Store", "catalog", 90, 300, 420, 280, f.it, f.meta);
+          open_note (wm, c.it, "Read Me", "Nothing here is furniture.\n\nPress a corner: the thing turns over and you are\nlooking at the resident. Drag its strip: it is as\nit was. Command-M keeps this moment. Command-F\nforks: two desktops, both alive; 1 or 2 chooses.\n")))
 }

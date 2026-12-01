@@ -88,7 +88,3 @@ object note (wm : ref Wm, clip : ref Clipboard, initial : str) : View = {
         else ()
 }
 
-fun note_menus () =
-  [Menu ("File", [("New Note", 78, 0, "new"), ("", 0, 0, ""), ("Close", 87, 0, "close")]),
-   Menu ("Edit", [("Cut", 88, 0, "cut"), ("Copy", 67, 0, "copy"), ("Paste", 86, 0, "paste"),
-                  ("", 0, 0, ""), ("Select All", 65, 0, "all")])]

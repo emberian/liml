@@ -1,0 +1,53 @@
+(* Screen 1: everything opens.  A live note; a list turned over in place; the compositor turned over
+   (caught mid-drag: grab = 4); the opener that is doing the opening, turned over; wires above; moments
+   and the gate; two people present. *)
+fun mono (l : (string * (int list * string list)) list) = l;
+fun ent id par x y shp pic = (id, (par, (x, (y, (False, (mono shp, mono pic))))));
+fun box w h = [("R", ([0, 0, w, h], [])), ("fill", ([], []))];
+fun lines ls y = case ls of [] => [] | l :: r => txt 8 y l :: lines r (y + 14);
+val wires = mono (look_wire 372 160 384 180 True @ look_wire 600 420 612 440 True @ look_wire 700 296 700 330 True @ look_wire 954 250 990 250 False);
+val tbl = [
+  ent 9 0 0 0 wires wires,
+  ent 8 0 0 0 (look_seat 300 210 2236962 "ember" @ look_seat 520 222 3055480 "claude")
+              (look_seat 300 210 2236962 "ember" @ look_seat 520 222 3055480 "claude"),
+  ent 2 0 0 0 (box 1024 21) (look_trunk 1024 [("ember", 2236962), ("claude", 3055480)] 112 96 "10:42"),
+  ent 3 0 0 738 (box 1024 30) (look_gate 1024 ["print Chores", "post to Ben"] 3 True),
+  ent 10 0 40 44 (surface_shape 330 190) (look_surface 330 190 True "Read Me" "note 0.3" 2 0 41 40),
+  ent 11 10 1 20 (box 328 157) ([ink c_white, rc 0 0 328 157, ink 0] @
+     lines ["Nothing here is furniture.", "", "Press a corner: the thing turns over", "and you are looking at the resident.",
+            "Drag its strip: it is as it was.", "Pull a wire off: the reference is cut."] 8 @ [ink c_ember, rc 222 78 223 90]),
+  ent 20 0 384 44 (surface_shape 570 250)
+     (look_open 570 250 "Chores" "list 0.5"
+        [("items", "[bins, hoover, plants]"), ("shown", "where done = off"), ("rota", "ref Rota"), ("n", "3")]
+        ["add (str)", "tick (int)", "sort ()", "query count ()"]
+        ["on tick i =", "  let who =", "    ask rota.next (i) in", "  (items := mark (items, i, who);", "   show ())",
+         "", "on add s =", "  (items := items @ [s]; show ())"]
+        [("rota   Rota@ben", 1), ("surf   Surface 20", 1), ("gate   Gate", 1), ("printer   Port", 0)]
+        ["tick#1  rota.next (2)"]
+        [("obj_local", 1), ("counter_obligation", 0)]
+        63 57 "record 57   tick (2) from ember, 10:39   state shown as it was then"),
+  ent 30 0 40 270 (surface_shape 560 250)
+     (look_open 560 250 "Compositor" "compositor 0.1"
+        [("surfaces", "9"), ("grab", "4"), ("keys", "ref View wm"), ("shown", "9 layers")]
+        ["make (x, y, shape, v)", "update (pic)", "place (x, y)", "front ()", "device (p, k, b)"]
+        ["on device (p, k, b) =", "  if p = 2 then", "    let e = prim ev (b) in", "    let h = prim hit (tbl, e) in", "      (grab := h.id;", "       deliver (h, e))"]
+        [("screen   Port video", 1), ("route 4   View wm", 1), ("route 11   View note", 1)]
+        []
+        [("compose_painter", 1), ("cstep_frame", 1), ("hit_inverse", 1), ("compose_visible", 0), ("prim frame", 2)]
+        88 87 "record 87   device (2, Move, ...)   grab = 4: a drag is in progress, and is in the state"),
+  ent 40 0 612 330 (surface_shape 344 200)
+     (look_open 344 200 "Opener" "opener 0.7"
+        [("target", "Compositor"), ("side", "back"), ("at", "87")]
+        ["open (ref)", "scrub (int)", "cut (wire)"]
+        ["on open r =", "  let m = ask", "    ctl.meta_of (r) in", "  (target := m;", "   show ())"]
+        [("Compositor", 1), ("Opener", 1), ("Ctl", 1)]
+        ["open#1 state ()"]
+        [("press_exact", 1)]
+        22 21 "record 21   open (Compositor) from ember"),
+  ent 1 0 0 0 (box 1024 768)
+     (look_desk 1024 768 @ look_moment 970 60 False "before lunch" "112 records" @ look_moment 970 150 True "10:42" "alive" @
+      look_moment 970 240 False "from Ben" "arm64")];
+val spans = compose 1024 768 0 (tree_of tbl);
+val _ = dev_spans spans;
+val _ = TextIO.output TextIO.stdErr (Int.toString (List.length spans) ^ " spans\n");
+val _ = write_bmp ();

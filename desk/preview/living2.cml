@@ -1,0 +1,26 @@
+(* Screen 2: a fork is two living desktops, and undo is choosing.  Each branch is a surface holding a
+   whole desktop (clipped to it by the compositor's tree); both take input; the right one's output to
+   the world waits at its gate.  The trunk's strip shows where they parted. *)
+fun mono (l : (string * (int list * string list)) list) = l;
+fun ent id par x y shp pic = (id, (par, (x, (y, (False, (mono shp, mono pic))))));
+fun box w h = [("R", ([0, 0, w, h], [])), ("fill", ([], []))];
+fun lines ls y = case ls of [] => [] | l :: r => txt 8 y l :: lines r (y + 14);
+fun branch base x name chosen items held rel at =
+  [ent (base + 5) base 0 0 (look_branch 506 700 name chosen) (look_branch 506 700 name chosen),
+   ent (base + 4) base 2 668 (box 502 30) (look_gate 502 held rel True),
+   ent (base + 1) base 40 60 (surface_shape 360 230) (look_surface 360 230 True "Chores" "list 0.5" 3 (if chosen then 1 else 0) at (at - 1)),
+   ent (base + 2) (base + 1) 1 20 (box 358 197) ([ink c_white, rc 0 0 358 197, ink 0] @ lines items 10 @ look_button 250 160 340 182 0 False "Print"),
+   ent (base + 3) base 60 330 (surface_shape 300 150) (look_surface 300 150 False "Read Me" "note 0.3" 2 0 41 40),
+   ent base 0 x 34 (box 506 700) (look_desk 506 700 @ look_moment 430 40 False "the fork" "both from here")];
+val tbl =
+  [ent 8 0 0 0 (look_seat 760 250 2236962 "ember" @ look_seat 220 180 3055480 "claude")
+               (look_seat 760 250 2236962 "ember" @ look_seat 220 180 3055480 "claude"),
+   ent 2 0 0 0 (box 1024 21) (look_trunk 1024 [("ember", 2236962), ("claude", 3055480)] 112 103 "10:44")] @
+  branch 100 4 "as it is" False ["bins        Ben", "hoover      Ada", "plants      Ben"] [] 3 63 @
+  branch 200 514 "trying: sorted, and printed" True ["bins        Ben", "plants      Ben", "hoover      Ada   done"] ["print Chores"] 3 67 @
+  [ent 1 0 0 0 (box 1024 768) [ink c_ink, rc 0 0 1024 768, ink c_paper, fce 1,
+      txt 14 744 "Two futures from one moment. Both are running. Press a tab to keep that one; the other is dropped and nothing it held is sent.", fce 0]];
+val spans = compose 1024 768 0 (tree_of tbl);
+val _ = dev_spans spans;
+val _ = TextIO.output TextIO.stdErr (Int.toString (List.length spans) ^ " spans\n");
+val _ = write_bmp ();

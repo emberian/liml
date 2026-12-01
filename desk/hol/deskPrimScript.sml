@@ -14,7 +14,7 @@
 Theory deskPrim
 Ancestors
   arithmetic list rich_list pair option integer mlstring resBase resSyntax
-  qdRow qdRegion qdPict qdSurf qdText qdFont qdDraw tbLook
+  qdRow qdRegion qdPict qdSurf qdText qdFont qdDraw tbLook lvLook
 
 (* ---------- from Res values ---------- *)
 
@@ -79,6 +79,14 @@ End
 
 Definition rv_items_def:
   rv_items v = MAP rv_item (rv_list v)
+End
+
+Definition rv_ss_def:
+  rv_ss v = case v of VTup [a; b] => (rv_str a, rv_str b) | _ => («», «»)
+End
+
+Definition rv_si_def:
+  rv_si v = case v of VTup [a; b] => (rv_str a, rv_int b) | _ => («», (0:int))
 End
 
 (* ---------- to Res values ---------- *)
@@ -194,6 +202,32 @@ Definition ext_prim_def:
       SOME (mk_ops (bevel (ai args 0) (ai args 1) (ai args 2) (ai args 3) (ab args 4)))
     else if nm = «look_icon» then
       SOME (mk_ops (look_icon (ai args 0) (ai args 1) (ai args 2) (ab args 3) (as_ args 4)))
+    (* the living look *)
+    else if nm = «look_surface» then
+      SOME (mk_ops (look_surface (ai args 0) (ai args 1) (ab args 2) (as_ args 3) (as_ args 4)
+                                 (ai args 5) (ai args 6) (ai args 7) (ai args 8)))
+    else if nm = «surface_shape» then SOME (mk_ops (surface_shape (ai args 0) (ai args 1)))
+    else if nm = «surface_part» then
+      SOME (VInt (surface_part (ai args 0) (ai args 1) (ai args 2) (ai args 3)))
+    else if nm = «strip_at» then SOME (VInt (strip_at (ai args 0)))
+    else if nm = «look_open» then
+      SOME (mk_ops (look_open (ai args 0) (ai args 1) (as_ args 2) (as_ args 3)
+                              (MAP rv_ss (rv_list (a_ args 4))) (rv_strs (a_ args 5)) (rv_strs (a_ args 6))
+                              (MAP rv_si (rv_list (a_ args 7))) (rv_strs (a_ args 8))
+                              (MAP rv_si (rv_list (a_ args 9))) (ai args 10) (ai args 11) (as_ args 12)))
+    else if nm = «look_moment» then
+      SOME (mk_ops (look_moment (ai args 0) (ai args 1) (ab args 2) (as_ args 3) (as_ args 4)))
+    else if nm = «look_gate» then
+      SOME (mk_ops (look_gate (ai args 0) (rv_strs (a_ args 1)) (ai args 2) (ab args 3)))
+    else if nm = «look_wire» then
+      SOME (mk_ops (look_wire (ai args 0) (ai args 1) (ai args 2) (ai args 3) (ab args 4)))
+    else if nm = «look_strand» then SOME (mk_ops (look_strand (ai args 0) (ai args 1) (as_ args 2)))
+    else if nm = «look_branch» then
+      SOME (mk_ops (look_branch (ai args 0) (ai args 1) (as_ args 2) (ab args 3)))
+    else if nm = «look_seat» then
+      SOME (mk_ops (look_seat (ai args 0) (ai args 1) (ai args 2) (as_ args 3)))
+    else if nm = «look_trunk» then
+      SOME (mk_ops (look_trunk (ai args 0) (MAP rv_si (rv_list (a_ args 1))) (ai args 2) (ai args 3) (as_ args 4)))
     else if nm = «look_menubar» then
       SOME (mk_ops (look_menubar (ai args 0) (rv_strs (a_ args 1)) (ai args 2) (as_ args 3)))
     else if nm = «bar_hit» then SOME (VInt (bar_hit (rv_strs (a_ args 0)) 18 0 (ai args 1)))
@@ -230,6 +264,18 @@ Definition ext_prim_ty_def:
     else if nm = «look_field» then SOME «(int * int * int * int * int) -> op list»
     else if nm = «bevel» then SOME «(int * int * int * int * int) -> op list»
     else if nm = «look_icon» then SOME «(int * int * int * int * str) -> op list»
+    else if nm = «look_surface» then SOME «(int * int * int * str * str * int * int * int * int) -> op list»
+    else if nm = «surface_shape» then SOME «(int * int) -> op list»
+    else if nm = «surface_part» then SOME «(int * int * int * int) -> int»
+    else if nm = «strip_at» then SOME «int -> int»
+    else if nm = «look_open» then SOME «(int * int * str * str * (str * str) list * str list * str list * (str * int) list * str list * (str * int) list * int * int * str) -> op list»
+    else if nm = «look_moment» then SOME «(int * int * int * str * str) -> op list»
+    else if nm = «look_gate» then SOME «(int * str list * int * int) -> op list»
+    else if nm = «look_wire» then SOME «(int * int * int * int * int) -> op list»
+    else if nm = «look_strand» then SOME «(int * int * str) -> op list»
+    else if nm = «look_branch» then SOME «(int * int * str * int) -> op list»
+    else if nm = «look_seat» then SOME «(int * int * int * str) -> op list»
+    else if nm = «look_trunk» then SOME «(int * (str * int) list * int * int * str) -> op list»
     else if nm = «look_menubar» then SOME «(int * str list * int * str) -> op list»
     else if nm = «bar_hit» then SOME «(str list * int) -> int»
     else if nm = «bar_x» then SOME «(str list * int) -> int»
