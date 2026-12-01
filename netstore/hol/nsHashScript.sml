@@ -64,7 +64,7 @@ End
 
 (* the n-th element, 0 beyond the end *)
 Definition el0_def:
-  (el0 n [] = 0) ∧
+  (el0 n [] = (0:num)) ∧
   (el0 n (x::xs) = if n = 0 then x else el0 (nsub n 1) xs)
 End
 

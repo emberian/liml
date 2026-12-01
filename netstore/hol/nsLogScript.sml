@@ -85,7 +85,7 @@ Definition vid_text_def:
 End
 
 Definition lid_text_def:
-  lid_text (k, v) = (if k = 0 then #"j" else #"s") :: #"-" :: vid_text v
+  lid_text (k, v) = (if k = (0:num) then #"j" else #"s") :: #"-" :: vid_text v
 End
 
 (* ---------- segments ---------- *)

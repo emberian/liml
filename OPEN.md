@@ -567,3 +567,26 @@ then test each with `resboot sim` and under `g3 run`; (b) cutting a wire; (c) re
 (d) a fork's process is never retired if its answer does not come; (e) no fault test for system ops 2, 3
 (VIEWPORT, RETIRE) or for the launcher's restart of a vat whose console changes; (f) replaying a long
 journal at start is linear in its length (no snapshot base for vat 0).
+
+## O34. Netstore: interlinked logs and capabilities across machines (peer `netstore`, 2026-12-01)
+
+Design and exact status: `design/NETSTORE.md` (section 10). Runs: the log device (port 10), the
+replicator between two machine directories under kills, partitions and a forging wire
+(`make -C netstore two`), the unit tests (`make -C netstore check`). Built in HOL: nsHash, nsLog,
+nsSync, nsGate. Open, in order:
+
+1. `netstore/hol/nsProofScript.sml` does not build (stopped at `chain_append`); nothing in it is
+   checked. Build it (hbox lane `liml-netstore`, `work/deep` linked to `liml-shot`'s built vat
+   base), then replace the five `cheat`s.
+2. Res vats across two machines: never run. Needs the launcher to place vats (`g3 run` starts a
+   process for every vat a spool names; a `G3_HOSTS` filter is not written).
+3. A writer that lost a journal suffix its peers hold must recover it before its vat runs: not
+   built. Until then it forks itself, which is detected and frozen, not repaired.
+4. Truncation: the rules are functions nobody calls; the log format has no base offset.
+   Snapshots are a record type only. Segments are written and never read back by the program.
+5. Restore of a received cut as a branch: needs `meta`'s naming of forked vats (unanswered).
+6. The gate: tables and handoff are functions with tests; no resident translates Res values;
+   pipelining and `after (vat, index)` are design only; nothing is encrypted.
+7. `design/MACHINE.md` lacks the log device's section (it is NETSTORE.md section 8) and the fix
+   to `Log::open` (a torn header is a cut-short creation).
+8. The replicator is a process outside the image: it cannot be opened from inside.

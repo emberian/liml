@@ -858,7 +858,7 @@ fun msg_data l i total off b =
 fun have_frames a0 a1 a2 =
   case (a0, a1, a2) of
       (k, acc, []) => (if (h_NULL acc) then [] else [(cmd_send everyone ([(h_CHR 78), (h_CHR 1)] @ acc))])
-    | (k, acc, (x :: xs)) => (if (k = 24) then ((cmd_send everyone ([(h_CHR 78), (h_CHR 1)] @ acc)) :: (have_frames 0 [] (x :: xs))) else (have_frames (k + 1) (acc @ (msg_have x)) xs))
+    | (k, acc, (x :: xs)) => (if (k = 24) then ((cmd_send everyone ([(h_CHR 78), (h_CHR 1)] @ acc)) :: (have_frames 1 (msg_have x) xs)) else (have_frames (k + 1) (acc @ (msg_have x)) xs))
 ;
 
 (* nsSyncScript.sml data_frames_def *)
@@ -1039,5 +1039,133 @@ fun on_answer s port kind r =
 fun ns_step s ev =
   (case ev of (p :: (k :: r)) => (if (((h_ORD p) = 0) andalso ((h_ORD k) = 1)) then ((ns_nme_set (h_TAKE 6 (h_DROP 20 r)) ns0), [cmd_timer]) else (if (((h_ORD p) = 3) andalso ((h_ORD k) = 2)) then (on_beat s) else (if (((h_ORD p) = 7) andalso ((h_ORD k) = 1)) then (on_frame s (h_TAKE 6 r) (h_DROP 12 r)) else (if (((h_ORD p) = 5) orelse ((h_ORD p) = 10)) then (on_answer s (h_ORD p) (h_ORD k) r) else (s, [])))))
     | _ => (s, []))
+;
+
+(* ---- nsGateScript.sml ---- *)
+
+datatype lref =
+    Local (int list) int int
+  | Far (char list) int
+  | FarGift (char list) (char list) int;
+
+
+datatype desc =
+    Yours int
+  | Mine int
+  | Gift (char list) int;
+
+
+datatype gop =
+    GDeliver desc (desc list) (char list)
+  | GProvide (char list) int int
+  | GDrop int int;
+
+
+datatype gate =
+    Mk_gate ((int * (lref * int)) list) int ((((char list) * int) * lref) list) int;
+
+fun gate_xexp r = case r of Mk_gate x0 x1 x2 x3 => x0;
+fun gate_xexp_set v r = case r of Mk_gate x0 x1 x2 x3 => Mk_gate v x1 x2 x3;
+fun gate_xnext r = case r of Mk_gate x0 x1 x2 x3 => x1;
+fun gate_xnext_set v r = case r of Mk_gate x0 x1 x2 x3 => Mk_gate x0 v x2 x3;
+fun gate_xgift r = case r of Mk_gate x0 x1 x2 x3 => x2;
+fun gate_xgift_set v r = case r of Mk_gate x0 x1 x2 x3 => Mk_gate x0 x1 v x3;
+fun gate_xgiven r = case r of Mk_gate x0 x1 x2 x3 => x3;
+fun gate_xgiven_set v r = case r of Mk_gate x0 x1 x2 x3 => Mk_gate x0 x1 x2 v;
+
+(* nsGateScript.sml gate0_def *)
+val gate0 = (Mk_gate [] 0 [] 0);
+
+(* nsGateScript.sml gate_of_def *)
+fun gate_of gs p =
+  (case (h_ALOOKUP gs p) of None => gate0
+    | (Some g) => g)
+;
+
+(* nsGateScript.sml find_exp_def *)
+fun find_exp a0 a1 =
+  case (a0, a1) of
+      (r, []) => None
+    | (r, ((i, (r1, k)) :: rest)) => (if (r = r1) then (Some (i, k)) else (find_exp r rest))
+;
+
+(* nsGateScript.sml export_def *)
+fun export g r =
+  (case (find_exp r (gate_xexp g)) of (Some (i, k)) => ((gate_xexp_set (aupd i (r, (k + 1)) (gate_xexp g)) g), i)
+    | None => ((gate_xnext_set ((gate_xnext g) + 1) (gate_xexp_set (aupd (gate_xnext g) (r, 1) (gate_xexp g)) g)), (gate_xnext g)))
+;
+
+(* nsGateScript.sml send_ref_def *)
+fun send_ref gs p r =
+  (let val g = (gate_of gs p) in (case r of (Local v f ep) => (case (export g r) of (g1, i) => (Some ((aupd p g1 gs), ((Mine i), []))))
+    | (Far e i) => (if (e = p) then (Some (gs, ((Yours i), []))) else (Some ((aupd p (gate_xgiven_set ((gate_xgiven g) + 1) g) gs), ((Gift e (gate_xgiven g)), [(e, (GProvide p (gate_xgiven g) i))]))))
+    | (FarGift e gf n) => None) end)
+;
+
+(* nsGateScript.sml send_refs_def *)
+fun send_refs a0 a1 a2 =
+  case (a0, a1, a2) of
+      (gs, p, []) => (Some (gs, ([], [])))
+    | (gs, p, (r :: rs)) => (case (send_ref gs p r) of None => None
+    | (Some (gs1, (d, o1))) => (case (send_refs gs1 p rs) of None => None
+    | (Some (gs2, (ds, o2))) => (Some (gs2, ((d :: ds), (o1 @ o2))))))
+;
+
+(* nsGateScript.sml gate_out_def *)
+fun gate_out gs p target refs body =
+  (case (send_refs gs p refs) of None => None
+    | (Some (gs1, (ds, others))) => (case target of (Far e i) => (if (e = p) then (Some (gs1, ((p, (GDeliver (Yours i) ds body)) :: others))) else None)
+    | (FarGift e gf n) => (if (e = p) then (Some (gs1, ((p, (GDeliver (Gift gf n) ds body)) :: others))) else None)
+    | (Local v f ep) => None))
+;
+
+(* nsGateScript.sml target_of_def *)
+fun target_of g d =
+  (case d of (Yours i) => (case (h_ALOOKUP (gate_xexp g) i) of None => None
+    | (Some (r, k)) => (Some r))
+    | (Gift gf n) => (h_ALOOKUP (gate_xgift g) (gf, n))
+    | (Mine i) => None)
+;
+
+(* nsGateScript.sml recv_ref_def *)
+fun recv_ref g p d =
+  (case d of (Mine i) => (Some (Far p i))
+    | (Yours i) => (case (h_ALOOKUP (gate_xexp g) i) of None => None
+    | (Some (r, k)) => (Some r))
+    | (Gift e n) => (Some (FarGift e p n)))
+;
+
+(* nsGateScript.sml recv_refs_def *)
+fun recv_refs a0 a1 a2 =
+  case (a0, a1, a2) of
+      (g, p, []) => (Some [])
+    | (g, p, (d :: ds)) => (case (recv_ref g p d) of None => None
+    | (Some r) => (case (recv_refs g p ds) of None => None
+    | (Some rs) => (Some (r :: rs))))
+;
+
+datatype gin =
+    Deliver lref (lref list) (char list)
+  | Wait
+  | Refuse
+  | Done;
+
+
+(* nsGateScript.sml gate_in_def *)
+fun gate_in gs p entry =
+  (let val g = (gate_of gs p) in (case entry of (GDeliver d ds body) => (case (target_of g d) of None => (gs, (case d of (Gift gf n) => Wait
+    | (Yours i) => Refuse
+    | (Mine i) => Refuse))
+    | (Some t) => (case (recv_refs g p ds) of None => (gs, Refuse)
+    | (Some rs) => (gs, (Deliver t rs body))))
+    | (GProvide rcp n i) => (case (h_ALOOKUP (gate_xexp g) i) of None => (gs, Refuse)
+    | (Some (r, k)) => (let val gr = (gate_of gs rcp) in ((aupd rcp (gate_xgift_set (aupd (p, n) r (gate_xgift gr)) gr) gs), Done) end))
+    | (GDrop i k) => (case (h_ALOOKUP (gate_xexp g) i) of None => (gs, Done)
+    | (Some (r, sent)) => (if (sent <= k) then ((aupd p (gate_xexp_set (adel i (gate_xexp g)) g) gs), Done) else ((aupd p (gate_xexp_set (aupd i (r, (nsub sent k)) (gate_xexp g)) g) gs), Done)))) end)
+;
+
+(* nsGateScript.sml sever_def *)
+fun sever gs p =
+  (aupd p (gate_xgift_set [] (gate_xexp_set [] (gate_of gs p))) gs)
 ;
 

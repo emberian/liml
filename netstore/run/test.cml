@@ -295,4 +295,42 @@ val _ = check "no replica is both different from its source and unmarked"
 val _ = check "and the wire did do damage: some replica took changed bytes, and was marked"
   (List.exists (fn (clean, marked) => not clean andalso marked) r6);
 
+(* ---- 7 ---- *)
+val _ = say "7 gates: tables for peers, and a three-party handoff";
+val (alice, bob, carol, mallory) = (String.explode "alice", String.explode "bob", String.explode "carol", String.explode "mallory");
+val obj = Local [5] 7 0;
+val body = String.explode "increment";
+(* at Carol: a resident sends Alice a reference to obj *)
+val (gsC1, dA) = (case send_ref [] alice obj of Some (g, (d, others)) => (g, d) | None => ([], Mine 99));
+val _ = check "an export is an index of the table kept for that peer" (dA = Mine 0);
+val atAlice = recv_ref gate0 carol dA;
+val _ = check "the peer holds it as index 0 at Carol" (atAlice = Some (Far carol 0));
+(* at Alice: she sends Bob the reference she holds at Carol *)
+val handoff = send_ref [] bob (Far carol 0);
+val _ = check "a reference to a third peer is handed off: Bob is told where, Carol is asked to hold it for Bob"
+  (case handoff of Some (g, (d, others)) => d = Gift carol 0 andalso others = [(carol, GProvide bob 0 0)] | None => False);
+(* at Bob *)
+val atBob = recv_ref gate0 alice (Gift carol 0);
+val _ = check "Bob holds a gift to collect at Carol" (atBob = Some (FarGift carol alice 0));
+val bobsays = (case gate_out [] carol (FarGift carol alice 0) [] body of Some (g, m :: r) => (case m of (p, e) => e) | _ => GDrop 0 0);
+val _ = check "Bob addresses it by (gifter, number)" (bobsays = GDeliver (Gift alice 0) [] body);
+(* at Carol: Bob is early *)
+val _ = check "Bob arrives before Alice's request: his message waits" (case gate_in gsC1 bob bobsays of (g, r) => r = Wait);
+val (gsC2, r2) = gate_in gsC1 alice (GProvide bob 0 0);
+val _ = check "Alice may give what she was given" (r2 = Done);
+val _ = check "and Bob's message is delivered to the object, exactly the one exported" (case gate_in gsC2 bob bobsays of (g, r) => r = Deliver obj [] body);
+val _ = check "tooth: Bob names Alice's index directly" (case gate_in gsC2 bob (GDeliver (Yours 0) [] body) of (g, r) => r = Refuse);
+val _ = check "tooth: Mallory gives away an index she was never given" (case gate_in gsC2 mallory (GProvide mallory 0 0) of (g, r) => r = Refuse);
+val _ = check "tooth: Mallory presents Bob's gift" (case gate_in gsC2 mallory bobsays of (g, r) => r = Wait);
+val _ = check "tooth: Bob invents a gift from Mallory" (case gate_in gsC2 bob (GDeliver (Gift mallory 0) [] body) of (g, r) => r = Wait);
+val _ = check "tooth: a reference inside a message that names nothing" (case gate_in gsC2 alice (GDeliver (Yours 0) [Yours 4] body) of (g, r) => r = Refuse);
+val gsC3 = sever gsC2 alice;
+val _ = check "Alice cut off: her index names nothing" (case gate_in gsC3 alice (GDeliver (Yours 0) [] body) of (g, r) => r = Refuse);
+val _ = check "what she gave Bob before is Bob's" (case gate_in gsC3 bob bobsays of (g, r) => r = Deliver obj [] body);
+val gsD = (case send_ref gsC1 alice obj of Some (g, (d, others)) => g | None => []);
+val (gsD1, r3) = gate_in gsD alice (GDrop 0 1);
+val _ = check "sent twice, dropped once: still there" (case gate_in gsD1 alice (GDeliver (Yours 0) [] body) of (g, r) => r = Deliver obj [] body);
+val (gsD2, r4) = gate_in gsD1 alice (GDrop 0 1);
+val _ = check "dropped as often as sent: the entry is gone" (case gate_in gsD2 alice (GDeliver (Yours 0) [] body) of (g, r) => r = Refuse);
+
 val _ = say (if !failed = 0 then "nstest: all passed" else "nstest: " ^ Int.toString (!failed) ^ " FAILED");

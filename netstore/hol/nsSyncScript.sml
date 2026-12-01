@@ -38,7 +38,7 @@ Definition le_bytes_def:
 End
 
 Definition rd_le_def:
-  (rd_le 0 cs = 0) ∧
+  (rd_le 0 cs = (0:num)) ∧
   (rd_le (SUC k) cs =
      case cs of
        [] => 0
@@ -194,7 +194,7 @@ End
 Definition have_frames_def:
   (have_frames (k:num) acc [] = if NULL acc then [] else [cmd_send everyone ([CHR 78; CHR 1] ++ acc)]) ∧
   (have_frames k acc (x::xs) =
-     if k = 24 then cmd_send everyone ([CHR 78; CHR 1] ++ acc) :: have_frames 0 [] (x::xs)
+     if k = 24 then cmd_send everyone ([CHR 78; CHR 1] ++ acc) :: have_frames 1 (msg_have x) xs
      else have_frames (k + 1) (acc ++ msg_have x) xs)
 End
 

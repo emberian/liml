@@ -6,7 +6,8 @@ CARGO_TARGET_DIR ?= $(abspath ../machine/target)
 export CARGO_TARGET_DIR
 DERIVE = $(CARGO_TARGET_DIR)/release/res-derive
 RES = ../res
-HOLSRC = $(RES)/hol/resBaseScript.sml hol/nsHashScript.sml hol/nsLogScript.sml hol/nsSyncScript.sml
+HOLSRC = $(RES)/hol/resBaseScript.sml hol/nsHashScript.sml hol/nsLogScript.sml hol/nsSyncScript.sml \
+         hol/nsGateScript.sml
 ARCH := $(shell uname -m | sed 's/arm64/arm8/;s/aarch64/arm8/;s/x86_64/x64/')
 CAKE = $(RES)/build/$(ARCH)/cake
 BASIS = $(RES)/build/$(ARCH)/basis_ffi.o

@@ -1,0 +1,10 @@
+# netstore/hol on a build box.  resBase is res/hol's; nsProof also needs the vat base
+# (deep/hol/node, deep/screenshot/hol/sys) and CakeML's semantics.
+INCLUDES = $(CAKEMLDIR)/misc $(CAKEMLDIR)/basis/pure ../../res/hol \
+           ../../deep/hol/base ../../deep/hol/vat ../../deep/hol/node ../../deep/screenshot/hol/sys \
+           $(CAKEMLDIR)/semantics/ffi $(CAKEMLDIR)/semantics $(CAKEMLDIR)/semantics/proofs \
+           $(CAKEMLDIR)/semantics/alt_semantics $(CAKEMLDIR)/semantics/alt_semantics/proofs
+
+# nsProofTheory.uo is not in `all`: it does not build yet (see its header)
+all: nsHashTheory.uo nsLogTheory.uo nsSyncTheory.uo nsGateTheory.uo
+.PHONY: all
