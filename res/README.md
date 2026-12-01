@@ -66,7 +66,11 @@ Nothing, today. Precisely:
 - The statements are in `hol/resProofScript.sml` and `hol/resTextProofScript.sml` (31 of them, with three codec lemmas in resBaseScript.sml), about the
   definitions that run. Four have a proof script (`rturn_stamps`, `code_holds_nothing`, and two partial);
   none has been checked. The rest are `cheat` with a plan.
-- `res_safe` (type safety) is **known to be false as stated**: the body of an `arm` is not checked
+- (2026-12-01: arms, `Meta.fill` and the other holes found are now checked by the kernel, which types the
+  live object, strands included; see `hol/BUILD-QUEUE.md` for what is implemented, what is stated and what
+  is at risk. `resBase`, `resSyntax`, `resText`, `resCodec` have been through HOL. The lines below
+  describe the statements as first written.)
+- `res_safe` (type safety) **was false as stated**: the body of an `arm` was not checked
   against the frame it is attached to, and `Meta.fill` checks nothing. Both are checker work, queued.
 - Several statements name predicates that are not defined yet (`quiesces`, `logical`, `adds_only`,
   `new_case`, `frame_msg`, `is_install`): they are obligations to write, and HOL would read them as

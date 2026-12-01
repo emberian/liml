@@ -233,5 +233,8 @@ Datatype:
              iprecv : (num list # num) list;
              ibroken : bool;                        (* its cut is not consistent with a peer's *)
              iage : num;                            (* slices the open segment has used *)
-             iearly : mlstring list |>              (* records that came before the rebuild was done *)
+             iearly : mlstring list;                (* records that came before the rebuild was done *)
+             iwant : (num list # num list) list;    (* peers it was told to join that have not yet joined *)
+             inotes : (num list # num) list;        (* notices of forks it was not yet told to join *)
+             isolo : bool |>                        (* it has enacted or dropped alone: it cannot be joined *)
 End

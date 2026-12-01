@@ -1,0 +1,39 @@
+-- Authority and time (LANGUAGE.md section 13.5).  A facet is revoked; the past in which it was
+-- alive is opened; what that past does through it cannot reach the world.
+:load programs/residents.res
+let g = spawn (ok (check (src :> ast list) as gate)) (console)
+let g1 = restrict g.it to Gate tag 41
+ask g1.it.effect("deposited while the facet stood")
+let n = ask g.ctl.history()
+-- revoked, in the present
+ask g1.revoke.revoke()
+ask g1.it.effect("after the revocation")
+-- 1. the vat as it was before the revocation, as a branch: there the facet is alive
+let past = ask g.ctl.fork_at(n)
+let pg1 = ask past.same(g1.it)
+ask (pg1 :> ref Gate).effect("through the revoked facet, in the past")
+let pg = (ask past.same(g.it)) :> ref Gate+GateCtl
+ask pg.waiting()
+-- the gate resident of the branch releases both to the world port: the branch holds them
+ask pg.enact()
+ask past.held()
+ask past.used()
+-- the branch asks to enact.  Its origin answers, against its facet table as it is NOW
+ask past.enact()
+ask g.ctl.faults()
+ask past.branch()
+-- 2. the same moment opened again and used only through authority that still stands
+let past2 = ask g.ctl.fork_at(n)
+let pg2 = (ask past2.same(g.it)) :> ref Gate+GateCtl
+ask pg2.enact()
+ask past2.used()
+ask past2.enact()
+-- 3. a reference into another vat corresponds to nothing in a branch: none is made
+ask past2.same(timer)
+-- 4. revocation after the branch used the facet, before it enacts, also refuses
+let h1 = restrict g.it to Gate tag 42
+let past3 = ask g.ctl.fork()
+ask ((ask past3.same(h1.it)) :> ref Gate).effect("through a facet still alive")
+ask ((ask past3.same(g.it)) :> ref Gate+GateCtl).enact()
+ask h1.revoke.revoke()
+ask past3.enact()

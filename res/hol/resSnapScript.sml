@@ -155,7 +155,8 @@ Definition encode_image_def:
        e_list (λ(a, b). enc_vid a ++ enc_vid b) img.ipeers ++ enc_num img.ifloor ++
        e_list (λ(f, ep). enc_num f ++ enc_num ep) img.iused ++ e_list enc_v img.iopen ++
        e_list e_frame_out img.ispool ++ e_list e_vn img.ipsend ++ e_list e_vn img.iprecv ++
-       e_bool img.ibroken ++ enc_num img.iage ++ e_list enc_str img.iearly)
+       e_bool img.ibroken ++ enc_num img.iage ++ e_list enc_str img.iearly ++
+       e_list (λ(a, b). enc_vid a ++ enc_vid b) img.iwant ++ e_list e_vn img.inotes ++ e_bool img.isolo)
 End
 
 (* ---- reading ---- *)
@@ -479,7 +480,10 @@ Definition decode_image_def:
     let (precv, s28) = d_list d_vn s27 in
     let (broken, s29) = d_bool s28 in
     let (age, s30) = d_num s29 in
-    let (early, s20) = d_list d_str s30 in
+    let (early, s31) = d_list d_str s30 in
+    let (want, s32) = d_list d_vv s31 in
+    let (notes, s33) = d_list d_vn s32 in
+    let (solo, s20) = d_bool s33 in
       if SND s20 ∧ NULL (FST s20) then
         SOME <| ivat := vat; iborn := born; ihold := hold; icol := col; idecls := decls;
                 iobjs := objs; ifacets := facets; irun := runs; ipend := pend; inext := nxt;
@@ -488,6 +492,6 @@ Definition decode_image_def:
                 ifaults := faults; ihist := hist; ibase := base; irep := rep; ialias := alias;
                 ictl := cq; ictln := cn; ipeers := peers; ifloor := floor; iused := used;
                 iopen := opn; ispool := spool; ipsend := psend; iprecv := precv;
-                ibroken := broken; iage := age; iearly := early |>
+                ibroken := broken; iage := age; iearly := early; iwant := want; inotes := notes; isolo := solo |>
       else NONE
 End

@@ -1,0 +1,48 @@
+-- A fork of several vats is one moment of the system (LANGUAGE.md section 13.5): a cut by colour,
+-- references between the forks re-pointed, what was in flight delivered inside, the rest held.
+:load programs/residents.res
+let k = spawn (ok (check (src :> ast list) as keeper)) ()
+let c = spawn (ok (check (src :> ast list) as counter)) ("pad", k.it)
+let b = (new board (console)).it
+tell c.it.attach((restrict b to Surface tag 3).it)
+tell c.it.event(Press {x = 1, y = 0})
+-- capture 1 starts at the keeper first.  The counter, not yet told, asks it: the request is sent
+-- before the counter's part of the cut ends and received after the keeper's has.  It is in flight.
+:mark 1 0.11
+tell c.it.event(Press {x = 1, y = 0})
+:mark 1
+ask c.meta.state()
+(ask c.ctl.cut(1), ask c.ctl.history(), ask k.ctl.cut(1), ask k.ctl.history())
+-- 1. both vats forked at the cut and joined into one branch
+let fc = ask c.ctl.fork_cut(1)
+let fk = ask k.ctl.fork_cut(1)
+let pc = List.hd (ask fc.objects())
+-- before the join, the counter of the cut: it has asked, and no answer is inside its cut
+ask pc.meta.state()
+ask fc.join([(c.ctl, fc), (k.ctl, fk)])
+ask fk.join([(c.ctl, fc), (k.ctl, fk)])
+(ask fc.branch(), ask fk.branch())
+-- the request in flight reached the FORKED keeper, and its answer the forked counter.  The
+-- counter's reference to the keeper, as it leaves the branch, names the keeper of the branch
+ask pc.meta.state()
+-- 2. the branch is its own world: change the forked keeper, press the forked counter
+let pk = List.hd (ask fk.objects())
+ask pk.meta.install([<| on may a = No |>])
+tell (pc.it :> ref View+Sink).event(Press {x = 1, y = 0})
+ask pc.meta.state()
+-- the present did not hear of it, and its keeper still says yes
+tell c.it.event(Press {x = 1, y = 0})
+ask c.meta.state()
+-- 3. what the branch would show on the board (a vat outside it) is held at its gate, and leaves
+--    when every vat of the branch has been checked against its origin
+ask fc.held()
+ask fc.enact()
+-- 4. two pasts that are not one moment: the counter now, the keeper before it had sent anything
+let fc2 = ask c.ctl.fork()
+let fk2 = ask k.ctl.fork_at(1)
+ask fc2.join([(c.ctl, fc2), (k.ctl, fk2)])
+ask fk2.join([(c.ctl, fc2), (k.ctl, fk2)])
+ask fc2.branch()
+ask fc2.faults()
+ask fc2.enact()
+:sound

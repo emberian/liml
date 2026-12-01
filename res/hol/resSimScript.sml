@@ -65,12 +65,26 @@ Definition sys_run_def:
   (sys_run (SUC k) s = if NULL s.squeue then s else sys_run k (sys_step s))
 End
 
-(* the world sends a message to facet f of vat d *)
-Definition world_msg_def:
-  world_msg s d (f:num) sel arg =
+(* the world sends a message of colour col to facet f of vat d *)
+Definition world_col_msg_def:
+  world_col_msg s d (col:num) (f:num) sel arg =
     let n = (case ALOOKUP s.swstream d of SOME x => x | NONE => 0) in
-    let frame = stamp 0 (d, implode (enc_num n ++ enc_num 0 ++ enc_num 1 ++ enc_msg f 0 sel arg NONE)) in
+    let frame = stamp col (d, implode (enc_num n ++ enc_num 0 ++ enc_num 1 ++ enc_msg f 0 sel arg NONE)) in
       sys_emit [] (s with swstream := aupd d (n + 1) s.swstream) frame
+End
+
+Definition world_msg_def:
+  world_msg s d (f:num) sel arg = world_col_msg s d 0 f sel arg
+End
+
+(* The world starts capture k at vat d (vatMarker: "the outside world injecting one message of
+   colour k to each vat").  The colour is in the frame; the message itself does nothing. *)
+Definition world_mark_def:
+  world_mark s d (k:num) = world_col_msg s d k 0 «mark» (VInt (n2i k))
+End
+
+Definition world_mark_all_def:
+  world_mark_all s (k:num) = FOLDL (λs1 (v, img). world_mark s1 v k) s s.svats
 End
 
 (* a device of the world raises an event at vat d (machine/: record kind 2) *)

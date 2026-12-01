@@ -64,6 +64,9 @@ demo: build/ressim
 	build/ressim programs/system.res listener < programs/demo.txt
 	build/ressim programs/system.res listener < programs/reflect.txt
 	build/ressim programs/system.res listener < programs/store.txt
+	build/ressim programs/system.res listener < programs/typed.txt
+	build/ressim programs/system.res listener < programs/authority.txt
+	build/ressim programs/system.res listener < programs/branch.txt
 
 .PHONY: demo
 

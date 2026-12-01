@@ -86,6 +86,15 @@ program is a vat of the one compiled program on both instruction sets; `Eval` is
 theorems that would close this item (T1(b), T2) and the general forms of O11 (T4), O24 (T2), O25 (T5, T6),
 with capability safety (T3). First step that narrows the item: the widened base and `rturn` with T1(a).
 
+**State of the resident language's metatheory (2026-12-01).** `res/hol` runs (derived) with: typing of live
+configurations (arms, filled holes, upgrades are checked against the suspended strands they touch); authority
+checked when an effect leaves a branch, against the origin's present facet table; forks of several vats
+joined on a colour cut. `resBase`, `resSyntax`, `resText`, `resCodec` have built in HOL; the rest has not, and
+no theorem about the new definitions is written in HOL. Still open here: the declarative type system and
+`res_safe`; the enactment and confinement theorems; the source machine `sstep` and T1(b), T6 (T6 is false as
+stated: true only up to renaming of allocated numbers); the `res/hol`-`desk/hol` include loop that stops the
+box build. Exact list: `res/hol/BUILD-QUEUE.md`.
+
 ## O3. One object language
 Status: open
 

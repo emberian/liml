@@ -7,6 +7,8 @@
        :tick N         a clock event (device 3) carrying N
        :snap           capture every vat, decode each capture, compare, and continue from the decoded images
        :vats           the vats and how many records each has consumed
+       :mark K [VAT]   the outside world starts capture K: a message of colour K to every vat, or to one
+       :sound          image_errs of every vat: is every object, field, mailbox and strand typed
        :roundtrip FILE parse FILE, print it, parse the print: the same tree? *)
 
 fun read_file f =
@@ -73,6 +75,18 @@ fun command s line =
   if starts ":load " line then settle (world_event s [0] 8 2 (read_file (after ":load " line)))
   else if starts ":tick" line then
     settle (world_event s [0] 3 1 (int_to_str (num_of line)))
+  else if starts ":mark " line then
+    (* ":mark K" colours every vat; ":mark K 0.11" one vat *)
+    (case List.filter (fn w => w <> "") (String.tokens (fn c => c = #" ") (after ":mark " line)) of
+       [k] => settle (world_mark_all s (num_of k))
+     | [k, v] => settle (world_mark s (List.map num_of (String.tokens (fn c => c = #".") v)) (num_of k))
+     | _ => s)
+  else if line = ":sound" then
+    (List.app (fn (v, img) =>
+                 case image_errs img of
+                   [] => TextIO.print ("  vat " ^ show_vid v ^ ": typed\n")
+                 | es => List.app (fn e => TextIO.print ("  vat " ^ show_vid v ^ ": NOT TYPED: " ^ e ^ "\n")) es)
+              (sys_svats s); s)
   else if line = ":snap" then snap s
   else if line = ":vats" then
     (List.app (fn (v, img) => TextIO.print ("  vat " ^ show_vid v ^ ": " ^ Int.toString (image_iturn img) ^

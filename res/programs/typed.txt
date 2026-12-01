@@ -1,0 +1,36 @@
+-- Type safety where code meets a running image: arms, holes, initialisers (LANGUAGE.md section 4).
+:load programs/residents.res
+let k = spawn (ok (check (src :> ast list) as keeper)) ()
+let c = spawn (ok (check (src :> ast list) as counter)) ("pad", k.it)
+let b = (new board (console)).it
+tell c.it.attach((restrict b to Surface tag 3).it)
+-- the keeper's reply type grows; the counter's strand is parked on a By it cannot read
+ask k.meta.install([<| datatype verdict += By of int |>, <| on may a = case a of Add => By 2 | Reset => Yes |>])
+tell c.it.event(Press {x = 1, y = 0})
+ask c.meta.pending()
+-- 1. an arm whose body is not typed is refused
+ask c.meta.install([<| datatype verdict += By of int |>, <| arm event#1 By m = n := note ^ "x" |>])
+-- 2. an arm that IS typed in the handler as this upgrade rewrites it (there `a` is a string),
+--    and is not typed in the frame of the strand that waits (there `a` is an action)
+ask c.meta.install([<| datatype verdict += By of int |>, <| on event ev = let a = "pressed" in (case ask keeper.may(Add) of Yes => note := a | No => ()) |>, <| arm event#1 By m = note := a |>])
+ask c.meta.state()
+-- the arm that is typed in both is accepted, and the parked reply is delivered to it
+ask c.meta.install([<| datatype verdict += By of int |>, <| arm event#1 By m = (n := n + m; note := "  by " ^ Int.toString m) |>])
+ask c.meta.state()
+-- 3. a hole is typed: what fills it is checked where it stands, against the strand parked there
+:load programs/typed.res
+let q = spawn (ok (check (src :> ast list) as calc)) ()
+tell q.it.go(5)
+ask q.meta.pending()
+ask q.meta.fill("step", <| "seven" |>)
+ask q.meta.fill("step", <| note |>)
+ask q.meta.fill("step", <| x * 2 |>)
+ask q.it.sum()
+-- 4. an object whose state cannot be made is dead, not half made
+let z = spawn (ok (check (src :> ast list) as stillborn)) ()
+ask z.it.sum()
+-- 5. a closure names the fields of the object that made it: it cannot be handed to another object
+check [<| object taker (f : int -> int) : Any = { } |>] as taker
+-- 6. every vat, asked whether everything in it is typed (the invariant of res_safe, computed)
+ask c.ctl.sound()
+:sound

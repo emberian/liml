@@ -403,15 +403,15 @@ End
 
 (* a fork of this vat as it was after its first n records: a fresh vat id is sent the snapshot the
    history starts from, the first n records, and `go`.  The fork is born a branch: what it would
-   send out of itself is held.  `keep`: it is to be joined with forks of other vats, so it keeps
-   what the rebuilt history sent them (go is frame 6 instead of 4).  The reply is the fork's
-   control reference. *)
+   send out of itself is held.  It keeps what the rebuilt history sent other vats (ispool) until
+   it is joined with forks of them, or enacts or drops alone.  The reply is the fork's control
+   reference. *)
 Definition fork_at_def:
-  fork_at img (n:num) keep =
+  fork_at img (n:num) =
     let child = img.ivat ++ [img.inext] in
     let base = (if img.ibase = «» then [] else [CHR 5 :: explode img.ibase]) in
     let recs = MAP (λr. CHR 3 :: explode r) (TAKE n (REVERSE img.ihist)) in
-    let go = [CHR (if keep then 6 else 4) :: (enc_vid child ++ enc_vid img.ivat)] in
+    let go = [CHR 4 :: (enc_vid child ++ enc_vid img.ivat)] in
       (raw_frames (img with inext := img.inext + 1) child 0 (base ++ recs ++ go),
        VRef child 0 0 «Ctl»)
 End
@@ -523,48 +523,65 @@ Definition seen_from_def:
   seen_from tbl (v : num list) = case ALOOKUP tbl v of SOME (n:num) => n | NONE => 0
 End
 
-(* The fork learns its peers (origin, fork).  The link to each peer continues the link its
-   origin had with the peer's origin; everything the rebuilt history had sent a peer's origin
-   is sent to the peer again (link_in drops what the peer's past had consumed: what remains is
-   exactly the messages in flight across the cut); what it has held for a peer's origin since
-   it went live is sent; and each peer is told how much this side's past had sent it, as a
-   notice (frame kind 7), so that a cut that is not consistent is found (`notice`). *)
-Definition join_branch_def:
-  join_branch img ps =
-    let img1 = (img with <| ipeers := ps;
-                            isend := FOLDL (λt (o, w). aupd w (seen_from img.ipsend o) t) img.isend ps;
-                            irecv := FOLDL (λt (o, w). aupd w (seen_from img.iprecv o) t) img.irecv ps;
-                            ispool := [];
-                            iheld := FILTER (λ(d, b). ¬IS_SOME (ALOOKUP ps d)) img.iheld |>) in
-    let img2 = FOLDL (λi (d, b). case ALOOKUP ps d of SOME w => out_frame i w b | NONE => i)
-                     img1 (REVERSE img.ispool) in
-    let img3 = FOLDL (λi (d, b). case ALOOKUP ps d of SOME w => emit_remote i w (explode b) | NONE => i)
-                     img2 img.iheld in
-      FOLDL (λi (o, w).
-               out_frame i w (implode (enc_num (seen_from img.ipsend o) ++ enc_num 0 ++ enc_num 0 ++
-                                       CHR 7 :: enc_vid img.ialias)))
-            img3 ps
+(* Joining is by a notice from each side (a frame of kind 7, read by the kernel, never by a
+   program).  `join` records the peers this fork is to have (iwant) and tells each how many
+   messages this side's past had sent its origin.  A peer becomes a vat of the branch here
+   (ipeers) when ITS notice arrives, which it sends once it has joined; so nothing is sent to
+   a fork that does not yet know the sender.
+
+   greet: the peer w, a fork of o, has joined, and its past had sent this vat's origin `sent`
+   messages.
+   - If this vat's past had received more than that, the two pasts are not one moment of the
+     system (vatCut.cut_inconsistent): the branch is broken and will never enact.
+   - The link to w continues the link the origins had.
+   - Everything the rebuilt history had sent o is sent to w again.  link_in at w drops what
+     w's past had consumed, so what w receives is exactly the messages in flight across the cut.
+   - What this fork has held for o since it went live is sent to w. *)
+Definition greet_def:
+  greet img o w (sent:num) =
+    let img1 = (img with <| ipeers := img.ipeers ++ [(o, w)];
+                            iwant := FILTER (λ(o1, w1). w1 ≠ w) img.iwant;
+                            isend := aupd w (seen_from img.ipsend o) img.isend;
+                            irecv := aupd w (seen_from img.iprecv o) img.irecv;
+                            ispool := FILTER (λ(d, b). d ≠ o) img.ispool;
+                            iheld := FILTER (λ(d, b). d ≠ o) img.iheld |>) in
+    let img2 = (if sent < seen_from img.iprecv o then
+                  fault (img1 with ibroken := T)
+                        (concat [«inconsistent cut: this vat had received »;
+                                 num_to_str (seen_from img.iprecv o); « messages from »; show_vid o;
+                                 «, which had sent it »; num_to_str sent])
+                else img1) in
+    let img3 = FOLDL (λi (d, b). if d = o then out_frame i w b else i) img2 (REVERSE img.ispool) in
+      FOLDL (λi (d, b). if d = o then emit_remote i w (explode b) else i) img3 img.iheld
 End
 
-(* A peer's notice: its past had sent this vat's origin `sent` messages.  If this vat's past
-   had already received more, the two pasts are not one moment of the system
-   (vatCut.cut_inconsistent): the branch is broken and will never enact. *)
+(* the notices that came before this fork was told whom to join *)
+Definition greet_all_def:
+  (greet_all img [] = img) ∧
+  (greet_all img ((w, sent)::r) =
+     greet_all
+       (case FILTER (λ(o1, w1). w1 = w) img.iwant of
+          ((o, w2)::x) => greet (img with inotes := FILTER (λ(w3, s3). w3 ≠ w) img.inotes) o w sent
+        | [] => img)
+       r)
+End
+
+Definition join_branch_def:
+  join_branch img ps =
+    let img1 = FOLDL (λi (o, w).
+                        out_frame i w (implode (enc_num (seen_from img.ipsend o) ++ enc_num 0 ++
+                                                enc_num 0 ++ [CHR 7])))
+                     (img with iwant := ps) ps in
+      greet_all img1 img1.inotes
+End
+
 Definition notice_def:
-  notice img (sent:num) payload =
+  notice img sender (sent:num) payload =
     case payload of
       [] => img
     | (k::r) =>
-        if ORD k ≠ 7 then img
-        else
-          (case dec_vid r of
-             NONE => img
-           | SOME (o, r2) =>
-               if is_branch img ∧ sent < seen_from img.iprecv o then
-                 fault (img with ibroken := T)
-                       (concat [«inconsistent cut: this vat had received »;
-                                num_to_str (seen_from img.iprecv o); « messages from »; show_vid o;
-                                «, which had sent it »; num_to_str sent])
-               else img)
+        if ORD k ≠ 7 ∨ ¬is_branch img then img
+        else greet_all (img with inotes := img.inotes ++ [(sender, sent)]) [(sender, sent)]
 End
 
 (* ---- the gate: effects of a branch leave through its origin (LANGUAGE.md 13.5) ---- *)
@@ -745,10 +762,12 @@ Definition ctl_def:
             it first), which answers the request *)
          (if img.ibroken then
             refuse img slot (VCon «Raised» [VStr «enact refused: the cut of this branch is not consistent»])
+          else if ¬NULL img.iwant then
+            refuse img slot (VCon «Raised» [VStr «enact refused: a vat of this branch has not joined»])
           else
             (let uses = vlist (MAP (λ(f, ep). VTup [VInt (n2i f); VInt (n2i ep)]) img.iused) in
              let effs = vlist (MAP (λ(d, b). VTup [VStr (implode (enc_vid d)); VStr b]) img.iheld) in
-             let img1 = (img with <| iheld := [];
+             let img1 = (img with <| iheld := []; ispool := []; isolo := NULL img.ipeers;
                                      iopen := (case slot of
                                                  NONE => img.iopen
                                                | SOME s => FILTER (λx. x ≠ s) img.iopen) |>) in
@@ -762,7 +781,9 @@ Definition ctl_def:
                       (img with <| iheld := []; ispec := F |>) img.iheld)
                slot (VInt (n2i (LENGTH img.iheld))))
     else if sel = «drop» then
-      reply (img with <| iheld := []; ispec := is_branch img |>) slot (VInt (n2i (LENGTH img.iheld)))
+      reply (img with <| iheld := []; ispec := is_branch img; ispool := [];
+                         isolo := (is_branch img ∧ NULL img.ipeers) |>)
+            slot (VInt (n2i (LENGTH img.iheld)))
     else if sel = «cut» then
       (case arg of
          VInt k => reply img slot (VInt (n2i (cut_len (i2n k) (REVERSE img.ihist))))
@@ -770,20 +791,17 @@ Definition ctl_def:
     else if sel = «fork_cut» then
       (case arg of
          VInt k =>
-           (let (img1, v) = fork_at img (cut_len (i2n k) (REVERSE img.ihist)) T in reply img1 slot v)
+           (let (img1, v) = fork_at img (cut_len (i2n k) (REVERSE img.ihist)) in reply img1 slot v)
        | _ => refuse img slot (VCon «BadArg» []))
     else if sel = «join» then
-      (if ¬is_branch img ∨ ¬NULL img.ipeers then refuse img slot (VCon «NotAllowed» [])
+      (* once: and not after it has enacted or dropped alone (what was in flight is gone) *)
+      (if ¬is_branch img ∨ img.isolo ∨ ¬NULL img.ipeers ∨ ¬NULL img.iwant then
+         refuse img slot (VCon «NotAllowed» [])
        else
          (case join_pairs (list_of_v arg) of
             NONE => refuse img slot (VCon «BadArg» [])
           | SOME ps =>
-              (let img1 = join_branch img (FILTER (λ(o, w). o ≠ img.ialias ∧ w ≠ img.ivat) ps) in
-               (* what the peers had sent that waited for this side to know them *)
-               let img2 = FOLDL (λi (o, w).
-                                   let (i1, ms) = release (LENGTH i.iwhole + 1) i w [] in
-                                     FOLDL (deliver i1.ivat) i1 ms) img1 img1.ipeers in
-                 reply img2 slot vunit)))
+              reply (join_branch img (FILTER (λ(o, w). o ≠ img.ialias ∧ w ≠ img.ivat) ps)) slot vunit))
     else if sel = «sound» then reply img slot (vlist (MAP VStr (image_errs img)))
     else if sel = «used» then
       reply img slot (vlist (MAP (λ(f, ep). VTup [VInt (n2i f); VInt (n2i ep)]) img.iused))
@@ -812,11 +830,11 @@ Definition ctl_def:
        | _ => refuse img slot (VCon «BadArg» []))
     else if sel = «fork_at» then
       (case arg of
-         VInt i => (let (img1, v) = fork_at img (MIN (i2n i) (LENGTH img.ihist)) F in reply img1 slot v)
+         VInt i => (let (img1, v) = fork_at img (MIN (i2n i) (LENGTH img.ihist)) in reply img1 slot v)
        | _ => refuse img slot (VCon «BadArg» []))
     else if sel = «fork» then
       (* as it was before the record that carries this request *)
-      (let (img1, v) = fork_at img (nsub (LENGTH img.ihist) 1) F in reply img1 slot v)
+      (let (img1, v) = fork_at img (nsub (LENGTH img.ihist) 1) in reply img1 slot v)
     else if sel = «same» then
       (* the reference in this branch that corresponds to one into a vat it was forked from.
          A reference into any other vat corresponds to nothing here. *)
@@ -1433,7 +1451,7 @@ Definition consume_def:
                          (case dec_nums 4 r4 of
                             SOME ([col; stream; part; parts], payload) =>
                               (let img1 = (img with <| icol := MAX img.icol col; ivat := dest |>) in
-                                 if parts = 0 then notice img1 stream payload
+                                 if parts = 0 then notice img1 sender stream payload
                                  else
                                    (let (img2, ms) = link_in img1 sender stream part parts (implode payload) in
                                       FOLDL (deliver dest) img2 ms))
@@ -1488,7 +1506,7 @@ Definition ctl_frame_def:
                      | SOME (dest, r4) =>
                          (case dec_nums 4 r4 of
                             SOME ([col; stream; part; parts], payload) =>
-                              (* 3 a record, 4 and 6 go, 5 a snapshot; 7 is a notice to a live vat *)
+                              (* 3 a record, 4 go, 5 a snapshot; 7 is a notice to a live vat *)
                               if parts = 0 ∧ (case payload of [] => F | (k::x) => ORD k ≠ 7) then
                                 SOME (stream, payload)
                               else NONE
@@ -1498,14 +1516,14 @@ End
 (* the rebuilt image becomes a live vat under its own id: a branch of `old`, with a fresh link
    and a history that starts here *)
 Definition go_live_def:
-  go_live img new old keep =
+  go_live img new old =
     let img1 = (img with <| irep := F; ivat := new; ialias := old; ispec := T;
                             ipsend := img.isend; iprecv := img.irecv; isend := [];
                             irecv := []; iparts := []; iwhole := []; iout := []; ipoked := F;
                             ihist := []; ibase := «»; ictl := []; ictln := 0;
-                            ipeers := []; ifloor := img.inext; iused := []; iopen := [];
-                            iheld := []; ibroken := F;
-                            ispool := (if keep then img.ispool else []) |>) in
+                            ipeers := []; iwant := []; inotes := []; ifloor := img.inext;
+                            iused := []; iopen := [];
+                            iheld := []; ibroken := F; isolo := F |>) in
       (img1 with ibase := encode_image img1)
 End
 
@@ -1524,13 +1542,13 @@ Definition apply_ctl_def:
              emitted to other vats is kept, for a join *)
           (let (img1, fs) = turn_raw (img with ihist := implode bytes :: img.ihist) (implode bytes) in
              (img1 with ispool := REVERSE (FILTER (λ(d, b). ¬NULL d ∧ d ≠ img1.ivat) fs) ++ img1.ispool))
-        else if ORD k = 4 ∨ ORD k = 6 then
+        else if ORD k = 4 then
           (case dec_vid bytes of
              NONE => img
            | SOME (new, r) =>
                (case dec_vid r of
                   NONE => img
-                | SOME (old, r2) => go_live img new old (ORD k = 6)))
+                | SOME (old, r2) => go_live img new old))
         else img
 End
 
@@ -1554,7 +1572,7 @@ Definition rinit_def:
        ispec := F; iheld := []; ipoked := F; ilocal := []; iout := []; iturn := 0;
        ifaults := []; ihist := []; ibase := «»; irep := F; ialias := []; ictl := []; ictln := 0;
        ipeers := []; ifloor := 0; iused := []; iopen := []; ispool := []; ipsend := []; iprecv := [];
-       ibroken := F; iage := 0; iearly := [] |>
+       ibroken := F; iage := 0; iearly := []; iwant := []; inotes := []; isolo := F |>
 End
 
 (* a record of a live vat: kept in its history, then given to `turn` *)
