@@ -167,6 +167,7 @@ End
 
 Datatype:
   fk = KObj | KMeta | KSlot num | KRev num | KCtl
+     | KKern                           (* the kernel's own door: no value ever names it *)
 End
 
 Datatype:
@@ -179,7 +180,10 @@ Datatype:
              flive : bool;
              fparent : num option;
              fonce : bool;
-             fiface : mlstring |>
+             fiface : mlstring;
+             fgone : bool |>                    (* revoked: by its revoker, an ancestor's, or the
+                                                   death of its object.  Never cleared.  A one-shot
+                                                   facet that was used is not live and not gone. *)
 End
 
 Datatype:
@@ -216,5 +220,18 @@ Datatype:
              irep : bool;                           (* being rebuilt from a history: not yet live *)
              ialias : num list;                     (* the vat this one is a fork of; [] if none *)
              ictl : (num # mlstring) list;          (* rebuild frames waiting for their turn *)
-             ictln : num |>
+             ictln : num;
+             (* a branch (ialias is not []): section 13 of LANGUAGE.md *)
+             ipeers : (num list # num list) list;   (* the other vats of the branch: origin, fork *)
+             ifloor : num;                          (* inext when it went live: smaller numbers are inherited *)
+             iused : (num # num) list;              (* inherited facets (number, epoch) messages came through
+                                                       since it went live *)
+             iopen : rv list;                       (* reply slots of requests made of it from outside the branch *)
+             ispool : (num list # mlstring) list;   (* what the rebuilt history sent to other vats, latest first:
+                                                       kept until the branch is joined *)
+             ipsend : (num list # num) list;        (* isend and irecv as inherited from the origin *)
+             iprecv : (num list # num) list;
+             ibroken : bool;                        (* its cut is not consistent with a peer's *)
+             iage : num;                            (* slices the open segment has used *)
+             iearly : mlstring list |>              (* records that came before the rebuild was done *)
 End

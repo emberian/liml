@@ -10,7 +10,7 @@ Theory resCodec
 Ancestors
   mlstring integer resBase resSyntax resText
 Libs
-  preamble
+  preamble resTermLib
 
 Definition enc_v_def:
   (enc_v (VInt i) = CHR 0 :: (if ilt i 0 then CHR 1 else CHR 0) :: enc_num (i2n i)) ∧
@@ -157,6 +157,8 @@ Definition dec_v_def:
                  (case dec_fs k (nsub n 1) r2 of
                     NONE => NONE
                   | SOME (fs, r3) => SOME ((nm, v)::fs, r3)))))
+Termination
+  fuel_tac
 End
 
 Definition dfuel_def:

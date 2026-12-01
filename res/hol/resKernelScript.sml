@@ -40,25 +40,105 @@ Definition emit_remote_def:
       emit_parts (img with isend := aupd vat (s + 1) img.isend) vat s 0 (LENGTH cs) cs
 End
 
-(* the only way a message leaves a strand or the kernel *)
+(* ---- branches (LANGUAGE.md section 13.5) ---- *)
+
+(* A branch is a vat forked from another (ialias, its origin), alone or joined with the forks
+   of other vats (ipeers).  It stays a branch for ever. *)
+Definition is_branch_def:
+  is_branch img ⇔ ¬NULL img.ialias
+End
+
+(* What a vat id means inside a branch: the origin of this vat is this vat, and the origin of
+   a peer is the peer.  This is the re-pointing of references between the vats of a branch;
+   values keep the ids they had. *)
+Definition repoint_def:
+  repoint img vat =
+    if ¬is_branch img then vat
+    else if vat = img.ialias then img.ivat
+    else (case ALOOKUP img.ipeers vat of SOME w => w | NONE => vat)
+End
+
+Definition in_branch_def:
+  in_branch img vat ⇔ vat = img.ivat ∨ MEM vat (MAP SND img.ipeers)
+End
+
+(* a value that leaves a branch names the branch.s vats, not the vats they were forked from *)
+Definition export_v_def:
+  (export_v img (VInt i) = VInt i) ∧
+  (export_v img (VStr s) = VStr s) ∧
+  (export_v img (VCon c vs) = VCon c (export_vs img vs)) ∧
+  (export_v img (VTup vs) = VTup (export_vs img vs)) ∧
+  (export_v img (VRec fs) = VRec (export_fs img fs)) ∧
+  (export_v img (VClo env p b) = VClo env p b) ∧
+  (export_v img (VFn f vs) = VFn f vs) ∧
+  (export_v img (VRef vat f ep ifc) = VRef (repoint img vat) f ep ifc) ∧
+  (export_v img (VSel i m) = VSel i m) ∧
+  (export_v img (VAst e) = VAst e) ∧
+  (export_v img (VCode cls ds) = VCode cls ds) ∧
+  (export_vs img [] = []) ∧
+  (export_vs img (v::vs) = export_v img v :: export_vs img vs) ∧
+  (export_fs img [] = []) ∧
+  (export_fs img ((n, v)::fs) = (n, export_v img v) :: export_fs img fs)
+End
+
+Definition export_slot_def:
+  export_slot img slot = case slot of NONE => NONE | SOME s => SOME (export_v img s)
+End
+
+(* What a device command does to the world, as the machine classes it (design/MACHINE.md
+   section 13): the store's writes, the parameter memory, the network, the serial line, the
+   infrared port and the logs are EFFECTS.  The screen, the clock and the sound are the vat's
+   own view, and a question is asked for real: a branch has those of its own. *)
+Definition world_effect_def:
+  world_effect (p:num) (op:num) ⇔
+    (p = 5 ∧ (op = 1 ∨ op = 2 ∨ op = 5)) ∨ p = 6 ∨ p = 7 ∨ p = 8 ∨ p = 9 ∨ p = 10
+End
+
+Definition first_op_def:
+  first_op b = if strlen b = 0 then 0 else ORD (strsub b 0)
+End
+
+(* The only way a message leaves a strand or the kernel.
+
+   In a branch: a message to a vat of the branch is sent to it; the answer to a question that
+   was put to the branch from outside goes back to whoever asked; everything else, to the world
+   or to a vat outside the branch, is an effect and is HELD at the gate (iheld), as the message
+   it is.  Nothing held leaves except through `enact`, by way of the origin vat (kern «admit»). *)
 Definition send_def:
   send img m =
     case m of
       Msg t sel arg slot =>
         (case t of
-           VRef vat f ep ifc =>
-             if vat = img.ivat ∨ (¬NULL img.ialias ∧ vat = img.ialias) then
-               (img with ilocal := img.ilocal ++ [m])
-             else if NULL vat then
-               (* a device of the outside world: port f, the bytes of the command *)
-               (case arg of
-                  VStr b => out_frame img [] (implode (CHR (f MOD 256) :: explode b))
-                | _ => img)
-             else if img.ispec ∧ ¬NULL img.ialias ∧ sel ≠ «resolve» ∧ sel ≠ «refuse» then
-               (* a fork answers who asks it and keeps everything else it would send *)
-               (img with iheld := img.iheld ++ [(vat, implode (enc_msg f ep sel arg slot))])
-             else emit_remote img vat (enc_msg f ep sel arg slot)
+           VRef vat0 f ep ifc =>
+             (let vat = repoint img vat0 in
+                if vat = img.ivat then (img with ilocal := img.ilocal ++ [m])
+                else if is_branch img ∧ NULL vat ∧
+                        (case arg of VStr b => ¬world_effect f (first_op b) | _ => F) then
+                  (* the branch's own screen, clock and sound, and its questions *)
+                  (case arg of
+                     VStr b => out_frame img [] (implode (CHR (f MOD 256) :: explode b))
+                   | _ => img)
+                else if is_branch img then
+                  (if in_branch img vat then emit_remote img vat (enc_msg f ep sel arg slot)
+                   else if (sel = «resolve» ∨ sel = «refuse») ∧ MEM t img.iopen then
+                     emit_remote (img with iopen := FILTER (λs. s ≠ t) img.iopen) vat
+                                 (enc_msg f ep sel (export_v img arg) NONE)
+                   else
+                     (img with iheld := img.iheld ++
+                        [(vat, implode (enc_msg f ep sel (export_v img arg) (export_slot img slot)))]))
+                else if NULL vat then
+                  (* a device of the outside world: port f, the bytes of the command *)
+                  (case arg of
+                     VStr b => out_frame img [] (implode (CHR (f MOD 256) :: explode b))
+                   | _ => img)
+                else emit_remote img vat (enc_msg f ep sel arg slot))
          | _ => img)
+End
+
+(* a message of the kernel to the kernel of another vat: to its door, facet 1, which no value
+   names.  Not an effect: it carries the bookkeeping of forks, and is never held. *)
+Definition kern_send_def:
+  kern_send img vat sel arg slot = emit_remote img vat (enc_msg 1 0 sel arg slot)
 End
 
 Definition refuse_def:
@@ -109,6 +189,43 @@ Definition abort_def:
     | SOME o => set_obj st.sobj (o with obusy := F) img
 End
 
+(* ---- the end of an object ---- *)
+
+Definition sever_slots_def:
+  (sever_slots img (n:num) [] = (img, [])) ∧
+  (sever_slots img n ((q, pd)::r) =
+     if (pend_strand pd).sobj = n then
+       sever_slots (refuse img (pend_strand pd).sslot (VCon «Severed» [])) n r
+     else (let (img1, ps) = sever_slots img n r in (img1, (q, pd) :: ps)))
+End
+
+Definition refuse_box_def:
+  (refuse_box img [] = img) ∧
+  (refuse_box img (b::r) =
+     case b of
+       BCall f sel arg slot => refuse_box (refuse img slot dead) r
+     | _ => refuse_box img r)
+End
+
+(* the facets of a dead object are revoked: gone, not merely used *)
+Definition kill_facets_def:
+  (kill_facets (n:num) [] = []) ∧
+  (kill_facets n ((k, fc)::r) =
+     (k, (if fc.fobj = n ∧ fc.fkd ≠ KCtl ∧ fc.fkd ≠ KKern then (fc with <| flive := F; fgone := T |>)
+          else fc)) :: kill_facets n r)
+End
+
+Definition kill_obj_def:
+  kill_obj img (n:num) =
+    case ALOOKUP img.iobjs n of
+      NONE => img
+    | SOME o =>
+        (let (img1, ps) = sever_slots img n img.ipend in
+         let img2 = refuse_box img1 o.obox in
+         let o1 = (o with <| olive := F; obox := []; obusy := F |>) in
+           ((set_obj n o1 img2) with <| ipend := ps; ifacets := kill_facets n img2.ifacets |>))
+End
+
 Definition launch_def:
   launch img (n:num) o st =
     ((set_obj n (o with obusy := T) img) with irun := img.irun ++ [st])
@@ -121,7 +238,15 @@ Definition suspend_def:
       VRef vat f ep ifc =>
         (let q = img.inext in
          let slot = VRef img.ivat q 0 «Resolver» in
-         let ty = (case find_sig img.idecls ifc m of SOME (qq, ta1, tr) => tr | NONE => TyC «value» []) in
+         let ty = (if m = «restrict» then
+                     (* what the checker gave the node (NRestrict), whoever answers *)
+                     (case a of
+                        VTup [VStr j; ns; g] => TyRec [(«it», TyRef j); («revoke», TyRef «Revoker»)]
+                      | _ => TyC «value» [])
+                   else
+                     (case find_sig img.idecls ifc m of
+                        SOME (qq, ta1, tr) => tr
+                      | NONE => TyC «value» [])) in
          let fc = ((facet0 st.sobj (KSlot q) «Resolver») with fonce := T) in
          let kept = (st with <| souts := []; sctl := CVal vunit |>) in
          let img1 = (img with <| inext := q + 1;
@@ -141,6 +266,21 @@ Definition fault_def:
   fault img s = (img with ifaults := TAKE 8 (s :: img.ifaults))
 End
 
+(* A segment that raised: nothing it did is kept.  The segment that runs the state
+   initialisers of an object (handler «#init») must end: an object whose initialisers raise,
+   or wait, never has its fields, and is dead. *)
+Definition fail_seg_def:
+  fail_seg img st v =
+    let img1 = (case st.sslot of
+                  NONE => fault (abort img st) (concat [st.shand; «: »; show_v v])
+                | SOME s => refuse (abort img st) (SOME s) (VCon «Raised» [VStr (show_v v)])) in
+      if st.shand = «#init» then kill_obj img1 st.sobj else img1
+End
+
+Definition init_waits_def:
+  init_waits = VCon «Fail» [VStr «a state initialiser cannot wait»]
+End
+
 (* one transition of the strand at the head, and what follows from how it ended *)
 Definition advance_def:
   advance img st =
@@ -149,13 +289,15 @@ Definition advance_def:
         (case stt of
            SRun => (img1 with irun := st1 :: img1.irun)
          | SDone v => reply (commit img1 st1) st1.sslot v
-         | SFail v =>
-             (case st1.sslot of
-                NONE => fault (abort img1 st1) (concat [st1.shand; «: »; show_v v])
-              | SOME s => refuse (abort img1 st1) (SOME s) (VCon «Raised» [VStr (show_v v)]))
-         | SAsk t m a => suspend img1 st1 t m a
-         | SHole h => park img1 st1 (AtHole (st1 with souts := []) h)
-         | SNoArm v => park img1 st1 (NoArm (st1 with souts := []) v))
+         | SFail v => fail_seg img1 st1 v
+         | SAsk t m a =>
+             if st1.shand = «#init» then fail_seg img1 st1 init_waits else suspend img1 st1 t m a
+         | SHole h =>
+             if st1.shand = «#init» then fail_seg img1 st1 init_waits
+             else park img1 st1 (AtHole (st1 with souts := []) h)
+         | SNoArm v =>
+             if st1.shand = «#init» then fail_seg img1 st1 init_waits
+             else park img1 st1 (NoArm (st1 with souts := []) v))
 End
 
 (* ---- facets ---- *)
@@ -167,6 +309,42 @@ Definition kill_facet_def:
     | SOME fc => (img with ifacets := aupd f (fc with flive := F) img.ifacets)
 End
 
+(* The inherited facet a use of facet f in a branch counts against: f itself if the branch
+   was born with it, else the nearest ancestor it was born with (a facet made in the branch by
+   `restrict` carries its parent.s authority), else none (a facet of an object made in the
+   branch has no counterpart in the present). *)
+Definition use_of_def:
+  (use_of 0 tbl (floor:num) (f:num) = NONE) ∧
+  (use_of (SUC k) tbl floor f =
+     case ALOOKUP tbl f of
+       NONE => NONE
+     | SOME fc =>
+         if f < floor then SOME (f, fc.fepoch)
+         else (case fc.fparent of NONE => NONE | SOME p => use_of k tbl floor p))
+End
+
+(* every message a branch accepts is recorded against the facet it came through *)
+Definition note_use_def:
+  note_use img (f:num) fc =
+    if ¬is_branch img ∨ fc.fkd = KCtl ∨ fc.fkd = KKern then img
+    else
+      (case use_of (LENGTH img.ifacets + 1) img.ifacets img.ifloor f of
+         NONE => img
+       | SOME u => if MEM u img.iused then img else (img with iused := u :: img.iused))
+End
+
+(* is the use (facet, epoch) still good in this image: the facet exists, has not been revoked,
+   and has not been rebound since *)
+Definition use_ok_def:
+  use_ok img u =
+    case u of
+      VTup [VInt f; VInt ep] =>
+        (case ALOOKUP img.ifacets (i2n f) of
+           SOME fc => ¬fc.fgone ∧ fc.fepoch = i2n ep
+         | NONE => F)
+    | _ => F
+End
+
 (* revoke: the facets in `gone` and every facet descended from one.  A child's
    number is larger than its parent's and the table is in order of number, so
    one pass finds all descendants. *)
@@ -174,7 +352,7 @@ Definition revoke_l_def:
   (revoke_l gone [] = []) ∧
   (revoke_l gone ((n, fc)::r) =
      if MEM n gone ∨ (case fc.fparent of SOME p => MEM p gone | NONE => F) then
-       (n, (fc with flive := F)) :: revoke_l (n::gone) r
+       (n, (fc with <| flive := F; fgone := T |>)) :: revoke_l (n::gone) r
      else (n, fc) :: revoke_l gone r)
 End
 
@@ -202,7 +380,10 @@ Definition resolve_req_def:
     case ALOOKUP img.ipend q of
       SOME (Waiting st ty lbl) =>
         if sel = «refuse» then
-          box_add (kill_facet img f) st.sobj (BResume q (VCon «Refused» [arg]) T)
+          (* the reason is typed like any value that arrives *)
+          box_add (kill_facet img f) st.sobj
+                  (BResume q (VCon «Refused» [if vcheck img.idecls (TyC «reason» []) arg then arg
+                                              else dead]) T)
         else if vcheck img.idecls ty arg then
           box_add (kill_facet img f) st.sobj (BResume q arg F)
         else if parkable img.idecls ty arg then
@@ -221,16 +402,234 @@ Definition raw_frames_def:
 End
 
 (* a fork of this vat as it was after its first n records: a fresh vat id is sent the snapshot the
-   history starts from, the first n records, and `go`.  The fork is born a branch (its world-bound
-   sends are held).  The reply is the fork's control reference. *)
+   history starts from, the first n records, and `go`.  The fork is born a branch: what it would
+   send out of itself is held.  `keep`: it is to be joined with forks of other vats, so it keeps
+   what the rebuilt history sent them (go is frame 6 instead of 4).  The reply is the fork's
+   control reference. *)
 Definition fork_at_def:
-  fork_at img (n:num) =
+  fork_at img (n:num) keep =
     let child = img.ivat ++ [img.inext] in
     let base = (if img.ibase = «» then [] else [CHR 5 :: explode img.ibase]) in
     let recs = MAP (λr. CHR 3 :: explode r) (TAKE n (REVERSE img.ihist)) in
-    let go = [CHR 4 :: (enc_vid child ++ enc_vid img.ivat)] in
+    let go = [CHR (if keep then 6 else 4) :: (enc_vid child ++ enc_vid img.ivat)] in
       (raw_frames (img with inext := img.inext + 1) child 0 (base ++ recs ++ go),
        VRef child 0 0 «Ctl»)
+End
+
+(* ---- cuts by colour (vatMarker: the cut of colour k is each vat before its first record of
+   colour k or more) ---- *)
+
+(* the colour a record carries *)
+Definition rec_col_def:
+  rec_col cs =
+    case cs of
+      [] => 0
+    | (c::r1) =>
+        if ORD c ≠ 1 then 0
+        else
+          (case dec_vid r1 of
+             NONE => 0
+           | SOME (sender, r2) =>
+               (case dec_num r2 of
+                  NONE => 0
+                | SOME (idx, r3) =>
+                    (case dec_vid r3 of
+                       NONE => 0
+                     | SOME (dest, r4) =>
+                         (case dec_num r4 of
+                            NONE => 0
+                          | SOME (col, r5) => col))))
+End
+
+(* how many records, oldest first, come before the first of colour k or more *)
+Definition cut_len_def:
+  (cut_len (k:num) [] = 0) ∧
+  (cut_len k (r::rs) = if rec_col (explode r) < k then 1 + cut_len k rs else 0)
+End
+
+(* ---- the link: whole messages, in the order each sender sent them ---- *)
+
+Definition have_all_def:
+  (have_all 0 ps ⇔ T) ∧
+  (have_all (SUC k) ps ⇔ IS_SOME (ALOOKUP ps k) ∧ have_all k ps)
+End
+
+Definition join_parts_def:
+  (join_parts 0 ps = []) ∧
+  (join_parts (SUC k) ps =
+     join_parts k ps ++ [case ALOOKUP ps k of SOME s => s | NONE => «»])
+End
+
+Definition release_def:
+  (release 0 img sender acc = (img, REVERSE acc)) ∧
+  (release (SUC k) img sender acc =
+     let s = (case ALOOKUP img.irecv sender of SOME x => x | NONE => 0) in
+       (case ALOOKUP img.iwhole (sender, s) of
+          NONE => (img, REVERSE acc)
+        | SOME w =>
+            release k (img with <| iwhole := adel (sender, s) img.iwhole;
+                                   irecv := aupd sender (s + 1) img.irecv |>) sender (w :: acc)))
+End
+
+(* A frame of a message that was already delivered is ignored.  The transport delivers each
+   frame once, so this happens only when a branch is joined: a peer sends again everything its
+   past had sent, and what this vat's past had consumed is dropped here. *)
+Definition link_in_def:
+  link_in img sender (stream:num) (part:num) (parts:num) payload =
+    if stream < (case ALOOKUP img.irecv sender of SOME x => x | NONE => 0) then (img, [])
+    else
+      (let key = (sender, stream) in
+       let ps = (part, payload) :: (case ALOOKUP img.iparts key of SOME x => x | NONE => []) in
+         if have_all parts ps then
+           (let img1 = (img with <| iparts := adel key img.iparts;
+                                    iwhole := (key, concat (join_parts parts ps)) :: img.iwhole |>) in
+              release (LENGTH img1.iwhole + 1) img1 sender [])
+         else ((img with iparts := aupd key ps img.iparts), []))
+End
+
+(* a whole message from another vat.  In a branch, a question from outside the branch is
+   noted: its answer is the one thing a branch sends out without `enact`. *)
+Definition deliver_def:
+  deliver dest img w =
+    case dec_msg dest (explode w) of
+      SOME m =>
+        (let img1 = (img with ilocal := img.ilocal ++ [m]) in
+           (case m of
+              Msg t sel arg slot =>
+                (case slot of
+                   SOME (VRef v f ep i) =>
+                     if is_branch img ∧ ¬in_branch img (repoint img v) then
+                       (img1 with iopen := VRef v f ep i :: img.iopen)
+                     else img1
+                 | _ => img1)))
+    | NONE => img
+End
+
+(* ---- joining forks into one branch ---- *)
+
+Definition join_pairs_def:
+  (join_pairs [] = SOME []) ∧
+  (join_pairs (v::vs) =
+     case v of
+       VTup [VRef o1 f1 e1 i1; VRef o2 f2 e2 i2] =>
+         (* each is the control facet of a vat: holding it is authority over all of that vat *)
+         if f1 = 0 ∧ f2 = 0 then
+           (case join_pairs vs of NONE => NONE | SOME r => SOME ((o1, o2) :: r))
+         else NONE
+     | _ => NONE)
+End
+
+Definition seen_from_def:
+  seen_from tbl (v : num list) = case ALOOKUP tbl v of SOME (n:num) => n | NONE => 0
+End
+
+(* The fork learns its peers (origin, fork).  The link to each peer continues the link its
+   origin had with the peer's origin; everything the rebuilt history had sent a peer's origin
+   is sent to the peer again (link_in drops what the peer's past had consumed: what remains is
+   exactly the messages in flight across the cut); what it has held for a peer's origin since
+   it went live is sent; and each peer is told how much this side's past had sent it, as a
+   notice (frame kind 7), so that a cut that is not consistent is found (`notice`). *)
+Definition join_branch_def:
+  join_branch img ps =
+    let img1 = (img with <| ipeers := ps;
+                            isend := FOLDL (λt (o, w). aupd w (seen_from img.ipsend o) t) img.isend ps;
+                            irecv := FOLDL (λt (o, w). aupd w (seen_from img.iprecv o) t) img.irecv ps;
+                            ispool := [];
+                            iheld := FILTER (λ(d, b). ¬IS_SOME (ALOOKUP ps d)) img.iheld |>) in
+    let img2 = FOLDL (λi (d, b). case ALOOKUP ps d of SOME w => out_frame i w b | NONE => i)
+                     img1 (REVERSE img.ispool) in
+    let img3 = FOLDL (λi (d, b). case ALOOKUP ps d of SOME w => emit_remote i w (explode b) | NONE => i)
+                     img2 img.iheld in
+      FOLDL (λi (o, w).
+               out_frame i w (implode (enc_num (seen_from img.ipsend o) ++ enc_num 0 ++ enc_num 0 ++
+                                       CHR 7 :: enc_vid img.ialias)))
+            img3 ps
+End
+
+(* A peer's notice: its past had sent this vat's origin `sent` messages.  If this vat's past
+   had already received more, the two pasts are not one moment of the system
+   (vatCut.cut_inconsistent): the branch is broken and will never enact. *)
+Definition notice_def:
+  notice img (sent:num) payload =
+    case payload of
+      [] => img
+    | (k::r) =>
+        if ORD k ≠ 7 then img
+        else
+          (case dec_vid r of
+             NONE => img
+           | SOME (o, r2) =>
+               if is_branch img ∧ sent < seen_from img.iprecv o then
+                 fault (img with ibroken := T)
+                       (concat [«inconsistent cut: this vat had received »;
+                                num_to_str (seen_from img.iprecv o); « messages from »; show_vid o;
+                                «, which had sent it »; num_to_str sent])
+               else img)
+End
+
+(* ---- the gate: effects of a branch leave through its origin (LANGUAGE.md 13.5) ---- *)
+
+Definition door_def:
+  door (v : num list) = VRef v 1 0 «»
+End
+
+Definition release_eff_def:
+  release_eff img e =
+    case e of
+      VTup [VStr d; VStr b] =>
+        (case dec_vid (explode d) of
+           SOME (dest, r) =>
+             (case dec_msg dest (explode b) of
+                SOME m => send img m
+              | NONE => img)
+         | NONE => img)
+    | _ => img
+End
+
+Definition stale_def:
+  stale = VCon «Raised» [VStr «enact refused: the branch used authority that has since been revoked»]
+End
+
+(* The kernel's door.  Messages come only from other kernels: no value names facet 1.
+
+   «admit» (uses, effects): a fork of this vat asks that the effects it held leave.  They leave
+     from here, now, if every facet the fork was used through is, in THIS vat's table at THIS
+     moment, not revoked and at the same epoch.  The check and the release are one turn.  If
+     this vat is itself a branch the effects are held again, by `send`.
+   «check» (uses, (doors, home, home uses, effects)): the same test for one vat of a branch
+     of several; if it passes, the question goes on to the next vat of the branch, and at the
+     end to the origin of the vat whose effects they are.
+   «vouch» (...): at a fork: put the test to this fork's origin, with this fork's uses. *)
+Definition kern_def:
+  kern img sel arg slot =
+    if sel = «admit» then
+      (case arg of
+         VTup [uses; effs] =>
+           if EVERY (use_ok img) (list_of_v uses) then
+             reply (FOLDL release_eff img (list_of_v effs)) slot (VInt (n2i (LENGTH (list_of_v effs))))
+           else refuse (fault img «enact refused: a fork used a facet revoked or rebound since») slot stale
+       | _ => img)
+    else if sel = «check» then
+      (case arg of
+         VTup [uses; VTup [doors; VRef home f1 e1 i1; huses; effs]] =>
+           if EVERY (use_ok img) (list_of_v uses) then
+             (case list_of_v doors of
+                [] => kern_send img home «admit» (VTup [huses; effs]) slot
+              | (d::ds) =>
+                  (case d of
+                     VRef p f2 e2 i2 =>
+                       kern_send img p «vouch» (VTup [vlist ds; VRef home f1 e1 i1; huses; effs]) slot
+                   | _ => img))
+           else refuse (fault img «enact refused: a fork used a facet revoked or rebound since») slot stale
+       | _ => img)
+    else if sel = «vouch» then
+      (if ¬is_branch img then img
+       else if img.ibroken then
+         refuse img slot (VCon «Raised» [VStr «enact refused: the cut of this branch is not consistent»])
+       else
+         kern_send img img.ialias «check»
+           (VTup [vlist (MAP (λ(f, ep). VTup [VInt (n2i f); VInt (n2i ep)]) img.iused); arg]) slot)
+    else img
 End
 
 Definition obj_info_def:
@@ -249,6 +648,7 @@ Definition fk_name_def:
     | KSlot q => «reply slot»
     | KRev t => strcat «revoker of » (num_to_str t)
     | KCtl => «control»
+    | KKern => «kernel»
 End
 
 Definition facet_info_def:
@@ -256,6 +656,57 @@ Definition facet_info_def:
     VRec [(«epoch», VInt (n2i fc.fepoch)); («id», VInt (n2i n)); («iface», VStr fc.fiface);
           («kind», VStr (fk_name fc.fkd)); («live», vbool fc.flive); («obj», VInt (n2i fc.fobj));
           («tag», VInt fc.ftag)]
+End
+
+Definition arg_ok_def:
+  arg_ok img o sel arg ⇔
+    case find_class o.ocls img.idecls of
+      NONE => T
+    | SOME (ps, is, ms) =>
+        (case find_sig_any img.idecls is sel of
+           SOME (q, a, r) => vcheck img.idecls a arg
+         | NONE =>
+             (case sig_in sel scriptable of
+                SOME (q, a, r) => vcheck img.idecls a arg
+              | NONE => T))
+End
+
+(* ---- the invariant of type safety, as a function (resSpecScript.sml: image_ok) ---- *)
+
+(* a strand that is running is typed from its control, like one parked at a hole *)
+Definition run_as_pend_def:
+  run_as_pend sd = ((0:num), AtHole sd «»)
+End
+
+Definition obj_errs_def:
+  obj_errs img funs (n, o) =
+    if ¬o.olive then []
+    else
+      (case find_class o.ocls img.idecls of
+         NONE => [concat [«object »; num_to_str n; «: no class»]]
+       | SOME (ps, is, ms0) =>
+           (let runs = FILTER (λsd. sd.sobj = n) img.irun in
+            let st1 = live_obj img.idecls funs n o.ocls ps is o.omems
+                               (o.oflds ++ FLAT (MAP (λsd. sd.sflds) runs))
+                               (MAP run_as_pend runs ++ img.ipend) cst0 in
+            let bad = FILTER (λb. case b of
+                                    BCall f sel arg slot =>
+                                      (case ALOOKUP img.ifacets f of
+                                         SOME fc => fc.fkd = KObj ∧ ¬arg_ok img o sel arg
+                                       | NONE => F)
+                                  | _ => F) o.obox in
+              MAP (λe. concat [«object »; num_to_str n; «: »; e])
+                  (REVERSE st1.cerrs ++
+                   (if NULL bad then [] else [«a request in its mailbox is not typed»]))))
+End
+
+(* What is not typed in an image: its declarations, and every live object as it stands, with
+   its fields, its mailbox and its strands, running and suspended.  [] is the invariant
+   res_safe preserves; `Ctl.sound` returns this list, so a running system can be asked. *)
+Definition image_errs_def:
+  image_errs img =
+    let (funs, st0) = check_items img.idecls [] img.idecls cst0 in
+      REVERSE st0.cerrs ++ FLAT (MAP (obj_errs img funs) img.iobjs)
 End
 
 (* ---- the vat's control facet ---- *)
@@ -288,11 +739,58 @@ Definition ctl_def:
     else if sel = «mark» then img
     else if sel = «speculate» then reply (img with ispec := T) slot vunit
     else if sel = «enact» then
-      reply (FOLDL (λi (d, b). if NULL d then out_frame i d b else emit_remote i d (explode b))
-                   (img with <| iheld := []; ispec := F |>) img.iheld)
-            slot (VInt (n2i (LENGTH img.iheld)))
+      (if is_branch img then
+         (* nothing leaves from here: the held effects, and the facets this branch has been
+            used through, go to the origin (and, in a branch of several, round every vat of
+            it first), which answers the request *)
+         (if img.ibroken then
+            refuse img slot (VCon «Raised» [VStr «enact refused: the cut of this branch is not consistent»])
+          else
+            (let uses = vlist (MAP (λ(f, ep). VTup [VInt (n2i f); VInt (n2i ep)]) img.iused) in
+             let effs = vlist (MAP (λ(d, b). VTup [VStr (implode (enc_vid d)); VStr b]) img.iheld) in
+             let img1 = (img with <| iheld := [];
+                                     iopen := (case slot of
+                                                 NONE => img.iopen
+                                               | SOME s => FILTER (λx. x ≠ s) img.iopen) |>) in
+               (case MAP SND img.ipeers of
+                  [] => kern_send img1 img.ialias «admit» (VTup [uses; effs]) slot
+                | (p::ps) =>
+                    kern_send img1 p «vouch»
+                      (VTup [vlist (MAP door ps); door img.ialias; uses; effs]) slot)))
+       else
+         reply (FOLDL (λi (d, b). if NULL d then out_frame i d b else emit_remote i d (explode b))
+                      (img with <| iheld := []; ispec := F |>) img.iheld)
+               slot (VInt (n2i (LENGTH img.iheld))))
     else if sel = «drop» then
-      reply (img with <| iheld := []; ispec := F |>) slot (VInt (n2i (LENGTH img.iheld)))
+      reply (img with <| iheld := []; ispec := is_branch img |>) slot (VInt (n2i (LENGTH img.iheld)))
+    else if sel = «cut» then
+      (case arg of
+         VInt k => reply img slot (VInt (n2i (cut_len (i2n k) (REVERSE img.ihist))))
+       | _ => refuse img slot (VCon «BadArg» []))
+    else if sel = «fork_cut» then
+      (case arg of
+         VInt k =>
+           (let (img1, v) = fork_at img (cut_len (i2n k) (REVERSE img.ihist)) T in reply img1 slot v)
+       | _ => refuse img slot (VCon «BadArg» []))
+    else if sel = «join» then
+      (if ¬is_branch img ∨ ¬NULL img.ipeers then refuse img slot (VCon «NotAllowed» [])
+       else
+         (case join_pairs (list_of_v arg) of
+            NONE => refuse img slot (VCon «BadArg» [])
+          | SOME ps =>
+              (let img1 = join_branch img (FILTER (λ(o, w). o ≠ img.ialias ∧ w ≠ img.ivat) ps) in
+               (* what the peers had sent that waited for this side to know them *)
+               let img2 = FOLDL (λi (o, w).
+                                   let (i1, ms) = release (LENGTH i.iwhole + 1) i w [] in
+                                     FOLDL (deliver i1.ivat) i1 ms) img1 img1.ipeers in
+                 reply img2 slot vunit)))
+    else if sel = «sound» then reply img slot (vlist (MAP VStr (image_errs img)))
+    else if sel = «used» then
+      reply img slot (vlist (MAP (λ(f, ep). VTup [VInt (n2i f); VInt (n2i ep)]) img.iused))
+    else if sel = «branch» then
+      reply img slot
+        (VRec [(«broken», vbool img.ibroken); («fork», vbool (is_branch img));
+               («held», VInt (n2i (LENGTH img.iheld))); («peers», VInt (n2i (LENGTH img.ipeers)))])
     else if sel = «snapshot» then reply img slot (VStr (encode_image img))
     else if sel = «faults» then reply img slot (vlist (MAP VStr img.ifaults))
     else if sel = «history» then reply img slot (VInt (n2i (LENGTH img.ihist)))
@@ -305,35 +803,34 @@ Definition ctl_def:
        | _ => refuse img slot (VCon «BadArg» []))
     else if sel = «objects» then reply img slot (vlist (MAP (obj_info img) img.iobjs))
     else if sel = «facets» then reply img slot (vlist (MAP facet_info img.ifacets))
-    else if sel = «held» then reply img slot (vlist (MAP (λ(d, b). VStr b) img.iheld))
+    else if sel = «held» then
+      reply img slot (vlist (MAP (λ(d, b). VTup [VStr (show_vid d); VStr b]) img.iheld))
+    else if sel = «revoke» then
+      (* the holder of a vat's control facet may pull any facet of it *)
+      (case arg of
+         VInt f => reply (img with ifacets := revoke_l [i2n f] img.ifacets) slot vunit
+       | _ => refuse img slot (VCon «BadArg» []))
     else if sel = «fork_at» then
       (case arg of
-         VInt i => (let (img1, v) = fork_at img (MIN (i2n i) (LENGTH img.ihist)) in reply img1 slot v)
+         VInt i => (let (img1, v) = fork_at img (MIN (i2n i) (LENGTH img.ihist)) F in reply img1 slot v)
        | _ => refuse img slot (VCon «BadArg» []))
     else if sel = «fork» then
       (* as it was before the record that carries this request *)
-      (let (img1, v) = fork_at img (nsub (LENGTH img.ihist) 1) in reply img1 slot v)
+      (let (img1, v) = fork_at img (nsub (LENGTH img.ihist) 1) F in reply img1 slot v)
     else if sel = «same» then
+      (* the reference in this branch that corresponds to one into a vat it was forked from.
+         A reference into any other vat corresponds to nothing here. *)
       (case arg of
-         VRef v f ep ifc => reply img slot (VRef img.ivat f ep ifc)
+         VRef v f ep ifc =>
+           if v = img.ivat ∨ (is_branch img ∧ (v = img.ialias ∨ IS_SOME (ALOOKUP img.ipeers v))) then
+             reply img slot (VRef (repoint img v) f ep ifc)
+           else refuse img slot (VCon «BadArg» [])
        | _ => refuse img slot (VCon «BadArg» []))
     else refuse img slot (VCon «NotUnderstood» [])
 End
 
 (* ---- delivery: the one place a message becomes a call ---- *)
 
-Definition arg_ok_def:
-  arg_ok img o sel arg ⇔
-    case find_class o.ocls img.idecls of
-      NONE => T
-    | SOME (ps, is, ms) =>
-        (case find_sig_any img.idecls is sel of
-           SOME (q, a, r) => vcheck img.idecls a arg
-         | NONE =>
-             (case sig_in sel scriptable of
-                SOME (q, a, r) => vcheck img.idecls a arg
-              | NONE => T))
-End
 
 Definition to_obj_def:
   to_obj img (f:num) fc sel arg slot =
@@ -359,25 +856,19 @@ Definition accept_def:
                     if ¬fc.flive ∨ fc.fepoch ≠ ep then refuse img slot dead
                     else if ¬(fc.fall ∨ MEM sel fc.fallow) then refuse img slot (VCon «NotAllowed» [])
                     else
-                      (case fc.fkd of
-                         KSlot q => resolve_req img f q sel arg
-                       | KRev tgt => revoker img tgt sel arg slot
-                       | KCtl => ctl img sel arg slot
-                       | KObj => to_obj img f fc sel arg slot
-                       | KMeta => to_obj img f fc sel arg slot))
+                      (let img1 = note_use img f fc in
+                         (case fc.fkd of
+                            KSlot q => resolve_req img1 f q sel arg
+                          | KRev tgt => revoker img1 tgt sel arg slot
+                          | KCtl => ctl img1 sel arg slot
+                          | KKern => kern img1 sel arg slot
+                          | KObj => to_obj img1 f fc sel arg slot
+                          | KMeta => to_obj img1 f fc sel arg slot)))
          | _ => img)
 End
 
 (* ---- the meta facet: inspecting and changing an object ---- *)
 
-Definition pend_strand_def:
-  pend_strand pd =
-    case pd of
-      Waiting st ty lbl => st
-    | Parked st ty lbl v r => st
-    | AtHole st h => st
-    | NoArm st v => st
-End
 
 Definition pend_wait_def:
   pend_wait pd =
@@ -577,20 +1068,6 @@ Definition redeclared_def:
      | _ => redeclared old ms)
 End
 
-(* what installing `items` into object n would be refused for; [] when it would be accepted *)
-Definition upgrade_errs_def:
-  upgrade_errs img (n:num) o items =
-    case find_class o.ocls img.idecls of
-      NONE => [«the object has no class»]
-    | SOME (ps, is, ms0) =>
-        (let ds1 = img.idecls ++ FILTER is_decl items in
-         let newm = FILTER (λd. ¬is_decl d ∧ ¬is_arm d) items in
-         let ms1 = merge_mems o.omems newm in
-         let (funs, st0) = check_items ds1 [] ds1 cst0 in
-         let st1 = check_object ds1 funs o.ocls ps is ms1 (st0 with cerrs := []) in
-           REVERSE st0.cerrs ++ REVERSE st1.cerrs ++ redeclared o.omems newm ++
-           owed n items img.ipend)
-End
 
 Definition add_arms_def:
   add_arms st arms =
@@ -618,6 +1095,29 @@ Definition up_pend_def:
                (n, BResume q v F) :: wake)
             else ((q, pd) :: ps, wake)
         | AtHole st h => ((q, pd) :: ps, wake)))
+End
+
+(* What installing `items` into object n would be refused for; [] when it would be accepted.
+
+   The object is typed AS IT WOULD BE: the new declarations; the new members, with the arms
+   written into the handlers they address; the fields it has; and every strand of it that is
+   suspended, with the arms attached to its frame.  An arm is therefore typed twice: in the
+   source, for requests to come, and in the frame of each strand that waits, in the types of
+   the values that strand captured.  A strand whose frames would not be typed under the new
+   code (a function it will call has changed type, say) refuses the upgrade until it is severed. *)
+Definition upgrade_errs_def:
+  upgrade_errs img (n:num) o items =
+    case find_class o.ocls img.idecls of
+      NONE => [«the object has no class»]
+    | SOME (ps, is, ms0) =>
+        (let ds1 = img.idecls ++ FILTER is_decl items in
+         let newm = FILTER (λd. ¬is_decl d ∧ ¬is_arm d) items in
+         let ms1 = MAP (patch_mem items) (merge_mems o.omems newm) in
+         let (funs, st0) = check_items ds1 [] ds1 cst0 in
+         let st1 = live_obj ds1 funs n o.ocls ps is ms1 o.oflds
+                            (FST (up_pend ds1 n items img.ipend)) (st0 with cerrs := []) in
+           REVERSE st0.cerrs ++ REVERSE st1.cerrs ++ redeclared o.omems newm ++
+           owed n items img.ipend)
 End
 
 Definition wake_all_def:
@@ -651,26 +1151,18 @@ Definition fill_pend_def:
         | _ => ((q, pd) :: ps, wake)))
 End
 
-Definition sever_slots_def:
-  (sever_slots img (n:num) [] = (img, [])) ∧
-  (sever_slots img n ((q, pd)::r) =
-     if (pend_strand pd).sobj = n then
-       sever_slots (refuse img (pend_strand pd).sslot (VCon «Severed» [])) n r
-     else (let (img1, ps) = sever_slots img n r in (img1, (q, pd) :: ps)))
-End
-
-Definition refuse_box_def:
-  (refuse_box img [] = img) ∧
-  (refuse_box img (b::r) =
-     case b of
-       BCall f sel arg slot => refuse_box (refuse img slot dead) r
-     | _ => refuse_box img r)
-End
-
-Definition kill_facets_def:
-  (kill_facets (n:num) [] = []) ∧
-  (kill_facets n ((k, fc)::r) =
-     (k, (if fc.fobj = n ∧ fc.fkd ≠ KCtl then (fc with flive := F) else fc)) :: kill_facets n r)
+(* What filling hole h of object n with x would be refused for.  The term is typed where the
+   hole stands: in the members, and in every strand that is parked at the hole, in the types
+   of the values that strand holds. *)
+Definition fill_errs_def:
+  fill_errs img (n:num) o h x =
+    case find_class o.ocls img.idecls of
+      NONE => [«the object has no class»]
+    | SOME (ps, is, ms0) =>
+        (let (funs, st0) = check_items img.idecls [] img.idecls cst0 in
+         let st1 = live_obj img.idecls funs n o.ocls ps is (fill_l h x o.omems) o.oflds
+                            (FST (fill_pend n h x img.ipend)) (st0 with cerrs := []) in
+           REVERSE st1.cerrs)
 End
 
 Definition vres_def:
@@ -695,9 +1187,12 @@ Definition meta_call_def:
     else if sel = «fill» then
       (case arg of
          VTup [VStr h; VAst x] =>
-           (let (ps, wake) = fill_pend n h x img.ipend in
-            let o1 = (o with omems := fill_l h x o.omems) in
-              reply (wake_all ((set_obj n o1 img) with ipend := ps) wake) slot (vres []))
+           (let errs = fill_errs img n o h x in
+              if ¬NULL errs then reply img slot (vres errs)
+              else
+                (let (ps, wake) = fill_pend n h x img.ipend in
+                 let o1 = (o with omems := fill_l h x o.omems) in
+                   reply (wake_all ((set_obj n o1 img) with ipend := ps) wake) slot (vres [])))
        | _ => refuse img slot (VCon «BadArg» []))
     else if sel = «sever» then
       (case arg of
@@ -738,12 +1233,7 @@ Definition meta_call_def:
                 else refuse img slot (VCon «BadArg» [])
             | _ => refuse img slot (VCon «NoPart» []))
        | _ => refuse img slot (VCon «BadArg» []))
-    else if sel = «kill» then
-      (let (img1, ps) = sever_slots img n img.ipend in
-       let img2 = refuse_box img1 o.obox in
-       let o1 = (o with <| olive := F; obox := [] |>) in
-         reply ((set_obj n o1 img2) with <| ipend := ps; ifacets := kill_facets n img2.ifacets |>)
-               slot vunit)
+    else if sel = «kill» then reply (kill_obj (set_obj n o img) n) slot vunit
     else refuse img slot (VCon «NotUnderstood» [])
 End
 
@@ -826,7 +1316,7 @@ Definition start_def:
            (case b of
               BRun e =>
                 launch img1 n o1 ((strand0 n) with <| sctl := CExp [] e; sflds := o1.oflds;
-                                                      shand := «init» |>)
+                                                      shand := «#init» |>)
             | BResume q v rz1 =>
                 (case ALOOKUP img1.ipend q of
                    NONE => img1
@@ -864,18 +1354,37 @@ End
 
 (* ---- a slice of work ---- *)
 
+(* A segment that is open is run on before anything else is accepted: a message, the kernel's
+   own included, takes effect only between segments.  So a segment is one transition of the
+   source machine (resSpecScript.sml, sstep), whatever arrives while it runs. *)
 Definition run_def:
   (run 0 img = img) ∧
   (run (SUC k) img =
-     case img.ilocal of
-       (m::ms) => run k (accept (img with ilocal := ms) m)
+     case img.irun of
+       (st::sts) => run k (advance (img with irun := sts) st)
      | [] =>
-         (case img.irun of
-            (st::sts) => run k (advance (img with irun := sts) st)
+         (case img.ilocal of
+            (m::ms) => run k (accept (img with ilocal := ms) m)
           | [] =>
               (case next_ready img.iobjs of
                  NONE => img
                | SOME (n, o) => run k (start img n o))))
+End
+
+(* a segment may use this many whole slices; then it is ended as if it had raised *)
+Definition seg_max_def:
+  seg_max = (64:num)
+End
+
+Definition end_long_def:
+  end_long img =
+    if img.iage < seg_max then img
+    else
+      (case img.irun of
+         [] => (img with iage := 0)
+       | (st::sts) =>
+           fail_seg (img with <| irun := sts; iage := 0 |>) st
+                    (VCon «Fail» [VStr «the segment did not end»]))
 End
 
 Definition slice_def:
@@ -886,47 +1395,6 @@ Definition busy_def:
   busy img ⇔ ¬NULL img.ilocal ∨ ¬NULL img.irun ∨ IS_SOME (next_ready img.iobjs)
 End
 
-(* ---- the link: whole messages, in the order each sender sent them ---- *)
-
-Definition have_all_def:
-  (have_all 0 ps ⇔ T) ∧
-  (have_all (SUC k) ps ⇔ IS_SOME (ALOOKUP ps k) ∧ have_all k ps)
-End
-
-Definition join_parts_def:
-  (join_parts 0 ps = []) ∧
-  (join_parts (SUC k) ps =
-     join_parts k ps ++ [case ALOOKUP ps k of SOME s => s | NONE => «»])
-End
-
-Definition release_def:
-  (release 0 img sender acc = (img, REVERSE acc)) ∧
-  (release (SUC k) img sender acc =
-     let s = (case ALOOKUP img.irecv sender of SOME x => x | NONE => 0) in
-       (case ALOOKUP img.iwhole (sender, s) of
-          NONE => (img, REVERSE acc)
-        | SOME w =>
-            release k (img with <| iwhole := adel (sender, s) img.iwhole;
-                                   irecv := aupd sender (s + 1) img.irecv |>) sender (w :: acc)))
-End
-
-Definition link_in_def:
-  link_in img sender (stream:num) (part:num) (parts:num) payload =
-    let key = (sender, stream) in
-    let ps = (part, payload) :: (case ALOOKUP img.iparts key of SOME x => x | NONE => []) in
-      if have_all parts ps then
-        (let img1 = (img with <| iparts := adel key img.iparts;
-                                 iwhole := (key, concat (join_parts parts ps)) :: img.iwhole |>) in
-           release (LENGTH img1.iwhole + 1) img1 sender [])
-      else ((img with iparts := aupd key ps img.iparts), [])
-End
-
-Definition deliver_def:
-  deliver dest img w =
-    case dec_msg dest (explode w) of
-      SOME m => (img with ilocal := img.ilocal ++ [m])
-    | NONE => img
-End
 
 (* ---- the two rules of the capture and the fork ---- *)
 
@@ -935,10 +1403,11 @@ Definition stamp_def:
   stamp (col:num) (dest, body) = concat [implode (enc_vid dest ++ enc_num col); body]
 End
 
-(* in a branch, frames for the outside world are kept, in order *)
+(* A vat that was told to speculate keeps its frames for the outside world, in order.  (A
+   branch holds its effects where they are sent, in `send`, as messages.) *)
 Definition hold_world_def:
   hold_world img =
-    if img.ispec then
+    if img.ispec ∧ ¬is_branch img then
       (img with <| iheld := img.iheld ++ REVERSE (FILTER (λ(d, b). NULL d) img.iout);
                    iout := FILTER (λ(d, b). ¬NULL d) img.iout |>)
     else img
@@ -964,8 +1433,10 @@ Definition consume_def:
                          (case dec_nums 4 r4 of
                             SOME ([col; stream; part; parts], payload) =>
                               (let img1 = (img with <| icol := MAX img.icol col; ivat := dest |>) in
-                               let (img2, ms) = link_in img1 sender stream part parts (implode payload) in
-                                 FOLDL (deliver dest) img2 ms)
+                                 if parts = 0 then notice img1 stream payload
+                                 else
+                                   (let (img2, ms) = link_in img1 sender stream part parts (implode payload) in
+                                      FOLDL (deliver dest) img2 ms))
                           | _ => img))))
         else if ORD c = 2 then
           (case r1 of
@@ -977,16 +1448,23 @@ Definition consume_def:
         else img
 End
 
-(* one record: consume it, do a slice of work, ask for another turn if work remains *)
+(* one record: consume it, do a slice of work, ask for another turn if work remains.  The
+   frames are (destination, bytes after the colour), oldest first. *)
+Definition turn_raw_def:
+  turn_raw img r =
+    let img1 = consume (img with <| iout := []; iturn := img.iturn + 1 |>) (explode r) in
+    let img2 = run slice (end_long img1) in
+    let img2a = (img2 with iage := (if NULL img2.irun then 0 else img2.iage + 1)) in
+    let img3 = (if busy img2a ∧ ¬img2a.ipoked then
+                  emit_remote (img2a with ipoked := T) img2a.ivat (enc_msg 0 0 «poke» vunit NONE)
+                else img2a) in
+    let img4 = hold_world img3 in
+      ((img4 with iout := []), REVERSE img4.iout)
+End
+
 Definition turn_def:
   turn img r =
-    let img1 = consume (img with <| iout := []; iturn := img.iturn + 1 |>) (explode r) in
-    let img2 = run slice img1 in
-    let img3 = (if busy img2 ∧ ¬img2.ipoked then
-                  emit_remote (img2 with ipoked := T) img2.ivat (enc_msg 0 0 «poke» vunit NONE)
-                else img2) in
-    let img4 = hold_world img3 in
-      ((img4 with iout := []), MAP (stamp img4.icol) (REVERSE img4.iout))
+    let (img1, fs) = turn_raw img r in (img1, MAP (stamp img1.icol) fs)
 End
 
 (* ---- rebuilding a vat from a history ---- *)
@@ -1010,17 +1488,24 @@ Definition ctl_frame_def:
                      | SOME (dest, r4) =>
                          (case dec_nums 4 r4 of
                             SOME ([col; stream; part; parts], payload) =>
-                              if parts = 0 then SOME (stream, payload) else NONE
+                              (* 3 a record, 4 and 6 go, 5 a snapshot; 7 is a notice to a live vat *)
+                              if parts = 0 ∧ (case payload of [] => F | (k::x) => ORD k ≠ 7) then
+                                SOME (stream, payload)
+                              else NONE
                           | _ => NONE))))
 End
 
 (* the rebuilt image becomes a live vat under its own id: a branch of `old`, with a fresh link
    and a history that starts here *)
 Definition go_live_def:
-  go_live img new old =
-    let img1 = (img with <| irep := F; ivat := new; ialias := old; ispec := T; isend := [];
+  go_live img new old keep =
+    let img1 = (img with <| irep := F; ivat := new; ialias := old; ispec := T;
+                            ipsend := img.isend; iprecv := img.irecv; isend := [];
                             irecv := []; iparts := []; iwhole := []; iout := []; ipoked := F;
-                            ihist := []; ibase := «»; ictl := []; ictln := 0 |>) in
+                            ihist := []; ibase := «»; ictl := []; ictln := 0;
+                            ipeers := []; ifloor := img.inext; iused := []; iopen := [];
+                            iheld := []; ibroken := F;
+                            ispool := (if keep then img.ispool else []) |>) in
       (img1 with ibase := encode_image img1)
 End
 
@@ -1031,18 +1516,21 @@ Definition apply_ctl_def:
     | (k::bytes) =>
         if ORD k = 5 then
           (case decode_image (implode bytes) of
-             SOME b => (b with <| irep := T; ictl := img.ictl; ictln := img.ictln |>)
+             SOME b => (b with <| irep := T; ictl := img.ictl; ictln := img.ictln;
+                                  iearly := img.iearly; ispool := [] |>)
            | NONE => img)
         else if ORD k = 3 then
-          (* one record of the history: the turn as it was, its output discarded *)
-          FST (turn img (implode bytes))
-        else if ORD k = 4 then
+          (* one record of the history: the turn as it was.  Nothing it emitted is sent; what it
+             emitted to other vats is kept, for a join *)
+          (let (img1, fs) = turn_raw (img with ihist := implode bytes :: img.ihist) (implode bytes) in
+             (img1 with ispool := REVERSE (FILTER (λ(d, b). ¬NULL d ∧ d ≠ img1.ivat) fs) ++ img1.ispool))
+        else if ORD k = 4 ∨ ORD k = 6 then
           (case dec_vid bytes of
              NONE => img
            | SOME (new, r) =>
                (case dec_vid r of
                   NONE => img
-                | SOME (old, r2) => go_live img new old))
+                | SOME (old, r2) => go_live img new old (ORD k = 6)))
         else img
 End
 
@@ -1058,31 +1546,58 @@ Definition ctl_drain_def:
                                                 ictln := img.ictln + 1 |>) (explode p))))
 End
 
-(* The function host_prog hosts.  A record is kept in the image's history and given to `turn`,
-   unless it is a rebuild frame, which only a vat that is not live reads. *)
-Definition rturn_def:
-  rturn img r =
-    case ctl_frame (explode r) of
-      NONE => turn (img with ihist := r :: img.ihist) r
-    | SOME (s, p) =>
-        if img.iborn ∧ ¬img.irep then (img, [])
-        else
-          (let img1 = ctl_drain (LENGTH img.ictl + 2)
-                        (img with <| irep := T; ictl := (s, implode p) :: img.ictl |>) in
-             if img1.irep ∨ ¬busy img1 then (img1, [])
-             else
-               (let img2 = emit_remote (img1 with ipoked := T) img1.ivat
-                                       (enc_msg 0 0 «poke» vunit NONE) in
-                  ((img2 with iout := []), MAP (stamp img2.icol) (REVERSE img2.iout))))
-End
-
 Definition rinit_def:
   rinit =
     <| ivat := []; iborn := F; ihold := []; icol := 0; idecls := kernel_decls;
-       iobjs := []; ifacets := [(0, facet0 0 KCtl «Ctl»)]; irun := []; ipend := [];
+       iobjs := []; ifacets := [(0, facet0 0 KCtl «Ctl»); (1, facet0 0 KKern «»)]; irun := []; ipend := [];
        inext := 1; isend := []; irecv := []; iparts := []; iwhole := [];
        ispec := F; iheld := []; ipoked := F; ilocal := []; iout := []; iturn := 0;
-       ifaults := []; ihist := []; ibase := «»; irep := F; ialias := []; ictl := []; ictln := 0 |>
+       ifaults := []; ihist := []; ibase := «»; irep := F; ialias := []; ictl := []; ictln := 0;
+       ipeers := []; ifloor := 0; iused := []; iopen := []; ispool := []; ipsend := []; iprecv := [];
+       ibroken := F; iage := 0; iearly := [] |>
+End
+
+(* a record of a live vat: kept in its history, then given to `turn` *)
+Definition live_turn_def:
+  live_turn img r = turn (img with ihist := r :: img.ihist) r
+End
+
+Definition early_turns_def:
+  (early_turns img [] acc = (img, acc)) ∧
+  (early_turns img (r::rs) acc =
+     let (img1, outs) = live_turn img r in early_turns img1 rs (acc ++ outs))
+End
+
+(* The function host_prog hosts.  A record is kept in the image's history and given to `turn`,
+   unless it is a rebuild frame, which only a vat that is not live reads.  An ordinary record
+   that reaches a vat before its rebuild is complete (a device event of the fork's own window,
+   a message that overtook the rebuild frames) is kept aside and consumed, in order, when the
+   fork goes live. *)
+Definition rturn_def:
+  rturn img r =
+    case ctl_frame (explode r) of
+      NONE =>
+        if img.irep then ((img with iearly := img.iearly ++ [r]), [])
+        else live_turn img r
+    | SOME (s, p) =>
+        if img.iborn ∧ ¬img.irep then (img, [])
+        else
+          (let img0 = (if img.irep then img
+                       else
+                         (* the first rebuild frame: whatever this vat consumed before it was
+                            consumed too early, by an image the rebuild replaces *)
+                         (rinit with <| ivat := img.ivat; iearly := REVERSE img.ihist |>)) in
+           let img1 = ctl_drain (LENGTH img0.ictl + 2)
+                        (img0 with <| irep := T; ictl := (s, implode p) :: img0.ictl |>) in
+             if img1.irep then (img1, [])
+             else
+               (let (img2, outs) = early_turns (img1 with iearly := []) img1.iearly [] in
+                  if ¬busy img2 ∨ img2.ipoked then (img2, outs)
+                  else
+                    (let img3 = emit_remote (img2 with ipoked := T) img2.ivat
+                                            (enc_msg 0 0 «poke» vunit NONE) in
+                       ((img3 with iout := []),
+                        outs ++ MAP (stamp img3.icol) (REVERSE img3.iout)))))
 End
 
 Definition rboot_def:

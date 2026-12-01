@@ -111,13 +111,14 @@ Definition e_fk_def:
     | KSlot q => CHR 2 :: enc_num q
     | KRev t => CHR 3 :: enc_num t
     | KCtl => [CHR 4]
+    | KKern => [CHR 5]
 End
 
 Definition e_facet_def:
   e_facet (n, fc) =
     enc_num n ++ enc_num fc.fobj ++ e_fk fc.fkd ++ e_bool fc.fall ++ e_list enc_str fc.fallow ++
     e_int fc.ftag ++ enc_num fc.fepoch ++ e_bool fc.flive ++ e_opt enc_num fc.fparent ++
-    e_bool fc.fonce ++ enc_str fc.fiface
+    e_bool fc.fonce ++ enc_str fc.fiface ++ e_bool fc.fgone
 End
 
 Definition e_pend_def:
@@ -150,7 +151,11 @@ Definition encode_image_def:
        e_bool img.ispec ++ e_list e_frame_out img.iheld ++ e_bool img.ipoked ++
        e_list e_msg img.ilocal ++ enc_num img.iturn ++ e_list enc_str img.ifaults ++
        e_list enc_str img.ihist ++ enc_str img.ibase ++ e_bool img.irep ++ enc_vid img.ialias ++
-       e_list (λ(i, s). enc_num i ++ enc_str s) img.ictl ++ enc_num img.ictln)
+       e_list (λ(i, s). enc_num i ++ enc_str s) img.ictl ++ enc_num img.ictln ++
+       e_list (λ(a, b). enc_vid a ++ enc_vid b) img.ipeers ++ enc_num img.ifloor ++
+       e_list (λ(f, ep). enc_num f ++ enc_num ep) img.iused ++ e_list enc_v img.iopen ++
+       e_list e_frame_out img.ispool ++ e_list e_vn img.ipsend ++ e_list e_vn img.iprecv ++
+       e_bool img.ibroken ++ enc_num img.iage ++ e_list enc_str img.iearly)
 End
 
 (* ---- reading ---- *)
@@ -355,6 +360,7 @@ Definition d_fk_def:
       else if k = 1 then (KMeta, s1)
       else if k = 2 then (let (q, s2) = d_num s1 in (KSlot q, s2))
       else if k = 3 then (let (t, s2) = d_num s1 in (KRev t, s2))
+      else if k = 5 then (KKern, s1)
       else (KCtl, s1)
 End
 
@@ -371,8 +377,9 @@ Definition d_facet_def:
     let (par, s9) = d_opt d_num s8 in
     let (once, s10) = d_bool s9 in
     let (ifc, s11) = d_str s10 in
+    let (gone, s12) = d_bool s11 in
       ((n, <| fobj := ob; fkd := kd; fall := al; fallow := allow; ftag := tg; fepoch := ep;
-              flive := live; fparent := par; fonce := once; fiface := ifc |>), s11)
+              flive := live; fparent := par; fonce := once; fiface := ifc; fgone := gone |>), s12)
 End
 
 Definition d_pend_def:
@@ -422,6 +429,18 @@ Definition d_frame_out_def:
     let (b, s2) = d_str s1 in ((d, b), s2)
 End
 
+Definition d_vv_def:
+  d_vv s =
+    let (a, s1) = d_vid s in
+    let (b, s2) = d_vid s1 in ((a, b), s2)
+End
+
+Definition d_nn_def:
+  d_nn s =
+    let (a, s1) = d_num s in
+    let (b, s2) = d_num s1 in ((a, b), s2)
+End
+
 Definition decode_image_def:
   decode_image x =
     let s0 = (explode x, T) in
@@ -450,13 +469,25 @@ Definition decode_image_def:
     let (rep, s20d) = d_bool s20c in
     let (alias, s20e) = d_vid s20d in
     let (cq, s20f) = d_list d_part s20e in
-    let (cn, s20) = d_num s20f in
+    let (cn, s21) = d_num s20f in
+    let (peers, s22) = d_list d_vv s21 in
+    let (floor, s23) = d_num s22 in
+    let (used, s24) = d_list d_nn s23 in
+    let (opn, s25) = d_list d_v s24 in
+    let (spool, s26) = d_list d_frame_out s25 in
+    let (psend, s27) = d_list d_vn s26 in
+    let (precv, s28) = d_list d_vn s27 in
+    let (broken, s29) = d_bool s28 in
+    let (age, s30) = d_num s29 in
+    let (early, s20) = d_list d_str s30 in
       if SND s20 ∧ NULL (FST s20) then
         SOME <| ivat := vat; iborn := born; ihold := hold; icol := col; idecls := decls;
                 iobjs := objs; ifacets := facets; irun := runs; ipend := pend; inext := nxt;
                 isend := snd1; irecv := rcv; iparts := parts; iwhole := whole; ispec := spec;
                 iheld := held; ipoked := poked; ilocal := loc; iout := []; iturn := turn;
                 ifaults := faults; ihist := hist; ibase := base; irep := rep; ialias := alias;
-                ictl := cq; ictln := cn |>
+                ictl := cq; ictln := cn; ipeers := peers; ifloor := floor; iused := used;
+                iopen := opn; ispool := spool; ipsend := psend; iprecv := precv;
+                ibroken := broken; iage := age; iearly := early |>
       else NONE
 End

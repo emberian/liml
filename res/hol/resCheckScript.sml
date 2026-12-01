@@ -19,7 +19,7 @@ Theory resCheck
 Ancestors
   mlstring integer resBase resSyntax resText resCodec resExt
 Libs
-  preamble
+  preamble resTermLib
 
 Datatype:
   cst = <| csub : (num # rty) list;      (* the substitution *)
@@ -258,6 +258,8 @@ Definition resolve_def:
   (resolve_f 0 s fs = fs) ∧
   (resolve_f (SUC k) s fs =
      case fs of [] => [] | ((n, t)::r) => (n, resolve k s t) :: resolve_f k s r)
+Termination
+  fuel_tac
 End
 
 Definition occurs_def:
@@ -321,6 +323,8 @@ Definition unify_def:
      | ((n, x)::xr, (m, y)::yr) =>
          if n = m then unify_f k ds (unify k ds st x y) xr yr wa wb else mismatch wa wb st
      | _ => mismatch wa wb st)
+Termination
+  fuel_tac
 End
 
 Definition uni_def:
@@ -541,7 +545,7 @@ Definition node_ty_def:
                   (let (r, st1) = fresh st in
                      (r, bump 2 (st1 with cdefer := (tt, (m, (tx, r))) :: st1.cdefer))))
          | _ => fresh (cerr «bad ask» st))
-    | NAskV lbl => fresh (bump 2 st)
+    | NAskV lbl => (tval, bump 2 st)
     | NTell m =>
         (case ts of
            [tt; tx] =>
@@ -569,7 +573,7 @@ Definition node_ty_def:
                   (case find_class k cx.xds of
                      SOME (ps, is, ms) =>
                        (TyRec [(«ctl», TyRef «Ctl»);
-                               («it», TyRef (case is of [] => «Any» | (i::r) => i));
+                               («it», TyRef (join_ifaces is));
                                («meta», TyRef «Meta»)],
                         bump 2 (if LENGTH targs = LENGTH ps then
                                   unify_l cfuel cx.xds st targs (MAP SND ps) (TyTup targs)
@@ -677,11 +681,30 @@ Definition solve_defer_def:
             (case find_sig ds i m of
                SOME (q, a, rr) => uni ds (uni ds st tx a) rr r
              | NONE => cerr (concat [«interface »; i; « has no selector »; m]) st)
+        | TyV n => (st with cdefer := (tt, (m, (tx, r))) :: st.cdefer)   (* not known yet: again *)
         | _ => cerr (strcat «send to something not known to be a reference: » m) st))
 End
 
+Definition defer_errs_def:
+  (defer_errs [] st = st) ∧
+  (defer_errs ((tt, (m, (tx, r)))::rest) st =
+     defer_errs rest (cerr (strcat «send to something not known to be a reference: » m) st))
+End
+
+(* The sends put off are settled in the order they were met, and again while that settles
+   any: settling one can give the type another was waiting for. *)
+Definition settle_k_def:
+  (settle_k 0 ds st = defer_errs (REVERSE st.cdefer) (st with cdefer := [])) ∧
+  (settle_k (SUC k) ds st =
+     let todo = REVERSE st.cdefer in
+     let st1 = solve_defer ds todo (st with cdefer := []) in
+       if NULL st1.cdefer then st1
+       else if LENGTH st1.cdefer < LENGTH todo then settle_k k ds st1
+       else defer_errs (REVERSE st1.cdefer) (st1 with cdefer := []))
+End
+
 Definition settle_def:
-  settle ds st = solve_defer ds st.cdefer (st with cdefer := [])
+  settle ds st = settle_k (LENGTH st.cdefer) ds st
 End
 
 Definition cst0_def:
@@ -740,11 +763,10 @@ Definition check_member_def:
               SOME (tf, lv) => uni cx.xds st2 (fun_ty tps tb) tf
             | NONE => st2))
     | ENode (NMOn sel v p) [b] =>
-        (case find_sig_any cx.xds is sel of
-           NONE =>
-             (case sig_in sel scriptable of
-                NONE => cerr (strcat «no interface of this object has selector » sel) st
-              | SOME (q, a, r) => st)
+        (case (case find_sig_any cx.xds is sel of
+                 SOME s => SOME s
+               | NONE => sig_in sel scriptable) of
+           NONE => cerr (strcat «no interface of this object has selector » sel) st
          | SOME (q, a, r) =>
              (let (tp, g1, st1) = infer_pat cx.xds [] p (st with ceff := 0) in
               let g2 = (if v = «» then g1 else (v, tint)::g1) in
@@ -755,8 +777,7 @@ Definition check_member_def:
                 else st3))
     | ENode (NMAny p) [b] =>
         (let (tp, g1, st1) = infer_pat cx.xds [] p st in
-         let (a, st2) = fresh st1 in
-         let (tb, st3) = infer cx g1 b (uni cx.xds st2 tp (TyTup [TyC «sel» []; a])) in st3)
+         let (tb, st3) = infer cx g1 b (uni cx.xds st1 tp (TyTup [TyC «sel» []; tval])) in st3)
     | ENode (NArm h l p) [b] => st
     | _ => cerr «not a member» st
 End
@@ -766,16 +787,41 @@ Definition check_members_def:
   (check_members cx is (m::ms) st = check_members cx is ms (check_member cx is m st))
 End
 
-(* an object: its fields are its parameters and its state; `self` is its first interface *)
-Definition check_object_def:
-  check_object ds funs c ps is ms st =
+(* a type with an arrow in it: its values do not cross between objects *)
+Definition has_fun_def:
+  (has_fun (TyV n) ⇔ F) ∧
+  (has_fun (TyC c ts) ⇔ has_fun_l ts) ∧
+  (has_fun (TyFun a b) ⇔ T) ∧
+  (has_fun (TyTup ts) ⇔ has_fun_l ts) ∧
+  (has_fun (TyRec fs) ⇔ has_fun_f fs) ∧
+  (has_fun (TyRef i) ⇔ F) ∧
+  (has_fun_l [] ⇔ F) ∧
+  (has_fun_l (t::ts) ⇔ has_fun t ∨ has_fun_l ts) ∧
+  (has_fun_f [] ⇔ F) ∧
+  (has_fun_f ((l, t)::fs) ⇔ has_fun t ∨ has_fun_f fs)
+End
+
+(* the context an object's code is typed in, and the state after its members are checked: its
+   fields are its parameters and its state; `self` is the sum of its interfaces *)
+Definition obj_cx_def:
+  obj_cx ds funs ps is ms st =
     let (mf, st1) = pre_funs ms st in
     let cx = <| xds := ds; xflds := ps ++ state_fields ms; xfuns := mf ++ funs;
                 xself := join_ifaces is |> in
-    let st2 = settle ds (check_members cx is ms st1) in
+      (cx, settle ds (check_members cx is ms st1))
+End
+
+(* A closure names the fields of the object that made it, so no parameter of a class has a
+   function in its type: a closure never reaches another object. *)
+Definition check_object_def:
+  check_object ds funs c ps is ms st =
+    let (cx, st2) = obj_cx ds funs ps is ms st in
     let miss = (if has_any ms then [] else missing ds ms is) in
-      if NULL miss then st2
-      else cerr (concat [«object »; c; « has no handler for »; str_join «, » miss]) st2
+    let st3 = (if has_fun_l (MAP SND ps) then
+                 cerr (concat [«object »; c; « has a parameter of function type»]) st2
+               else st2) in
+      if NULL miss then st3
+      else cerr (concat [«object »; c; « has no handler for »; str_join «, » miss]) st3
 End
 
 (* declarations in order; a top-level function is generalised once checked *)
@@ -890,38 +936,55 @@ Definition open_con_def:
     | _ => F
 End
 
-(* ---- eval: an expression against the types of the values it is given ---- *)
+(* ---- the type of a value ---- *)
 
+(* The principal type of a value in context cx.  A closure is typed by typing its code in the
+   types of the values it captured; a named function by its declaration.  So a value that holds
+   code is typed like any other, and a configuration of the machine (a frame, a strand) can be
+   typed from what it contains (below). *)
 Definition ty_of_v_def:
-  (ty_of_v ds (VInt i) st = (tint, st)) ∧
-  (ty_of_v ds (VStr s) st = (tstr, st)) ∧
-  (ty_of_v ds (VCon c vs) st =
-     case find_ctor ds c ds of
+  (ty_of_v cx (VInt i) st = (tint, st)) ∧
+  (ty_of_v cx (VStr s) st = (tstr, st)) ∧
+  (ty_of_v cx (VCon c vs) st =
+     case find_ctor cx.xds c cx.xds of
        NONE => (tval, st)
      | SOME (tn, tvs, targs) =>
          (let (m, st1) = fresh_map tvs st in
-          let (ts, st2) = ty_of_vs ds vs st1 in
+          let (ts, st2) = ty_of_vs cx vs st1 in
           let st3 = (if LENGTH ts = LENGTH targs then
-                       unify_l cfuel ds st2 ts (subst_tv_l m targs) (TyTup ts) (TyTup targs)
+                       unify_l cfuel cx.xds st2 ts (subst_tv_l m targs) (TyTup ts) (TyTup targs)
                      else cerr «ill-formed value» st2) in
-            (* a value whose parts have no one type (a list of different things) is a `value` *)
-            if LENGTH st.cerrs < LENGTH st3.cerrs then (tval, st) else (TyC tn (MAP SND m), st3))) ∧
-  (ty_of_v ds (VTup vs) st = (let (ts, st1) = ty_of_vs ds vs st in (TyTup ts, st1))) ∧
-  (ty_of_v ds (VRec fs) st = (let (ts, st1) = ty_of_fs ds fs st in (TyRec ts, st1))) ∧
-  (ty_of_v ds (VClo env p b) st = fresh st) ∧
-  (ty_of_v ds (VFn f vs) st = fresh st) ∧
-  (ty_of_v ds (VRef vat f ep ifc) st = (TyRef ifc, st)) ∧
-  (ty_of_v ds (VSel i m) st = (TyC «sel» [], st)) ∧
-  (ty_of_v ds (VAst e) st = (tast, st)) ∧
-  (ty_of_v ds (VCode cls cds) st = (TyC «code» [TyC cls []], st)) ∧
-  (ty_of_vs ds [] st = ([], st)) ∧
-  (ty_of_vs ds (v::vs) st =
-     let (t, st1) = ty_of_v ds v st in
-     let (ts, st2) = ty_of_vs ds vs st1 in (t::ts, st2)) ∧
-  (ty_of_fs ds [] st = ([], st)) ∧
-  (ty_of_fs ds ((n, v)::fs) st =
-     let (t, st1) = ty_of_v ds v st in
-     let (ts, st2) = ty_of_fs ds fs st1 in ((n, t)::ts, st2))
+            (* a value whose parts have no one type (a list of different things) is a list of
+               `value`, if it is that, and otherwise a `value` *)
+            if LENGTH st.cerrs < LENGTH st3.cerrs then
+              (let t = TyC tn (MAP (λx. tval) tvs) in
+                 if vcheck cx.xds t (VCon c vs) then (t, st) else (tval, st))
+            else (TyC tn (MAP SND m), st3))) ∧
+  (ty_of_v cx (VTup vs) st = (let (ts, st1) = ty_of_vs cx vs st in (TyTup ts, st1))) ∧
+  (ty_of_v cx (VRec fs) st = (let (ts, st1) = ty_of_fs cx fs st in (TyRec ts, st1))) ∧
+  (ty_of_v cx (VClo env p b) st =
+     let (g, st1) = ty_of_fs cx env st in infer cx g (EFn p b) st1) ∧
+  (ty_of_v cx (VFn f vs) st =
+     case ALOOKUP cx.xfuns f of
+       NONE => fresh (cerr (strcat «a function that is not declared: » f) st)
+     | SOME (t, lv) =>
+         (case inst_l [t] st of
+            ([t1], st1) =>
+              (let (ts, st2) = ty_of_vs cx vs st1 in
+               let (r, st3) = fresh st2 in (r, uni cx.xds st3 t1 (fun_ty ts r)))
+          | (_, st1) => fresh st1)) ∧
+  (ty_of_v cx (VRef vat f ep ifc) st = (TyRef ifc, st)) ∧
+  (ty_of_v cx (VSel i m) st = (TyC «sel» [], st)) ∧
+  (ty_of_v cx (VAst e) st = (tast, st)) ∧
+  (ty_of_v cx (VCode cls cds) st = (TyC «code» [TyC cls []], st)) ∧
+  (ty_of_vs cx [] st = ([], st)) ∧
+  (ty_of_vs cx (v::vs) st =
+     let (t, st1) = ty_of_v cx v st in
+     let (ts, st2) = ty_of_vs cx vs st1 in (t::ts, st2)) ∧
+  (ty_of_fs cx [] st = ([], st)) ∧
+  (ty_of_fs cx ((n, v)::fs) st =
+     let (t, st1) = ty_of_v cx v st in
+     let (ts, st2) = ty_of_fs cx fs st1 in ((n, t)::ts, st2))
 End
 
 (* the type a value was given when it was made, if it is written down and the value has it *)
@@ -937,18 +1000,134 @@ Definition hint_ty_def:
 End
 
 Definition env_tys_def:
-  (env_tys ds hints [] st = ([], st)) ∧
-  (env_tys ds hints ((n, v)::r) st =
-     let (t, st1) = (case hint_ty ds hints n v of SOME t0 => (t0, st) | NONE => ty_of_v ds v st) in
-     let (g, st2) = env_tys ds hints r st1 in ((n, t)::g, st2))
+  (env_tys cx hints [] st = ([], st)) ∧
+  (env_tys cx hints ((n, v)::r) st =
+     let (t, st1) = (case hint_ty cx.xds hints n v of SOME t0 => (t0, st) | NONE => ty_of_v cx v st) in
+     let (g, st2) = env_tys cx hints r st1 in ((n, t)::g, st2))
 End
+
+(* ---- eval: an expression against the types of the values it is given ---- *)
 
 (* an expression typed at a listener: its free names are the given values; errors, and its type *)
 Definition check_eval_def:
   check_eval ds funs env hints e =
-    let (g, st1) = env_tys ds hints env cst0 in
     let cx = <| xds := ds; xflds := []; xfuns := funs; xself := «Any» |> in
+    let (g, st1) = env_tys cx hints env cst0 in
     let (t, st3) = infer cx g e st1 in
     let st2 = settle ds st3 in
       (REVERSE st2.cerrs, resolve cfuel st2.csub t)
+End
+
+(* ---- the type of a configuration: frames, strands, fields (LANGUAGE.md section 4) ---- *)
+
+Definition unis_ast_def:
+  (unis_ast ds [] st = st) ∧
+  (unis_ast ds (t::ts) st = unis_ast ds ts (uni ds st t tast))
+End
+
+(* a frame that is given a value of type tin: the type of what it passes on *)
+Definition frame_ty_def:
+  frame_ty cx f tin st =
+    case f of
+      FList kd vs env es =>
+        (let (tvs, st1) = ty_of_vs cx (REVERSE vs) st in
+         let (g, st2) = ty_of_fs cx env st1 in
+         let (tes, st3) = infer_l cx g es st2 in
+           (case kd of
+              KNode tag => node_ty cx tag (tvs ++ [tin] ++ tes) st3
+            | KQuote q => (tast, unis_ast cx.xds (tvs ++ [tin] ++ tes) st3)))
+    | FLet env p b =>
+        (let (g, st1) = ty_of_fs cx env st in
+         let (tp, g1, st2) = infer_pat cx.xds g p st1 in
+           infer cx g1 b (uni cx.xds st2 tin tp))
+    | FCase env arms =>
+        (let (g, st1) = ty_of_fs cx env st in
+         let (r, st2) = fresh st1 in (r, infer_a cx g arms tin r st2))
+    | FHandle env arms =>
+        (let (g, st1) = ty_of_fs cx env st in (tin, infer_a cx g arms texn tin st1))
+End
+
+Definition stack_ty_def:
+  (stack_ty cx [] tin st = (tin, st)) ∧
+  (stack_ty cx (f::fs) tin st =
+     let (t, st1) = frame_ty cx f tin st in stack_ty cx fs t st1)
+End
+
+(* a raise has every type: the frames it will skip are typed with a variable *)
+Definition ctl_ty_def:
+  ctl_ty cx c st =
+    case c of
+      CExp env e => (let (g, st1) = ty_of_fs cx env st in infer cx g e st1)
+    | CVal v => ty_of_v cx v st
+    | CRaise v => (let (t, st1) = ty_of_v cx v st in fresh (uni cx.xds st1 t texn))
+End
+
+(* a strand: what its control gives (or, for one that waits, a reply of type tin) goes down
+   its stack *)
+Definition strand_ty_def:
+  strand_ty cx sd tin st =
+    let (t, st1) = (case tin of SOME ty => (ty, st) | NONE => ctl_ty cx sd.sctl st) in
+    let (r, st2) = stack_ty cx sd.sstk t st1 in settle cx.xds st2
+End
+
+Definition pend_strand_def:
+  pend_strand pd =
+    case pd of
+      Waiting sd ty lbl => sd
+    | Parked sd ty lbl v r => sd
+    | AtHole sd h => sd
+    | NoArm sd v => sd
+End
+
+Definition pend_tin_def:
+  pend_tin pd =
+    case pd of
+      Waiting sd ty lbl => SOME ty
+    | Parked sd ty lbl v r => SOME ty
+    | AtHole sd h => NONE
+    | NoArm sd v => NONE
+End
+
+(* the suspended strands of object n; one that does not type is named *)
+Definition pend_tys_def:
+  (pend_tys cx (n:num) [] st = st) ∧
+  (pend_tys cx n ((q, pd)::r) st =
+     let sd = pend_strand pd in
+       if sd.sobj ≠ n then pend_tys cx n r st
+       else
+         (let st1 = strand_ty cx sd (pend_tin pd) st in
+            pend_tys cx n r
+              (if LENGTH st.cerrs < LENGTH st1.cerrs then
+                 cerr (concat [«the strand »; sd.shand; «#»; num_to_str sd.slbl; « (request »;
+                               num_to_str q; «) would not be typed»]) st1
+               else st1)))
+End
+
+(* the fields: a value of the declared type; a field that holds a function is typed from its code *)
+Definition flds_ty_def:
+  (flds_ty cx tys [] st = st) ∧
+  (flds_ty cx tys ((x, v)::r) st =
+     flds_ty cx tys r
+       (case ALOOKUP tys x of
+          NONE => cerr (strcat «a field that is not declared: » x) st
+        | SOME t =>
+            if vcheck cx.xds t v then st
+            else
+              (let (tv, st1) = ty_of_v cx v st in
+               let st2 = uni cx.xds st1 tv t in
+                 if LENGTH st.cerrs < LENGTH st2.cerrs then
+                   cerr (strcat «the field would not be typed: » x) st2
+                 else st2)))
+End
+
+(* A live object under (possibly new) members ms: the members, the fields it has, and every
+   suspended strand, typed together.  This is the check an upgrade, an arm and a filled hole
+   must pass, and the check `image_errs` (resKernelScript.sml) makes of a whole image. *)
+Definition live_obj_def:
+  live_obj ds funs (n:num) c ps is ms flds pend st =
+    let (cx, st1) = obj_cx ds funs ps is ms st in
+    let miss = (if has_any ms then [] else missing ds ms is) in
+    let st2 = (if NULL miss then st1
+               else cerr (concat [«object »; c; « has no handler for »; str_join «, » miss]) st1) in
+      pend_tys cx n pend (flds_ty cx (ps ++ state_fields ms) flds st2)
 End

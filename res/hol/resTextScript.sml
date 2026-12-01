@@ -17,7 +17,7 @@ Theory resText
 Ancestors
   mlstring integer resBase resSyntax
 Libs
-  preamble
+  preamble resTermLib
 
 Datatype:
   tok = TId mlstring | TCon mlstring | TInt num | TStr mlstring | TSym mlstring
@@ -215,6 +215,16 @@ Definition one_ty_def:
   one_ty args = case args of [a] => a | _ => TyTup args
 End
 
+(* postfix type constructors: int list option.  Its own definition: it calls nothing of p_ty *)
+Definition p_ty_post_def:
+  (p_ty_post 0 args ts = (one_ty args, perr «type too deep» ts)) ∧
+  (p_ty_post (SUC k) args ts =
+     case ts of
+       (TId x :: r) =>
+         if is_kwd x then (one_ty args, ts) else p_ty_post k [TyC x args] r
+     | _ => (one_ty args, ts))
+End
+
 Definition p_ty_def:
   (p_ty 0 ts = (TyTup [], perr «type too deep» ts)) ∧
   (p_ty (SUC k) ts =
@@ -234,12 +244,6 @@ Definition p_ty_def:
   (p_ty_app 0 ts = (TyTup [], perr «type too deep» ts)) ∧
   (p_ty_app (SUC k) ts =
      let (a, r) = p_ty_atom k ts in p_ty_post k [a] r) ∧
-  (p_ty_post 0 args ts = (one_ty args, perr «type too deep» ts)) ∧
-  (p_ty_post (SUC k) args ts =
-     case ts of
-       (TId x :: r) =>
-         if is_kwd x then (one_ty args, ts) else p_ty_post k [TyC x args] r
-     | _ => (one_ty args, ts)) ∧
   (p_ty_atom 0 ts = (TyTup [], perr «type too deep» ts)) ∧
   (p_ty_atom (SUC k) ts =
      case ts of
@@ -275,6 +279,8 @@ Definition p_ty_def:
      let (t, r2) = p_ty k (expect «:» r) in
        if is_sym «,» r2 then (let (fs, r3) = p_ty_fields k (rest r2) in ((n, t)::fs, r3))
        else ([(n, t)], r2))
+Termination
+  fuel_tac
 End
 
 (* x : ty, ...  up to a closing parenthesis *)
@@ -353,6 +359,8 @@ Definition p_pat_def:
      let (a, r) = p_pat k ts in
        if is_sym «,» r then (let (bs, r2) = p_pat_commas k (rest r) in (a::bs, r2))
        else ([a], r))
+Termination
+  fuel_tac
 End
 
 (* the parameters of a function: atomic patterns up to `=` *)
@@ -565,6 +573,16 @@ Definition mk_sendv_def:
     case lbl of SOME n => ENode (NAskV n) [t; se; arg] | NONE => ENode NTellV [t; se; arg]
 End
 
+(* projections after an atom: e.l.m.  Its own definition: it calls nothing of p_exp *)
+Definition p_post_def:
+  (p_post 0 a ts = (a, perr «expression too deep» ts)) ∧
+  (p_post (SUC k) a ts =
+     case ts of
+       (TSym s :: TId l :: r) =>
+         if s = «.» then p_post k (ENode (NProj l) [a]) r else (a, ts)
+     | _ => (a, ts))
+End
+
 Definition p_exp_def:
   (p_exp 0 ts = (ebad, perr «expression too deep» ts)) ∧
   (p_exp (SUC k) ts =
@@ -731,12 +749,6 @@ Definition p_exp_def:
                else p_send k lbl (ENode (NProj m) [t]) r2))) ∧
   (p_atom 0 ts = (ebad, perr «expression too deep» ts)) ∧
   (p_atom (SUC k) ts = let (a, r) = p_atom0 k ts in p_post k a r) ∧
-  (p_post 0 a ts = (a, perr «expression too deep» ts)) ∧
-  (p_post (SUC k) a ts =
-     case ts of
-       (TSym s :: TId l :: r) =>
-         if s = «.» then p_post k (ENode (NProj l) [a]) r else (a, ts)
-     | _ => (a, ts)) ∧
   (p_atom0 0 ts = (ebad, perr «expression too deep» ts)) ∧
   (p_atom0 (SUC k) ts =
      case ts of
@@ -842,6 +854,8 @@ Definition p_exp_def:
        (let (a, r) = p_item k ts in
         let (bs, r2) = p_items k r in (a::bs, r2))
      else ([], ts))
+Termination
+  fuel_tac
 End
 
 Definition tok_str_def:
@@ -931,6 +945,8 @@ Definition pp_ty_def:
   (pp_tys l (t::ts) = pp_ty l t :: pp_tys l ts) ∧
   (pp_tfs [] = []) ∧
   (pp_tfs ((n, t)::fs) = concat [n; « : »; pp_ty 0 t] :: pp_tfs fs)
+Termination
+  size_tac [1, 1, 0]
 End
 
 Definition pp_pat_def:
@@ -947,6 +963,8 @@ Definition pp_pat_def:
   (pp_pat l (PTup ps) = concat [«(»; str_join «, » (pp_pats ps); «)»]) ∧
   (pp_pats [] = []) ∧
   (pp_pats (p::ps) = pp_pat 0 p :: pp_pats ps)
+Termination
+  size_tac [1, 0]
 End
 
 Definition is_if_def:
@@ -1129,6 +1147,8 @@ Definition pp_def:
   (pp_arms ((p, e)::arms) = concat [pp_pat 0 p; « => »; pp 1 e] :: pp_arms arms) ∧
   (pp_items [] = []) ∧
   (pp_items (e::es) = implode [CHR 10; CHR 32; CHR 32] :: pp 0 e :: pp_items es)
+Termination
+  size_tac [1, 1, 1, 0, 0]
 End
 
 Definition pp_item_def:

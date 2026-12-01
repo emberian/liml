@@ -47,10 +47,13 @@ Definition kernel_src_def:
     «interface Ctl = { install : value -> unit ; mark : int -> unit ; speculate : unit -> unit ; »;
     «  enact : unit -> int ; drop : unit -> int ; query snapshot : unit -> str ; »;
     «  query faults : unit -> str list ; poke : unit -> unit ; »;
-    «  query history : unit -> int ; query record : int -> str ; query held : unit -> str list ; »;
+    «  query history : unit -> int ; query record : int -> str ; query held : unit -> (str * str) list ; revoke : int -> unit ; »;
     «  query objects : unit -> {class : str, id : int, it : ref Any, live : bool, meta : ref Meta} list ; »;
     «  query facets : unit -> {epoch : int, id : int, iface : str, kind : str, live : bool, obj : int, tag : int} list ; »;
-    «  fork : unit -> ref Ctl ; fork_at : int -> ref Ctl ; query same : ref Any -> ref Any } »;
+    «  fork : unit -> ref Ctl ; fork_at : int -> ref Ctl ; query same : ref Any -> ref Any ; »;
+    «  query cut : int -> int ; fork_cut : int -> ref Ctl ; join : (ref Ctl * ref Ctl) list -> unit ; »;
+    «  query used : unit -> (int * int) list ; query sound : unit -> str list ; »;
+    «  query branch : unit -> {broken : bool, fork : bool, held : int, peers : int} } »;
     «interface Meta = { query source : unit -> ast list ; query state : unit -> (str * value) list ; »;
     «  query pending : unit -> {detail : str, handler : str, id : int, kind : str, label : int} list ; »;
     «  query holds : unit -> value list ; check : ast list -> str list ; »;
@@ -411,7 +414,7 @@ End
 Definition facet0_def:
   facet0 (n:num) kd ifc =
     <| fobj := n; fkd := kd; fall := T; fallow := []; ftag := (0:int); fepoch := 0;
-       flive := T; fparent := NONE; fonce := F; fiface := ifc |>
+       flive := T; fparent := NONE; fonce := F; fiface := ifc; fgone := F |>
 End
 
 Definition first_iface_def:

@@ -1,0 +1,10 @@
+# res/hol on a build box.  The machine theories need only CakeML's mlstring and preamble.
+# Specification theories that name the vat base (resProof) wait for T-WIDE and are not in `all`.
+INCLUDES = $(CAKEMLDIR)/misc $(CAKEMLDIR)/basis/pure
+
+MACHINE = resBaseTheory.uo resSyntaxTheory.uo resTextTheory.uo resCodecTheory.uo resExtTheory.uo \
+          resCheckTheory.uo resReflectTheory.uo resMachineTheory.uo resSnapTheory.uo \
+          resKernelTheory.uo resSimTheory.uo
+
+all: $(MACHINE)
+.PHONY: all
