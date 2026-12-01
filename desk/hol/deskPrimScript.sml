@@ -117,6 +117,31 @@ Definition as_def:
   as_ args (k:num) = rv_str (a_ args k)
 End
 
+(* ---------- device records ---------- *)
+
+Definition byte_def:
+  byte s (i:num) = if i < strlen s then ORD (strsub s i) else 0
+End
+
+Definition u16_def:
+  u16 s (i:num) = byte s i + 256 * byte s (i + 1)
+End
+
+(* machine input event: kind u8, mods u8, x u16, y u16, code u16, ch u32, t u64 *)
+Definition ev_of_def:
+  ev_of s =
+    VTup [VInt (n2i (byte s 0)); VInt (n2i (byte s 1)); VInt (n2i (u16 s 2)); VInt (n2i (u16 s 4));
+          VInt (n2i (u16 s 6)); VInt (n2i (u16 s 8 + 65536 * u16 s 10))]
+End
+
+(* machine sound, port 4: NOTE voice wave hz u16 ms u16 vol.  The op number (2) is to be confirmed
+   against design/MACHINE.md when it lands. *)
+Definition note_bytes_def:
+  note_bytes (v:int) (wv:int) (hz:int) (ms:int) (vol:int) =
+    implode [CHR 4; CHR 2; CHR (i2n v); CHR (i2n wv); CHR (i2n hz MOD 256); CHR (i2n hz DIV 256);
+             CHR (i2n ms MOD 256); CHR (i2n ms DIV 256); CHR (i2n vol)]
+End
+
 (* ---------- the table of prims ---------- *)
 
 Definition ext_prim_def:
@@ -131,6 +156,12 @@ Definition ext_prim_def:
       (case desk_hit (rv_tbl (a_ args 0)) (ai args 1) (ai args 2) of
          NONE => SOME (VTup [VInt (isub 0 1); VInt 0; VInt 0])
        | SOME (i, lx, ly) => SOME (VTup [VInt (n2i i); VInt lx; VInt ly]))
+    else if nm = «ev» then SOME (ev_of (as_ args 0))
+    else if nm = «note» then
+      SOME (VStr (note_bytes (ai args 0) (ai args 1) (ai args 2) (ai args 3) (ai args 4)))
+    else if nm = «mark» then SOME (VStr (implode [CHR 6]))
+    else if nm = «sel_colour» then SOME (VInt 11189247)
+    else if nm = «glyph» then SOME (VStr (implode [CHR (i2n (ai args 0))]))
     (* text *)
     else if nm = «str_width» then
       SOME (VInt (n2i (str_width (i2n (ai args 0)) (as_ args 1))))
@@ -180,6 +211,11 @@ Definition ext_prim_ty_def:
     if nm = «frame» then SOME «(int * int * int * entry list * entry list) -> str»
     else if nm = «full» then SOME «(int * int * int * entry list) -> str»
     else if nm = «hit» then SOME «(entry list * int * int) -> (int * int * int)»
+    else if nm = «ev» then SOME «str -> (int * int * int * int * int * int)»
+    else if nm = «note» then SOME «(int * int * int * int * int) -> str»
+    else if nm = «mark» then SOME «unit -> str»
+    else if nm = «sel_colour» then SOME «unit -> int»
+    else if nm = «glyph» then SOME «int -> str»
     else if nm = «str_width» then SOME «(int * str) -> int»
     else if nm = «char_at» then SOME «(int * str * int) -> int»
     else if nm = «wrap» then SOME «(int * int * str) -> str list»
