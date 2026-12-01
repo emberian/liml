@@ -343,6 +343,12 @@ capture taken on one machine with messages in flight and restored on a second an
    (`prune`, out of memory) on both sides: not started.
 
 ## O21. A display in verified code
+
+**Pixels (peer `desk`, 2026-12-01, UNBUILT, queued for the boxes).** `desk/hol` takes `compose_visible`,
+`redraw_compose` and `press_reaches_visible` from character cells and a flat list to pixels and a tree of
+surfaces with regions: `compose_painter`, `cstep_frame`, `hit_inverse`, `press_exact`, with text as regions
+(`rgn_row_has`, `char_at_caret`). The definitions run on a Mac through `res/derive`; no theorem there has
+been through HOL. Order of work and what is not yet stated: [desk/BUILD-QUEUE.md](desk/BUILD-QUEUE.md).
 Status: open
 
 Narrowed. `deep/display` runs: a compositor as a resident of the one vat (`display_prog`, compiled in the
