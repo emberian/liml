@@ -13,6 +13,7 @@ pub const PRAM: u8 = 6;
 pub const NET: u8 = 7;
 pub const SERIAL: u8 = 8;
 pub const IR: u8 = 9;
+pub const LOGS: u8 = 10;
 
 pub const SYS_BOOT: u8 = 1;
 pub const SYS_OVERRUN: u8 = 2;

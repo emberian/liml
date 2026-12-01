@@ -7,6 +7,7 @@ pub mod events;
 pub mod fs;
 pub mod legacy;
 pub mod log;
+pub mod logdev;
 pub mod oracle;
 pub mod sound;
 pub mod store;

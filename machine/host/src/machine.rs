@@ -12,6 +12,7 @@ use crate::{die, real_fs};
 use g3_core::codec::{parse_vid, u16le, u32le, u64le};
 use g3_core::events::{self as ev, EventQueue};
 use g3_core::fs::{Exit, RealFs, R};
+use g3_core::logdev::Logs;
 use g3_core::sound::Mixer;
 use g3_core::store::{Pram, Store};
 use g3_core::video::Vram;
@@ -138,6 +139,7 @@ pub fn rtc() -> (u64, u32, i32) {
 
 struct Console {
     store: Store<RealFs>,
+    logs: Logs<RealFs>,
     pram: Pram<RealFs>,
     station: [u8; 6],
     net: Option<Net>,
@@ -262,6 +264,7 @@ pub fn boot() -> (usize, usize) {
         });
         Console {
             store: Store::new(fs, &format!("{dir}/disk"), std::process::id()),
+            logs: Logs::new(fs, &dir),
             pram: Pram::load(fs, &format!("{dir}/pram")),
             station,
             net,
@@ -346,7 +349,7 @@ pub enum Class {
 }
 
 /// Every device operation, its class and its name. `DESCRIBE` is this table.
-pub const OPS: [(u8, u8, Class, &str); 27] = [
+pub const OPS: [(u8, u8, Class, &str); 31] = [
     (ev::SYS, 1, Class::Question, "sys.describe"),
     (ev::VIDEO, 1, Class::View, "video.spans"),
     (ev::VIDEO, 2, Class::View, "video.cursor"),
@@ -374,12 +377,16 @@ pub const OPS: [(u8, u8, Class, &str); 27] = [
     (ev::SERIAL, 3, Class::Effect, "serial.write"),
     (ev::SERIAL, 4, Class::Effect, "serial.hangup"),
     (ev::IR, 1, Class::Effect, "ir.beam"),
+    (ev::LOGS, 1, Class::Question, "logs.stat"),
+    (ev::LOGS, 2, Class::Question, "logs.read"),
+    (ev::LOGS, 3, Class::Effect, "logs.append"),
+    (ev::LOGS, 4, Class::Question, "logs.list"),
 ];
 
 /// The machine's account of itself, for a program that asks: one line a fact.
 pub fn describe() -> String {
     let mut s = String::from(
-        "machine fantasy-g3 1\nvideo 1024 768 rgb24 60hz\nsound 44100 s16 stereo voices 4\ninput seats 4 keys usb-hid\nnet mtu 1400 loses repeats reorders never-forges\nserial ordered prefix-on-hangup\nstore cells atomic durable\npram 256\n",
+        "machine fantasy-g3 1\nvideo 1024 768 rgb24 60hz\nsound 44100 s16 stereo voices 4\ninput seats 4 keys usb-hid\nnet mtu 1400 loses repeats reorders never-forges\nserial ordered prefix-on-hangup\nstore cells atomic durable\nlogs journals spools replicas append-idempotent\npram 256\n",
     );
     for (port, op, class, name) in OPS {
         s.push_str(&format!("op {port} {op} {} {name}\n", format!("{class:?}").to_lowercase()));
@@ -508,6 +515,55 @@ fn store_cmd(c: &mut Console, op: u8, b: &[u8]) -> R<Option<Vec<u8>>> {
     Ok(Some(e))
 }
 
+/// The log device (port 10). Every command begins `req u32`; its answer is an event carrying `req`.
+fn logs_cmd(c: &mut Console, op: u8, b: &[u8]) -> Option<Vec<u8>> {
+    use g3_core::codec::{dec_num, dec_vid, enc_num, enc_vid};
+    if b.len() < 4 {
+        return None;
+    }
+    let mut e = vec![ev::LOGS, op];
+    e.extend_from_slice(&b[..4]);
+    let mut p = 4;
+    if op == 4 {
+        e.push(0);
+        for (kind, vid, local, n) in c.logs.list() {
+            e.extend_from_slice(&[kind, local as u8]);
+            enc_vid(&vid, &mut e);
+            enc_num(n, &mut e);
+        }
+        return (b.len() == 4).then_some(e);
+    }
+    let kind = *b.get(p)?;
+    p += 1;
+    let vid = dec_vid(b, &mut p)?;
+    match op {
+        1 if p == b.len() => {
+            let n = c.logs.count(kind, &vid);
+            e.extend_from_slice(&[0, c.logs.is_local(&vid) as u8]);
+            enc_num(n, &mut e);
+        }
+        2 => {
+            let i = dec_num(b, &mut p)?;
+            if p != b.len() {
+                return None;
+            }
+            match c.logs.read(kind, &vid, i) {
+                Some(r) => {
+                    e.push(0);
+                    e.extend_from_slice(&r);
+                }
+                None => e.push(g3_core::logdev::NO_RECORD),
+            }
+        }
+        3 => {
+            let i = dec_num(b, &mut p)?;
+            e.push(c.logs.append(kind, &vid, i, &b[p..]));
+        }
+        _ => return None,
+    }
+    Some(e)
+}
+
 /// One device command: `c` = `port :: op :: arguments`. The reply's first byte is 0 (done),
 /// 1 (no such device or operation here) or 2 (malformed, nothing done).
 pub fn cmd(c: &[u8], a: &mut [u8]) {
@@ -589,6 +645,10 @@ pub fn cmd(c: &[u8], a: &mut [u8]) {
             }
             (ev::SERIAL, 3) => con.serial.write(args),
             (ev::SERIAL, 4) if args.is_empty() => con.serial.hangup(),
+            (ev::LOGS, 1..=4) => match logs_cmd(con, op, args) {
+                Some(e) => sh.push(e),
+                None => return MALFORMED,
+            },
             (ev::SYS | ev::CLOCK | ev::SOUND | ev::PRAM | ev::NET | ev::SERIAL, 1..=7) => return MALFORMED,
             _ => return NO_DEVICE,
         }

@@ -19,7 +19,7 @@ pub const MAGIC: [u8; 8] = *b"G3LOG\x00\x01\n";
 pub const MAX_REC: usize = 16 << 20;
 
 /// Reads the record at `off`. `None`: there is no whole, sound record there.
-fn read_at<F: File>(f: &mut F, off: u64, len: u64) -> io::Result<Option<(Vec<u8>, u64)>> {
+pub fn read_at<F: File>(f: &mut F, off: u64, len: u64) -> io::Result<Option<(Vec<u8>, u64)>> {
     if off + 8 > len {
         return Ok(None);
     }
@@ -55,18 +55,19 @@ impl<F: File> Log<F> {
         let mut f = fs.open(path, Mode::ReadWrite).map_err(e)?;
         fs.sync_dir(parent(path)).map_err(e)?;
         let len = f.len().map_err(e)?;
-        if len < 8 {
-            let mut have = vec![0u8; len as usize];
-            f.read_exact_at(0, &mut have).map_err(e)?;
-            if have[..] != MAGIC[..len as usize] {
-                return Err(Exit::new(6, format!("{path}: not a log")));
-            }
+        let mut m = [0u8; 8];
+        if len >= 8 {
+            f.read_exact_at(0, &mut m).map_err(e)?;
+        }
+        if len < 8 || (len == 8 && m != MAGIC) {
+            // The creation of this log was cut short. The header is made durable before `open`
+            // returns and so before any record is appended: a file of at most eight bytes holds
+            // no record, whatever a loss of power left in it (a torn header is not a header).
             f.write_all_at(0, &MAGIC).map_err(e)?;
+            f.set_len(8).map_err(e)?;
             f.sync().map_err(e)?;
             return Ok(Log { f, end: 8, count: 0, cursor: 8 });
         }
-        let mut m = [0u8; 8];
-        f.read_exact_at(0, &mut m).map_err(e)?;
         if m != MAGIC {
             return Err(Exit::new(6, format!("{path}: not a log")));
         }
