@@ -20,13 +20,14 @@
 *)
 Theory qdRow
 Ancestors
-  arithmetic list rich_list pair option integer
+  arithmetic list rich_list pair option integer resBase
 Libs
   intLib
 
-Definition isub_def[simp]:
-  isub (a:int) b = a - b
-End
+(* the arithmetic res/derive takes from its prelude, unfolded for proof *)
+Theorem prim_simps[simp] =
+  LIST_CONJ [resBaseTheory.isub_def, resBaseTheory.nsub_def, resBaseTheory.idiv_def,
+             resBaseTheory.imod_def, resBaseTheory.n2i_def]
 
 Definition imax_def:
   imax (a:int) b = if a < b then b else a
@@ -37,19 +38,20 @@ Definition imin_def:
 End
 
 Definition in_span_def:
-  in_span (a:int, b:int) x ⇔ a ≤ x ∧ x < b
+  in_span ((a:int), (b:int)) x ⇔ a ≤ x ∧ x < b
 End
 
 Definition row_has_def:
-  row_has [] (x:int) = F ∧
-  row_has (s::r) x = (in_span s x ∨ row_has r x)
+  (row_has [] (x:int) = F) ∧
+  (row_has (s::r) x = (in_span s x ∨ row_has r x))
 End
 
-(* spans pairwise disjoint *)
-Definition row_disj_def:
-  row_disj [] = T ∧
-  row_disj (s::r) = ((∀x. in_span s x ⇒ ¬row_has r x) ∧ row_disj r)
-End
+(* spans pairwise disjoint.  Specification only (it quantifies over pixels),
+   so it is written with Define and res/derive, which reads Definition blocks,
+   leaves it out of the program. *)
+val row_disj_def = Define ‘
+  (row_disj [] = T) ∧
+  (row_disj (s::r) = ((∀x. in_span s x ⇒ ¬row_has r x) ∧ row_disj r))’;
 
 Theorem row_has_append[simp]:
   ∀a b x. row_has (a ++ b) x ⇔ row_has a x ∨ row_has b x
@@ -67,12 +69,12 @@ QED
 (* ---------- two spans ---------- *)
 
 Definition span_clip_def:
-  span_clip (a:int, b:int) (c:int, d:int) =
+  span_clip ((a:int), (b:int)) ((c:int), (d:int)) =
     if imax a c < imin b d then [(imax a c, imin b d)] else []
 End
 
 Definition span_cut_def:
-  span_cut (a:int, b:int) (c:int, d:int) =
+  span_cut ((a:int), (b:int)) ((c:int), (d:int)) =
     (if a < imin b c then [(a, imin b c)] else []) ++
     (if imax a d < b then [(imax a d, b)] else [])
 End
@@ -133,23 +135,23 @@ QED
 (* ---------- rows ---------- *)
 
 Definition clip_row_def:
-  clip_row s [] = [] ∧
-  clip_row s (t::r) = span_clip s t ++ clip_row s r
+  (clip_row s [] = []) ∧
+  (clip_row s (t::r) = span_clip s t ++ clip_row s r)
 End
 
 Definition row_inter_def:
-  row_inter [] r = [] ∧
-  row_inter (s::ss) r = clip_row s r ++ row_inter ss r
+  (row_inter [] r = []) ∧
+  (row_inter (s::ss) r = clip_row s r ++ row_inter ss r)
 End
 
 Definition row_cut_def:
-  row_cut [] t = [] ∧
-  row_cut (s::ss) t = span_cut s t ++ row_cut ss t
+  (row_cut [] t = []) ∧
+  (row_cut (s::ss) t = span_cut s t ++ row_cut ss t)
 End
 
 Definition row_diff_def:
-  row_diff a [] = a ∧
-  row_diff a (t::ts) = row_diff (row_cut a t) ts
+  (row_diff a [] = a) ∧
+  (row_diff a (t::ts) = row_diff (row_cut a t) ts)
 End
 
 Definition row_union_def:
@@ -226,16 +228,16 @@ QED
 
 (* put pixel x in front of a row whose pixels are all to the right of x *)
 Definition cons_run_def:
-  cons_run (x:int) [] = [(x, x + 1)] ∧
-  cons_run x ((a,b)::r) =
-    if a = x + 1 then (x, imax b (x + 1)) :: r else (x, x + 1) :: (a,b) :: r
+  (cons_run (x:int) [] = [(x, x + 1)]) ∧
+  (cons_run x ((a,b)::r) =
+    if a = x + 1 then (x, imax b (x + 1)) :: r else (x, x + 1) :: (a,b) :: r)
 End
 
-(* the pixels of [x, x + n) that satisfy P, as maximal runs *)
+(* the pixels of [x, x + n) that satisfy pr, as maximal runs *)
 Definition runs_def:
-  runs P (x:int) 0 = [] ∧
-  runs P x (SUC n) =
-    if P x then cons_run x (runs P (x + 1) n) else runs P (x + 1) n
+  (runs pr (x:int) 0 = []) ∧
+  (runs pr x (SUC n) =
+    if pr x then cons_run x (runs pr (x + 1) n) else runs pr (x + 1) n)
 End
 
 Theorem run_arith[local]:
@@ -257,7 +259,7 @@ Proof
 QED
 
 Theorem runs_has:
-  ∀n P x z. row_has (runs P x n) z ⇔ x ≤ z ∧ z < x + &n ∧ P z
+  ∀n pr x z. row_has (runs pr x n) z ⇔ x ≤ z ∧ z < x + &n ∧ pr z
 Proof
   Induct >> rw[runs_def, row_has_def, cons_run_has, integerTheory.INT] >>
   metis_tac[run_arith]
@@ -273,7 +275,7 @@ Proof
 QED
 
 Theorem runs_disj:
-  ∀n P x. row_disj (runs P x n)
+  ∀n pr x. row_disj (runs pr x n)
 Proof
   Induct >> simp[runs_def, row_disj_def] >> rw[] >>
   irule cons_run_disj >> simp[runs_has] >> metis_tac[run_arith]
@@ -282,13 +284,13 @@ QED
 (* ---------- a row moved sideways, and doubled ---------- *)
 
 Definition row_shift_def:
-  row_shift (d:int) [] = [] ∧
-  row_shift d ((a,b)::r) = (a + d, b + d) :: row_shift d r
+  (row_shift (d:int) [] = []) ∧
+  (row_shift d ((a,b)::r) = (a + d, b + d) :: row_shift d r)
 End
 
 Definition row_dbl_def:
-  row_dbl [] = [] ∧
-  row_dbl ((a:int,b:int)::r) = (2 * a, 2 * b) :: row_dbl r
+  (row_dbl [] = []) ∧
+  (row_dbl (((a:int), (b:int))::r) = (2 * a, 2 * b) :: row_dbl r)
 End
 
 Theorem shift_arith[local]:

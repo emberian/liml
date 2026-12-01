@@ -3,8 +3,8 @@
 
   Regions: QuickDraw's central type, as syntax with two readings.
 
-    rgn_has R x y     which pixels are in R (the meaning; also the hit test)
-    rgn_row R y       the spans of scan line y (what the compositor emits)
+    rgn_has rg x y     which pixels are in rg (the meaning; also the hit test)
+    rgn_row rg y       the spans of scan line y (what the compositor emits)
 
   Rectangles, ovals, rounded rectangles, polygons (even-odd), runs of
   glyph bitmaps (text is a region, so the framebuffer needs no font), and
@@ -19,7 +19,7 @@
 *)
 Theory qdRegion
 Ancestors
-  arithmetic list rich_list pair option integer qdRow
+  arithmetic list rich_list pair option integer resBase qdRow
 Libs
   intLib
 
@@ -48,8 +48,10 @@ End
 (* pixel centres against the inscribed ellipse, in doubled coordinates *)
 Definition oval_in_def:
   oval_in (l:int) (t:int) (r:int) (b:int) (x:int) (y:int) ⇔
-    let w = isub r l; h = isub b t;
-        u = isub (2 * x + 1) (l + r); v = isub (2 * y + 1) (t + b) in
+    let w = isub r l in
+    let h = isub b t in
+    let u = isub (2 * x + 1) (l + r) in
+    let v = isub (2 * y + 1) (t + b) in
       u * u * (h * h) + v * v * (w * w) ≤ w * w * (h * h)
 End
 
@@ -63,13 +65,14 @@ End
 
 Definition rrect_in_def:
   rrect_in (l:int) (t:int) (r:int) (b:int) (k:int) (x:int) (y:int) ⇔
-    let dx = edge_d k l r x; dy = edge_d k t b y in
+    let dx = edge_d k l r x in
+    let dy = edge_d k t b y in
       dx * dx + dy * dy ≤ 4 * k * k
 End
 
 (* does the edge p1 p2 cross the horizontal ray from (x,y) to the right? *)
 Definition cross_def:
-  cross (x1:int, y1:int) (x2:int, y2:int) (x:int) (y:int) ⇔
+  cross ((x1:int), (y1:int)) ((x2:int), (y2:int)) (x:int) (y:int) ⇔
     if y1 ≤ y ∧ y < y2 then
       isub x x1 * isub y2 y1 < isub x2 x1 * isub y y1
     else if y2 ≤ y ∧ y < y1 then
@@ -79,32 +82,32 @@ End
 
 (* parity of the crossings of the closed path: first vertex f, current p *)
 Definition poly_odd_def:
-  poly_odd f p [] x y = cross p f x y ∧
-  poly_odd f p (q::qs) x y = (cross p q x y ≠ poly_odd f q qs x y)
+  (poly_odd f p [] x y = cross p f x y) ∧
+  (poly_odd f p (q::qs) x y = (cross p q x y ≠ poly_odd f q qs x y))
 End
 
 Definition poly_in_def:
-  poly_in [] (x:int) (y:int) = F ∧
-  poly_in (p::ps) x y = poly_odd p p ps x y
+  (poly_in [] (x:int) (y:int) = F) ∧
+  (poly_in (p::ps) x y = poly_odd p p ps x y)
 End
 
 Definition box_add_def:
-  box_add (x:int, y:int) (l:int, t:int, r:int, b:int) =
+  box_add ((x:int), (y:int)) ((l:int), (t:int), (r:int), (b:int)) =
     (imin x l, imin y t, imax x r, imax y b)
 End
 
 Definition pts_box_def:
-  pts_box [] = (0:int, 0:int, 0:int, 0:int) ∧
-  pts_box ((x,y)::ps) = if NULL ps then (x, y, x, y) else box_add (x,y) (pts_box ps)
+  (pts_box [] = ((0:int), (0:int), (0:int), (0:int))) ∧
+  (pts_box ((x,y)::ps) = if NULL ps then (x, y, x, y) else box_add (x,y) (pts_box ps))
 End
 
 Definition in_box4_def:
-  in_box4 (l:int, t:int, r:int, b:int) x y ⇔ in_box l t r b x y
+  in_box4 ((l:int), (t:int), (r:int), (b:int)) (x:int) (y:int) ⇔ in_box l t r b x y
 End
 
 Definition inth_def:
-  inth [] (i:int) = NONE ∧
-  inth (h::t) i = if i = 0 then SOME h else if i < 0 then NONE else inth t (isub i 1)
+  (inth [] (i:int) = NONE) ∧
+  (inth (h::t) i = if i = 0 then SOME h else if i < 0 then NONE else inth t (isub i 1))
 End
 
 Definition bit_at_def:
@@ -116,74 +119,74 @@ End
 
 (* glyphs side by side from pen position 0; a glyph owns [0, advance) *)
 Definition text_has_def:
-  text_has [] (x:int) (y:int) = F ∧
-  text_has ((adv:num, rows)::gs) x y =
-    ((0 ≤ x ∧ x < &adv ∧ bit_at rows x y) ∨ text_has gs (isub x (&adv)) y)
+  (text_has [] (x:int) (y:int) = F) ∧
+  (text_has (((adv:num), rows)::gs) x y =
+    ((0 ≤ x ∧ x < n2i adv ∧ bit_at rows x y) ∨ text_has gs (isub x (n2i adv)) y))
 End
 
 (* ---------- the meaning ---------- *)
 
 Definition rgn_has_def:
-  rgn_has Empty (x:int) (y:int) = F ∧
-  rgn_has (Rect l t r b) x y = in_box l t r b x y ∧
-  rgn_has (Oval l t r b) x y = (in_box l t r b x y ∧ oval_in l t r b x y) ∧
-  rgn_has (RRect l t r b k) x y = (in_box l t r b x y ∧ rrect_in l t r b k x y) ∧
-  rgn_has (Poly ps) x y = (in_box4 (pts_box ps) x y ∧ poly_in ps x y) ∧
-  rgn_has (Text tx ty gs) x y = text_has gs (isub x tx) (isub y ty) ∧
-  rgn_has (Union a b) x y = (rgn_has a x y ∨ rgn_has b x y) ∧
-  rgn_has (Inter a b) x y = (rgn_has a x y ∧ rgn_has b x y) ∧
-  rgn_has (Diff a b) x y = (rgn_has a x y ∧ ¬rgn_has b x y) ∧
-  rgn_has (Shift dx dy a) x y = rgn_has a (isub x dx) (isub y dy) ∧
-  rgn_has (Dbl a) x y = rgn_has a (x / 2) (y / 2)
+  (rgn_has Empty (x:int) (y:int) = F) ∧
+  (rgn_has (Rect l t r b) x y = in_box l t r b x y) ∧
+  (rgn_has (Oval l t r b) x y = (in_box l t r b x y ∧ oval_in l t r b x y)) ∧
+  (rgn_has (RRect l t r b k) x y = (in_box l t r b x y ∧ rrect_in l t r b k x y)) ∧
+  (rgn_has (Poly ps) x y = (in_box4 (pts_box ps) x y ∧ poly_in ps x y)) ∧
+  (rgn_has (Text tx ty gs) x y = text_has gs (isub x tx) (isub y ty)) ∧
+  (rgn_has (Union a b) x y = (rgn_has a x y ∨ rgn_has b x y)) ∧
+  (rgn_has (Inter a b) x y = (rgn_has a x y ∧ rgn_has b x y)) ∧
+  (rgn_has (Diff a b) x y = (rgn_has a x y ∧ ¬rgn_has b x y)) ∧
+  (rgn_has (Shift dx dy a) x y = rgn_has a (isub x dx) (isub y dy)) ∧
+  (rgn_has (Dbl a) x y = rgn_has a (idiv x 2) (idiv y 2))
 End
 
 (* ---------- scan lines ---------- *)
 
 Definition ilen_def:
-  ilen (a:int) (b:int) = if b ≤ a then 0n else Num (b - a)
+  ilen (a:int) (b:int) = if b ≤ a then (0:num) else i2n (isub b a)
 End
 
 (* first-order form of qdRow.runs for a region's own predicate *)
 Definition scan_def:
-  scan R (y:int) (x:int) 0 = [] ∧
-  scan R y x (SUC n) =
-    if rgn_has R x y then cons_run x (scan R y (x + 1) n) else scan R y (x + 1) n
+  (scan rg (y:int) (x:int) 0 = []) ∧
+  (scan rg y x (SUC n) =
+    if rgn_has rg x y then cons_run x (scan rg y (x + 1) n) else scan rg y (x + 1) n)
 End
 
 Definition glyph_scan_def:
-  glyph_scan rows (y:int) (px:int) (x:int) 0 = [] ∧
-  glyph_scan rows y px x (SUC n) =
+  (glyph_scan rows (y:int) (px:int) (x:int) 0 = []) ∧
+  (glyph_scan rows y px x (SUC n) =
     if bit_at rows (isub x px) y then cons_run x (glyph_scan rows y px (x + 1) n)
-    else glyph_scan rows y px (x + 1) n
+    else glyph_scan rows y px (x + 1) n)
 End
 
 Definition text_row_def:
-  text_row [] (px:int) (y:int) = [] ∧
-  text_row ((adv:num, rows)::gs) px y =
-    glyph_scan rows y px px adv ++ text_row gs (px + &adv) y
+  (text_row [] (px:int) (y:int) = []) ∧
+  (text_row (((adv:num), rows)::gs) px y =
+    glyph_scan rows y px px adv ++ text_row gs (px + n2i adv) y)
 End
 
 Definition box_row_def:
-  box_row R (l:int, t:int, r:int, b:int) (y:int) =
-    if t ≤ y ∧ y < b then scan R y l (ilen l r) else []
+  box_row rg ((l:int), (t:int), (r:int), (b:int)) (y:int) =
+    if t ≤ y ∧ y < b then scan rg y l (ilen l r) else []
 End
 
 Definition rgn_row_def:
-  rgn_row Empty (y:int) = [] ∧
-  rgn_row (Rect l t r b) y = (if t ≤ y ∧ y < b ∧ l < r then [(l, r)] else []) ∧
-  rgn_row (Oval l t r b) y = box_row (Oval l t r b) (l, t, r, b) y ∧
-  rgn_row (RRect l t r b k) y = box_row (RRect l t r b k) (l, t, r, b) y ∧
-  rgn_row (Poly ps) y = box_row (Poly ps) (pts_box ps) y ∧
-  rgn_row (Text tx ty gs) y = text_row gs tx (isub y ty) ∧
-  rgn_row (Union a b) y = row_union (rgn_row a y) (rgn_row b y) ∧
-  rgn_row (Inter a b) y = row_inter (rgn_row a y) (rgn_row b y) ∧
-  rgn_row (Diff a b) y = row_diff (rgn_row a y) (rgn_row b y) ∧
-  rgn_row (Shift dx dy a) y = row_shift dx (rgn_row a (isub y dy)) ∧
-  rgn_row (Dbl a) y = row_dbl (rgn_row a (y / 2))
+  (rgn_row Empty (y:int) = []) ∧
+  (rgn_row (Rect l t r b) y = (if t ≤ y ∧ y < b ∧ l < r then [(l, r)] else [])) ∧
+  (rgn_row (Oval l t r b) y = box_row (Oval l t r b) (l, t, r, b) y) ∧
+  (rgn_row (RRect l t r b k) y = box_row (RRect l t r b k) (l, t, r, b) y) ∧
+  (rgn_row (Poly ps) y = box_row (Poly ps) (pts_box ps) y) ∧
+  (rgn_row (Text tx ty gs) y = text_row gs tx (isub y ty)) ∧
+  (rgn_row (Union a b) y = row_union (rgn_row a y) (rgn_row b y)) ∧
+  (rgn_row (Inter a b) y = row_inter (rgn_row a y) (rgn_row b y)) ∧
+  (rgn_row (Diff a b) y = row_diff (rgn_row a y) (rgn_row b y)) ∧
+  (rgn_row (Shift dx dy a) y = row_shift dx (rgn_row a (isub y dy))) ∧
+  (rgn_row (Dbl a) y = row_dbl (rgn_row a (idiv y 2)))
 End
 
 Theorem scan_runs:
-  ∀n R y x. scan R y x n = runs (λx. rgn_has R x y) x n
+  ∀n rg y x. scan rg y x n = runs (λx. rgn_has rg x y) x n
 Proof
   Induct >> simp[scan_def, runs_def]
 QED
@@ -206,8 +209,8 @@ Proof
 QED
 
 Theorem box_row_has:
-  (∀x. rgn_has R x y ⇒ in_box4 bx x y) ⇒
-  (row_has (box_row R bx y) x ⇔ rgn_has R x y)
+  (∀x. rgn_has rg x y ⇒ in_box4 bx x y) ⇒
+  (row_has (box_row rg bx y) x ⇔ rgn_has rg x y)
 Proof
   PairCases_on `bx` >>
   rw[box_row_def, row_has_def, scan_runs, runs_has, in_box4_def, in_box_def] >>
@@ -252,7 +255,7 @@ QED
 
 (* The spans of every scan line are exactly the region's pixels. *)
 Theorem rgn_row_has:
-  ∀R y x. row_has (rgn_row R y) x ⇔ rgn_has R x y
+  ∀rg y x. row_has (rgn_row rg y) x ⇔ rgn_has rg x y
 Proof
   Induct >>
   simp[rgn_row_def, rgn_has_def, row_has_def, row_union_has, row_inter_has,
@@ -264,14 +267,14 @@ Proof
 QED
 
 Theorem box_row_disj:
-  row_disj (box_row R bx y)
+  row_disj (box_row rg bx y)
 Proof
   PairCases_on `bx` >> rw[box_row_def, row_disj_def, scan_runs, runs_disj]
 QED
 
 (* ... and never overlap. *)
 Theorem rgn_row_disj:
-  ∀R y. row_disj (rgn_row R y)
+  ∀rg y. row_disj (rgn_row rg y)
 Proof
   Induct >>
   simp[rgn_row_def, row_disj_def, box_row_disj, text_row_disj, row_union_disj,
@@ -282,46 +285,46 @@ QED
 (* ---------- bounding boxes ---------- *)
 
 Definition text_adv_def:
-  text_adv [] = 0n ∧
-  text_adv ((adv:num, rows)::gs) = adv + text_adv gs
+  (text_adv [] = (0:num)) ∧
+  (text_adv (((adv:num), rows)::gs) = adv + text_adv gs)
 End
 
 Definition text_ht_def:
-  text_ht [] = 0n ∧
-  text_ht ((adv:num, rows : bool list list)::gs) = MAX (LENGTH rows) (text_ht gs)
+  (text_ht [] = (0:num)) ∧
+  (text_ht (((adv:num), (rows : bool list list))::gs) = MAX (LENGTH rows) (text_ht gs))
 End
 
 Definition box_hull_def:
-  box_hull (l1:int, t1:int, r1:int, b1:int) (l2:int, t2:int, r2:int, b2:int) =
+  box_hull ((l1:int), (t1:int), (r1:int), (b1:int)) ((l2:int), (t2:int), (r2:int), (b2:int)) =
     (imin l1 l2, imin t1 t2, imax r1 r2, imax b1 b2)
 End
 
 Definition box_meet_def:
-  box_meet (l1:int, t1:int, r1:int, b1:int) (l2:int, t2:int, r2:int, b2:int) =
+  box_meet ((l1:int), (t1:int), (r1:int), (b1:int)) ((l2:int), (t2:int), (r2:int), (b2:int)) =
     (imax l1 l2, imax t1 t2, imin r1 r2, imin b1 b2)
 End
 
 Definition box_shift_def:
-  box_shift (dx:int) (dy:int) (l:int, t:int, r:int, b:int) =
+  box_shift (dx:int) (dy:int) ((l:int), (t:int), (r:int), (b:int)) =
     (l + dx, t + dy, r + dx, b + dy)
 End
 
 Definition box_dbl_def:
-  box_dbl (l:int, t:int, r:int, b:int) = (2 * l, 2 * t, 2 * r, 2 * b)
+  box_dbl ((l:int), (t:int), (r:int), (b:int)) = (2 * l, 2 * t, 2 * r, 2 * b)
 End
 
 Definition rgn_box_def:
-  rgn_box Empty = (0:int, 0:int, 0:int, 0:int) ∧
-  rgn_box (Rect l t r b) = (l, t, r, b) ∧
-  rgn_box (Oval l t r b) = (l, t, r, b) ∧
-  rgn_box (RRect l t r b k) = (l, t, r, b) ∧
-  rgn_box (Poly ps) = pts_box ps ∧
-  rgn_box (Text tx ty gs) = (tx, ty, tx + &text_adv gs, ty + &text_ht gs) ∧
-  rgn_box (Union a b) = box_hull (rgn_box a) (rgn_box b) ∧
-  rgn_box (Inter a b) = box_meet (rgn_box a) (rgn_box b) ∧
-  rgn_box (Diff a b) = rgn_box a ∧
-  rgn_box (Shift dx dy a) = box_shift dx dy (rgn_box a) ∧
-  rgn_box (Dbl a) = box_dbl (rgn_box a)
+  (rgn_box Empty = ((0:int), (0:int), (0:int), (0:int))) ∧
+  (rgn_box (Rect l t r b) = (l, t, r, b)) ∧
+  (rgn_box (Oval l t r b) = (l, t, r, b)) ∧
+  (rgn_box (RRect l t r b k) = (l, t, r, b)) ∧
+  (rgn_box (Poly ps) = pts_box ps) ∧
+  (rgn_box (Text tx ty gs) = (tx, ty, tx + n2i (text_adv gs), ty + n2i (text_ht gs))) ∧
+  (rgn_box (Union a b) = box_hull (rgn_box a) (rgn_box b)) ∧
+  (rgn_box (Inter a b) = box_meet (rgn_box a) (rgn_box b)) ∧
+  (rgn_box (Diff a b) = rgn_box a) ∧
+  (rgn_box (Shift dx dy a) = box_shift dx dy (rgn_box a)) ∧
+  (rgn_box (Dbl a) = box_dbl (rgn_box a))
 End
 
 Theorem inth_bound:
@@ -354,24 +357,24 @@ QED
 
 (* The bounding box contains the region. *)
 Theorem rgn_box_sound:
-  ∀R x y. rgn_has R x y ⇒ in_box4 (rgn_box R) x y
+  ∀rg x y. rgn_has rg x y ⇒ in_box4 (rgn_box rg) x y
 Proof
   Induct >> simp[rgn_has_def, rgn_box_def, in_box4_def] >> rpt gen_tac
   >- (strip_tac >> imp_res_tac text_has_pos >> imp_res_tac text_has_box >>
       simp[in_box_def] >> metis_tac[box_arith])
   >- (strip_tac >> res_tac >>
-      Cases_on `rgn_box R` >> Cases_on `rgn_box R'` >>
+      Cases_on `rgn_box rg` >> Cases_on `rgn_box rg'` >>
       PairCases_on `r` >> PairCases_on `r'` >>
       gvs[box_hull_def, in_box4_def, in_box_def] >> metis_tac[box_arith])
   >- (strip_tac >> res_tac >>
-      Cases_on `rgn_box R` >> Cases_on `rgn_box R'` >>
+      Cases_on `rgn_box rg` >> Cases_on `rgn_box rg'` >>
       PairCases_on `r` >> PairCases_on `r'` >>
       gvs[box_meet_def, in_box4_def, in_box_def] >> metis_tac[box_arith])
   >- (strip_tac >> res_tac >>
-      Cases_on `rgn_box R` >> PairCases_on `r` >>
+      Cases_on `rgn_box rg` >> PairCases_on `r` >>
       gvs[box_shift_def, in_box4_def, in_box_def] >> metis_tac[box_arith])
   >- (strip_tac >> res_tac >>
-      Cases_on `rgn_box R` >> PairCases_on `r` >>
+      Cases_on `rgn_box rg` >> PairCases_on `r` >>
       gvs[box_dbl_def, in_box4_def, in_box_def] >> metis_tac[box_arith])
 QED
 

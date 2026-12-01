@@ -44,7 +44,7 @@
 *)
 Theory qdSurf
 Ancestors
-  arithmetic list rich_list pair option integer qdRow qdRegion qdPict
+  arithmetic list rich_list pair option integer resBase qdRow qdRegion qdPict
 Libs
   intLib
 
@@ -56,33 +56,33 @@ End
 (* ---------- the specification ---------- *)
 
 Definition forest_at_def:
-  forest_at Leaf (x:int) (y:int) (c:num) = c ∧
-  forest_at (Node i ox oy sh pic kids next) x y c =
+  (forest_at Leaf (x:int) (y:int) (c:num) = c) ∧
+  (forest_at (Node i ox oy sh pic kids next) x y c =
     if rgn_has sh (isub x ox) (isub y oy) then
       forest_at kids (isub x ox) (isub y oy)
         (pic_at pic (isub x ox) (isub y oy) (forest_at next x y c))
-    else forest_at next x y c
+    else forest_at next x y c)
 End
 
 (* ---------- layers ---------- *)
 
 (* a layer: id, clip (absolute), picture (absolute) *)
 Definition flat_def:
-  flat Leaf cl (dx:int) (dy:int) = [] ∧
-  flat (Node i ox oy sh pic kids next) cl dx dy =
+  (flat Leaf cl (dx:int) (dy:int) = []) ∧
+  (flat (Node i ox oy sh pic kids next) cl dx dy =
     flat next cl dx dy ++
     (i, Inter cl (Shift (dx + ox) (dy + oy) sh), pic_shift (dx + ox) (dy + oy) pic)
-      :: flat kids (Inter cl (Shift (dx + ox) (dy + oy) sh)) (dx + ox) (dy + oy)
+      :: flat kids (Inter cl (Shift (dx + ox) (dy + oy) sh)) (dx + ox) (dy + oy))
 End
 
 Definition layer_at_def:
-  layer_at (i:num, cl, pic) (x:int) (y:int) (c:num) =
+  layer_at ((i:num), cl, pic) (x:int) (y:int) (c:num) =
     if rgn_has cl x y then pic_at pic x y c else c
 End
 
 Definition layers_at_def:
-  layers_at [] (x:int) (y:int) (c:num) = c ∧
-  layers_at (l::ls) x y c = layers_at ls x y (layer_at l x y c)
+  (layers_at [] (x:int) (y:int) (c:num) = c) ∧
+  (layers_at (l::ls) x y c = layers_at ls x y (layer_at l x y c))
 End
 
 Theorem layers_at_append:
@@ -106,58 +106,58 @@ QED
 (* ---------- spans of a frame ---------- *)
 
 Definition layer_spans_def:
-  layer_spans D (y:int) (i:num, cl, pic) =
-    pic_spans (row_inter (rgn_row cl y) D) y pic
+  layer_spans dm (y:int) ((i:num), cl, pic) =
+    pic_spans (row_inter (rgn_row cl y) dm) y pic
 End
 
 Definition layers_spans_def:
-  layers_spans D (y:int) [] = [] ∧
-  layers_spans D y (l::ls) = layer_spans D y l ++ layers_spans D y ls
+  (layers_spans dm (y:int) [] = []) ∧
+  (layers_spans dm y (l::ls) = layer_spans dm y l ++ layers_spans dm y ls)
 End
 
 (* one scan line: the background over the damage, then every layer *)
 Definition line_spans_def:
-  line_spans (bg:num) D (y:int) ls =
-    row_spans y (Solid bg) Copy D ++ layers_spans D y ls
+  line_spans (bg:num) dm (y:int) ls =
+    row_spans y (Solid bg) Copy dm ++ layers_spans dm y ls
 End
 
 (* n scan lines from y, inside the region dmg *)
 Definition frame_spans_def:
-  frame_spans (bg:num) dmg ls (y:int) 0 = [] ∧
-  frame_spans bg dmg ls y (SUC n) =
-    line_spans bg (rgn_row dmg y) y ls ++ frame_spans bg dmg ls (y + 1) n
+  (frame_spans (bg:num) dmg ls (y:int) 0 = []) ∧
+  (frame_spans bg dmg ls y (SUC n) =
+    line_spans bg (rgn_row dmg y) y ls ++ frame_spans bg dmg ls (y + 1) n)
 End
 
 Definition rect_spans_def:
-  rect_spans (bg:num) ls (l:int, t:int, r:int, b:int) =
+  rect_spans (bg:num) ls ((l:int), (t:int), (r:int), (b:int)) =
     frame_spans bg (Rect l t r b) ls t (ilen t b)
 End
 
 Definition redraw_def:
-  redraw (bg:num) ls [] = [] ∧
-  redraw bg ls (rc::rcs) = rect_spans bg ls rc ++ redraw bg ls rcs
+  (redraw (bg:num) ls [] = []) ∧
+  (redraw bg ls (rc::rcs) = rect_spans bg ls rc ++ redraw bg ls rcs)
 End
 
 Definition in_rects_def:
-  in_rects [] (x:int) (y:int) = F ∧
-  in_rects (rc::rcs) x y = (in_box4 rc x y ∨ in_rects rcs x y)
+  (in_rects [] (x:int) (y:int) = F) ∧
+  (in_rects (rc::rcs) x y = (in_box4 rc x y ∨ in_rects rcs x y))
 End
 
 Theorem layer_spans_app:
-  row_disj D ⇒
-  spans_app (layer_spans D y l) fb x y' =
-    if y' = y ∧ row_has D x then layer_at l x y (fb x y) else fb x y'
+  row_disj dm ⇒
+  spans_app (layer_spans dm y l) fb x y' =
+    if y' = y ∧ row_has dm x then layer_at l x y (fb x y) else fb x y'
 Proof
   PairCases_on `l` >> strip_tac >>
-  `row_disj (row_inter (rgn_row l1 y) D)` by simp[row_inter_disj, rgn_row_disj] >>
+  `row_disj (row_inter (rgn_row l1 y) dm)` by simp[row_inter_disj, rgn_row_disj] >>
   simp[layer_spans_def, pic_spans_app, row_inter_has, rgn_row_has, layer_at_def] >>
   rw[] >> gvs[]
 QED
 
 Theorem layers_spans_app:
-  ∀ls fb. row_disj D ⇒
-    spans_app (layers_spans D y ls) fb x y' =
-      if y' = y ∧ row_has D x then layers_at ls x y (fb x y) else fb x y'
+  ∀ls fb. row_disj dm ⇒
+    spans_app (layers_spans dm y ls) fb x y' =
+      if y' = y ∧ row_has dm x then layers_at ls x y (fb x y) else fb x y'
 Proof
   Induct >>
   simp[layers_spans_def, layers_at_def, spans_app_def, spans_app_append,
@@ -166,9 +166,9 @@ Proof
 QED
 
 Theorem line_spans_app:
-  row_disj D ⇒
-  spans_app (line_spans bg D y ls) fb x y' =
-    if y' = y ∧ row_has D x then layers_at ls x y bg else fb x y'
+  row_disj dm ⇒
+  spans_app (line_spans bg dm y ls) fb x y' =
+    if y' = y ∧ row_has dm x then layers_at ls x y bg else fb x y'
 Proof
   strip_tac >>
   simp[line_spans_def, spans_app_append, layers_spans_app, row_spans_app,
@@ -239,24 +239,24 @@ QED
 (* ---------- damage ---------- *)
 
 Definition lmem_def:
-  lmem l [] = F ∧
-  lmem l (h::t) = (l = h ∨ lmem l t)
+  (lmem l [] = F) ∧
+  (lmem l (h::t) = (l = h ∨ lmem l t))
 End
 
 (* the layers of xs that are also in ys, in the order of xs; and the rest *)
 Definition keep_def:
-  keep ys [] = [] ∧
-  keep ys (x::xs) = if lmem x ys then x :: keep ys xs else keep ys xs
+  (keep ys [] = []) ∧
+  (keep ys (x::xs) = if lmem x ys then x :: keep ys xs else keep ys xs)
 End
 
 Definition gone_def:
-  gone ys [] = [] ∧
-  gone ys (x::xs) = if lmem x ys then gone ys xs else x :: gone ys xs
+  (gone ys [] = []) ∧
+  (gone ys (x::xs) = if lmem x ys then gone ys xs else x :: gone ys xs)
 End
 
 Definition boxes_def:
-  boxes [] = [] ∧
-  boxes ((i:num, cl, pic : (rgn # paint # mode) list)::ls) = rgn_box cl :: boxes ls
+  (boxes [] = []) ∧
+  (boxes (((i:num), cl, (pic : (rgn # paint # mode) list))::ls) = rgn_box cl :: boxes ls)
 End
 
 (* Outside these rectangles the two lists of layers look the same.  A layer
@@ -271,8 +271,8 @@ Definition damage_def:
 End
 
 Definition clip_rects_def:
-  clip_rects scr [] = [] ∧
-  clip_rects scr (rc::rcs) = box_meet rc scr :: clip_rects scr rcs
+  (clip_rects scr [] = []) ∧
+  (clip_rects scr (rc::rcs) = box_meet rc scr :: clip_rects scr rcs)
 End
 
 Theorem lmem_MEM:
@@ -336,11 +336,10 @@ QED
 
 (* ---------- T-FRAME, damage-driven ---------- *)
 
-(* the buffer shows the layers on the screen *)
-Definition frame_ok_def:
+(* the buffer shows the layers on the screen (specification only: Define) *)
+val frame_ok_def = Define ‘
   frame_ok (w:int) (h:int) (bg:num) ls fb ⇔
-    ∀x y. in_box 0 0 w h x y ⇒ fb x y = layers_at ls x y bg
-End
+    ∀x y. in_box 0 0 w h x y ⇒ fb x y = layers_at ls x y bg’;
 
 (* The compositor's step: the state it keeps is the layers of the last
    frame; given a new tree it returns the new layers and the spans. *)
@@ -381,20 +380,20 @@ QED
 (* the innermost surface whose shape (and every ancestor's) contains the
    point, with the point in that surface's own coordinates *)
 Definition hit_def:
-  hit Leaf (x:int) (y:int) = NONE ∧
-  hit (Node i ox oy sh pic kids next) x y =
+  (hit Leaf (x:int) (y:int) = NONE) ∧
+  (hit (Node i ox oy sh pic kids next) x y =
     if rgn_has sh (isub x ox) (isub y oy) then
       (case hit kids (isub x ox) (isub y oy) of
          SOME h => SOME h
        | NONE => SOME (i, isub x ox, isub y oy))
-    else hit next x y
+    else hit next x y)
 End
 
 (* every surface paints its whole shape with its own id *)
 Definition tagged_def:
-  tagged Leaf = Leaf ∧
-  tagged (Node i ox oy sh pic kids next) =
-    Node i ox oy sh [(sh, Solid i, Copy)] (tagged kids) (tagged next)
+  (tagged Leaf = Leaf) ∧
+  (tagged (Node i ox oy sh pic kids next) =
+    Node i ox oy sh [(sh, Solid i, Copy)] (tagged kids) (tagged next))
 End
 
 (* Hit-testing is the inverse of compositing, at pixel resolution. *)
@@ -430,8 +429,8 @@ QED
 (* ---------- T-PRESS ---------- *)
 
 Definition route_def:
-  route [] (i:num) = NONE ∧
-  route ((j, r)::rs) i = if i = j then SOME r else route rs i
+  (route [] (i:num) = NONE) ∧
+  (route ((j, r)::rs) i = if i = j then SOME r else route rs i)
 End
 
 (* where a press at (x,y) is sent: the holder the board lists for the
@@ -463,13 +462,13 @@ QED
 (* ---------- offscreen buffers ---------- *)
 
 Definition render_row_def:
-  render_row ls (bg:num) (y:int) (x:int) 0 = [] ∧
-  render_row ls bg y x (SUC n) = layers_at ls x y bg :: render_row ls bg y (x + 1) n
+  (render_row ls (bg:num) (y:int) (x:int) 0 = []) ∧
+  (render_row ls bg y x (SUC n) = layers_at ls x y bg :: render_row ls bg y (x + 1) n)
 End
 
 Definition render_rows_def:
-  render_rows ls (bg:num) (w:num) (y:int) 0 = [] ∧
-  render_rows ls bg w y (SUC n) = render_row ls bg y 0 w :: render_rows ls bg w (y + 1) n
+  (render_rows ls (bg:num) (w:num) (y:int) 0 = []) ∧
+  (render_rows ls bg w y (SUC n) = render_row ls bg y 0 w :: render_rows ls bg w (y + 1) n)
 End
 
 (* a picture drawn into a buffer of its own, usable as an Img paint *)
