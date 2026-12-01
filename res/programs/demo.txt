@@ -1,0 +1,59 @@
+-- 1. programs arrive as text, are checked, and become vats at run time
+:load programs/residents.res
+let code = fn u => (src :> ast list)
+let k = spawn (ok (check (code ()) as keeper)) ()
+let c = spawn (ok (check (code ()) as counter)) ("pad", k.it)
+let b = (new board (console)).it
+tell c.it.attach((restrict b to Surface tag 3).it)
+tell c.it.event(Press {x = 1, y = 0})
+ask c.meta.state()
+ask c.it.describe()
+ask c.it.get("n")
+-- 2. the keeper is upgraded in place: its reply type grows
+ask k.meta.install([<| datatype verdict += By of int |>, <| on may a = case a of Add => By 2 | Reset => Yes |>])
+tell c.it.event(Press {x = 1, y = 0})
+-- the counter's strand is parked on a reply it cannot read yet
+ask c.meta.pending()
+ask c.meta.check([<| datatype verdict += By of int |>])
+ask c.meta.install([<| datatype verdict += By of int |>])
+-- the upgrade that supplies the owed case; the parked reply is delivered to it
+ask c.meta.install([<| datatype verdict += By of int |>, <| state step : int = 0 |>, <| arm event#1 By m = (n := n + m; step := m; note := "  by " ^ Int.toString m) |>])
+ask c.meta.state()
+ask c.meta.source()
+-- 3. capture every vat, restore from the bytes, carry on
+:snap
+tell c.it.event(Press {x = 1, y = 0})
+-- 4. clock and feed: a tick reaches the feed, the feed tells the counter
+let ck = spawn (ok (check (code ()) as clock)) ()
+tell ck.it.attach((restrict b to Surface tag 4).it)
+let f = spawn (ok (check (code ()) as feed)) (c.it, 10)
+tell timer.subscribe(ck.it)
+tell timer.subscribe(f.it)
+:tick 7
+-- 5. capabilities: attenuate, tag, revoke
+let g = spawn (ok (check (code ()) as gate)) (console)
+let g1 = restrict g.it to Gate tag 41
+let t1 = spawn (ok (check (code ()) as teller)) (5, g1.it)
+tell t1.it.attach((restrict b to Surface tag 5).it)
+tell t1.it.event(Press {x = 0, y = 0})
+tell t1.it.event(Press {x = 0, y = 0})
+ask g.it.waiting()
+ask g1.it.enact()
+ask g.it.enact()
+ask g1.revoke.revoke()
+tell t1.it.event(Press {x = 0, y = 0})
+ask g.it.waiting()
+ask g1.it.effect("forged")
+-- 6. a branch: world-bound sends of a vat are held until enacted
+ask g.ctl.speculate()
+tell g.it.effect("in a branch")
+ask g.it.enact()
+ask g.ctl.enact()
+-- 7. a type error is refused before anything is sent
+ask k.it.may(3)
+tell c.it.value("seven")
+ask c.meta.install([<| on value v = n := v ^ "x" |>])
+-- 8. kill
+ask k.meta.kill()
+ask k.it.may(Add)
+:vats

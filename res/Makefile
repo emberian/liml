@@ -6,8 +6,11 @@ CARGO_TARGET_DIR ?= $(abspath ../machine/target)
 export CARGO_TARGET_DIR
 DERIVE = $(CARGO_TARGET_DIR)/release/res-derive
 HOLSRC = hol/resBaseScript.sml hol/resSyntaxScript.sml hol/resTextScript.sml \
-         hol/resCodecScript.sml hol/resCheckScript.sml hol/resMachineScript.sml \
+         hol/resCodecScript.sml hol/resExtScript.sml hol/resCheckScript.sml \
+         hol/resReflectScript.sml hol/resMachineScript.sml hol/resSnapScript.sml \
          hol/resKernelScript.sml hol/resSimScript.sml
+# specification only: statements and proof sketches, not derived
+SPECSRC = hol/resTextProofScript.sml hol/resProofScript.sml
 CAKE_TAG = v3400
 ARCH := $(shell uname -m | sed 's/arm64/arm8/;s/aarch64/arm8/;s/x86_64/x64/')
 CAKE = build/$(ARCH)/cake
@@ -17,10 +20,16 @@ all: build/ressim
 $(DERIVE): derive/src/main.rs derive/Cargo.toml
 	cargo build --release --manifest-path derive/Cargo.toml
 
+# the machine.s own source and theorem statements, as a table the machine carries
+hol/resReflectScript.sml: $(DERIVE) $(filter-out hol/resReflectScript.sml,$(HOLSRC)) $(SPECSRC)
+	$(DERIVE) --reflect hol/resReflectScript.sml $(filter-out hol/resReflectScript.sml,$(HOLSRC)) $(SPECSRC)
+
 derive gen/res.cml: $(DERIVE) $(HOLSRC) derive/prelude.cml
 	$(DERIVE) gen/res.cml derive/prelude.cml $(HOLSRC)
 
 check: $(DERIVE)
+	$(DERIVE) --reflect build/reflect.check.sml $(filter-out hol/resReflectScript.sml,$(HOLSRC)) $(SPECSRC)
+	cmp build/reflect.check.sml hol/resReflectScript.sml
 	$(DERIVE) build/res.check.cml derive/prelude.cml $(HOLSRC)
 	cmp build/res.check.cml gen/res.cml && echo "gen/res.cml is the derivation of res/hol"
 
@@ -39,3 +48,16 @@ build/ressim: gen/res.cml run/sim.cml $(CAKE)
 	cc build/ressim.S build/$(ARCH)/basis_ffi.o -o build/ressim -lm 2>/dev/null
 
 .PHONY: all derive check
+
+# the vat program for the fantasy G3: link with  ../machine/link.sh machine build/res.S build/res
+build/res.S: gen/res.cml run/host_g3.cml $(CAKE)
+	cat gen/res.cml run/host_g3.cml > build/res.cml
+	CML_HEAP_SIZE=2000 CML_STACK_SIZE=1000 $(CAKE) --target=$(ARCH) < build/res.cml > build/res.S
+
+# the three recorded sessions
+demo: build/ressim
+	build/ressim programs/system.res listener < programs/demo.txt
+	build/ressim programs/system.res listener < programs/reflect.txt
+	build/ressim programs/system.res listener < programs/store.txt
+
+.PHONY: demo

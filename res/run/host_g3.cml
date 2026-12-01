@@ -1,0 +1,45 @@
+(* The vat process on the fantasy G3 (machine/, Rust): host_prog's loop (deep/hol/host,
+   vatHostProgScript.sml) with records of any length, over the machine's vat link
+   (design/MACHINE.md): g3jget / g3recv fill a buffer (status byte, length u32 LE, record),
+   g3jput journals a record, g3emit sends a frame, g3cmd is a device command.
+
+     loop st = case next () of r => case rturn st r of (st2, outs) => (emits outs; loop st2)
+
+   A frame for the outside world (first byte 0) is `0, colour, port, bytes`: the port and bytes
+   go to g3cmd.  Nothing here reads a message or decides anything.  Hand-written, not derived;
+   at the box build this file is replaced by host_prog at the widened record type. *)
+
+val g3buf = Word8Array.array 1048576 (Word8.fromInt 0);
+val g3none = Word8Array.array 0 (Word8.fromInt 0);
+
+fun g3len () =
+  Word8.toInt (Word8Array.sub g3buf 1) + 256 * (Word8.toInt (Word8Array.sub g3buf 2) +
+  256 * (Word8.toInt (Word8Array.sub g3buf 3) + 256 * Word8.toInt (Word8Array.sub g3buf 4)));
+
+fun g3rec () = Word8Array.substring g3buf 5 (g3len ());
+
+val g3replaying = Ref True;
+
+fun g3next () =
+  if !g3replaying then
+    (#(g3jget) "" g3buf;
+     if Word8.toInt (Word8Array.sub g3buf 0) = 1 then g3rec ()
+     else (g3replaying := False; g3next ()))
+  else
+    (#(g3recv) "" g3buf;
+     if Word8.toInt (Word8Array.sub g3buf 0) = 1 then
+       let val r = g3rec () in #(g3jput) r g3none; r end
+     else g3next ());
+
+fun g3emit f =
+  if String.size f > 0 andalso Char.ord (String.sub f 0) = 0 then
+    (case dec_num (List.drop (String.explode f) 1) of
+       Some (col, cmd) => #(g3cmd) (String.implode cmd) g3none
+     | None => ())
+  else #(g3emit) f g3none;
+
+fun g3loop st =
+  case rturn st (g3next ()) of
+    (st2, outs) => (List.app g3emit outs; g3loop st2);
+
+val _ = (List.app g3emit rboot; g3loop rinit);

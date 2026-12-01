@@ -1,0 +1,14 @@
+:load programs/store.res
+let st = (spawn (ok (check (src :> ast list) as store)) (ok (check (src :> ast list) as file))).it
+let f = ask st.open("notes")
+ask f.append("first line")
+ask f.append("second line")
+ask (ask st.open("notes")).read()
+ask st.names()
+ask f.get("name")
+let ob = (spawn (ok (check (src :> ast list) as outbox)) (console)).it
+ask ob.effect(1, "  printed once\n")
+ask ob.effect(1, "  printed once\n")
+ask ob.done()
+:snap
+ask f.read()

@@ -912,3 +912,100 @@ allows.
 - **Reclaiming.** Vats, objects, facets and old code are never freed in the model. By T3 an object nobody
   holds is inert once its mailbox drains; collecting it, across vats, is not designed.
 - **Stage 2 receipts** (section 5) are specified only as far as the index language.
+
+## 13. Reflection: the machine opened from inside (added 2026-12-01; this section is implemented)
+
+Sections 1 to 12 are the design as first written. `res/` now implements it (`res/README.md` says exactly
+what runs and where it departs from the text above). This section adds what the owner's correction asks
+for: the running system is made of things a resident can hold, open and change, including the system's
+own residents and the language machine's definition. Everything named here is a selector of a kernel
+interface, implemented in `res/hol/resKernelScript.sml`, reached only through a reference.
+
+### 13.1 Three references, three depths
+
+| Reference | Who has it | What it opens |
+|---|---|---|
+| `ref I` (an ordinary facet) | whoever was given it | `describe`, `get`, `set` of declared properties, `exists` (PROTOCOL.md section 6) |
+| `ref Meta` (one object) | its creator (`new`, `spawn` return it), and whoever holds the vat's `Ctl` | `source`, `state`, `set_state`, `pending`, `strand q` (a suspended continuation as data: each frame as code with `_` where the awaited value goes, and the captured variables), `resume (q, v)` (answer a waiting request by hand; `v` is typed as a reply would be), `holds`, `check`, `install`, `fill`, `sever`, `kill` |
+| `ref Ctl` (one vat) | its spawner; the first vat is handed its own at boot | `objects` (every object of the vat **with its meta reference**: the system residents and the holder itself included), `facets` (the reference table: object, kind, tag, epoch, live, parent), `history`, `record i` (the journal as data), `held` (what a branch is holding), `speculate`, `enact`, `drop`, `snapshot`, `fork`, `fork_at n`, `same r`, `faults` |
+
+The listener is an ordinary object of the first vat. With `machine : ref Ctl` it finds its own meta
+reference in `objects ()` and installs a new `say` into itself while it is the thing running
+(`res/programs/reflect.txt`). An inspector written in Res has no power the listener lacks.
+
+### 13.2 Moments, forks, branches and held outputs are values
+
+- **A history** is in the image: `ihist`, the records the vat has consumed since `ibase` (a snapshot, or
+  nothing for a vat that started at `rinit`). `rturn` appends the record before it acts on it.
+  `Ctl.history ()` is its length and `Ctl.record i` its i-th record.
+- **A moment** is a pair (a `ref Ctl`, a number `n`): that vat after its first `n` records. It is a value
+  because both parts are. A **snapshot** (`Ctl.snapshot () : str`) is the other form: the image as bytes
+  (T7), which carries its own history.
+- **Opening a moment** is `Ctl.fork_at n`. The vat allocates a fresh vat id as it would for a spawn, and
+  sends it rebuild frames: the base snapshot if there is one, the first `n` records, and `go`. A vat that
+  is not live consumes rebuild frames by running `turn` (the same function, non-recursively) on each
+  record and discarding the output, then `go` renames it: it becomes a live vat under the new id, an
+  alias for the old id in its own self-references, with a fresh link and a history that starts at that
+  point. The reply to `fork_at` is the fork's `ref Ctl`. `fork ()` is `fork_at` at the present.
+  The past is therefore not a picture: `objects ()` of the fork gives meta references into the vat as it
+  was, which can be read, asked, changed and upgraded.
+- **A fork is a branch.** It is born with `ispec` set: it answers whoever addresses it, and holds every
+  other send it makes (to the world and to other vats) in order. `Ctl.held ()` is that list as a value;
+  `enact ()` releases it, `drop ()` discards it. Editing a fork does not touch the vat it came from, and
+  nothing it does reaches anyone until its holder enacts it. Undo is holding the fork of an earlier
+  moment and choosing it; the choice is not made by this layer (the holder re-points its references:
+  `Ctl.same r` gives the reference in the fork that corresponds to `r` in the original).
+- **A revocation** is a value already: the `Revoker` reference `restrict` returns. So are a parked
+  strand (`Meta.pending` gives its number, `strand` its contents) and an upgrade (a list of `ast`).
+
+What this is over the existing theorems. A fork of one vat is `resume_by_replay` at a prefix of its
+journal, placed at a new address of the specification machine: the statement is `fork_is_the_past`
+(`res/hol/resProofScript.sml`). Its silence is `fork_is_silent`, an instance of the fork rule (T-HOLD).
+A fork of **several** vats at one moment is a consistent cut (`cut_reachable`, `marker_cut`); the
+kernel gives the per-vat operation and the colour, and a cut resident that asks each vat for the prefix
+before colour `k` and forks them together, re-pointing their references at each other's forks, is to be
+written in Res (it needs `same` and nothing else). Until it exists, a fork's references to other vats
+are to the present vats, not to forks of them.
+
+### 13.3 The machine's definition and its theorems are in the image
+
+`res-derive --reflect` writes `res/hol/resReflectScript.sml`: the text of every `Definition` of
+`res/hol` and of every `Theorem` statement with the state of its proof. That theory is derived into the
+same binary by the same tool in the same run, and `make check` fails if the table and the source differ.
+A program reads it: `prim definitions ()`, `prim definition ("rturn")`, `prim theorems ()`,
+`prim theorem ("res_safe")`. The status is one of `stated; no proof` and `stated; proof written, never
+run` today. At the box build the file is regenerated from the built theories and a theorem is `proved`
+exactly when HOL accepted it. The table is tied to the running `rturn` as tightly as the binary is: by
+the derivation, and after the box build by the translator's certificate for `res_defs` itself.
+
+### 13.4 Where the tower stops
+
+A resident holding every reference there is can change any resident's code, state, strands and
+references, fork and rewrite any past as a branch, and replace the listener and the inspector. It
+cannot change the following, and each is fixed for a reason that is a theorem's hypothesis.
+
+1. **`rturn` and everything it calls** (the evaluator, `accept`, `send`, the checker, the codec, the
+   prims). They are the compiled program. Every theorem here is about that one program, and a vat
+   whose turn function could be assigned would be a vat about which `host_prog_host_tree` says nothing.
+   Changing them is an upgrade of the substrate: new HOL, a new derivation or box build, and a restart
+   of each vat from its journal or snapshot under the new binary, which is sound exactly when the new
+   `rturn` agrees with the old on that journal. (Tier 1, section 8, would move *compiled user code*
+   inside the image; it does not move `rturn`.)
+2. **The kernel declarations** (`kernel_decls`: `bool`, `list`, `exn`, `Ctl`, `Meta`, ...). The checker
+   and the kernel selectors agree on them by construction.
+3. **The rules of the message layer**: the colour stamp, holding in a branch, typed delivery, facet
+   checks, one segment at a time, the slice. There is no selector that turns one off; `res_painted`,
+   T-HOLD, T2 and T3 would each need it as a hypothesis otherwise.
+4. **The past.** `ihist` only grows (`history_only_grows`). A different past is a fork, which has its
+   own name; it never replaces the original's journal. `resume_by_replay` and the capture theorems are
+   about the journal the node wrote.
+5. **A reference cannot be made.** Reflection gives references only along references: `objects` needs
+   the vat's `Ctl`, `strand` and `holds` show references the object already has. `Ctl.objects` is the
+   one place authority widens (from a vat to its objects), and it is stated in `only_connectivity`.
+6. **Revocation.** Nothing sets a live bit again (`revoke_final`). A fork taken from before a revocation
+   has the facet alive *in the fork*; the fork's sends are held, so the revoked authority is not
+   exercised unless the fork's holder enacts it. That is a real consequence of making the past
+   openable and is recorded as open: enactment should refuse a held send whose facet is dead in the
+   present, and nothing checks that yet.
+7. **Below the image**: the journal file, the spool, the devices and the launcher (Rust, `machine/`),
+   the CakeML compiler and the hardware. A resident sees them only as records and ports.

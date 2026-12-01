@@ -1,0 +1,45 @@
+-- The system opened from inside.  `machine` is the control reference of the listener's own vat.
+:load programs/residents.res
+let k = spawn (ok (check (src :> ast list) as keeper)) ()
+let c = spawn (ok (check (src :> ast list) as counter)) ("pad", k.it)
+let b = (new board (console)).it
+tell c.it.attach((restrict b to Surface tag 3).it)
+tell c.it.event(Press {x = 1, y = 0})
+tell c.it.event(Press {x = 1, y = 0})
+-- 1. every object of this vat, the listener included, with its meta reference
+let os = ask machine.objects()
+let me = (List.hd (List.filter (fn o => o.class = "listener") os)).meta
+ask me.state()
+-- 2. the listener edits the listener: its own `say`, while it is the thing running
+ask me.install([<| fun say s = tell out.cmd("  res> " ^ s ^ "\n") |>])
+1 + 1
+-- 3. the reference table and the journal of a vat, as values
+List.length (ask machine.facets())
+ask c.ctl.history()
+prim str_len (ask c.ctl.record(0))
+-- 4. a moment: the counter as it was after 4 records, alive, as a branch
+let past = ask c.ctl.fork_at(4)
+let pc = List.hd (ask past.objects())
+ask pc.meta.state()
+ask c.meta.state()
+-- the past can be used and changed; the present is not affected, and the world hears nothing
+ask pc.meta.set_state("n", 100)
+ask pc.meta.set_state("n", "a hundred")
+ask (pc.it :> ref Sink).get("n")
+ask c.it.get("n")
+tell (pc.it :> ref View+Sink).value(5)
+List.length (ask past.held())
+ask past.enact()
+ask past.history()
+-- 5. a strand held as data: make the keeper slow, look at the counter's continuation, answer by hand
+ask k.meta.install([<| on may a = (let s = defer in Yes) |>])
+tell c.it.event(Press {x = 1, y = 0})
+let w = List.hd (ask c.meta.pending())
+ask c.meta.strand(w.id)
+ask c.meta.resume(w.id, 7)
+ask c.meta.resume(w.id, No)
+-- 6. the machine's own definition and the state of its theorems, from inside
+List.length (prim definitions ())
+prim definition ("stamp")
+prim theorem ("rturn_stamps")
+List.filter (fn t => case t of (n, s) => n = "res_safe" orelse n = "code_holds_nothing") (prim theorems ())

@@ -145,12 +145,14 @@ Datatype:
               sflds : (mlstring # rv) list;     (* the object's fields in this segment *)
               souts : msg list;                 (* the sends of this segment, latest first *)
               shand : mlstring;                 (* the handler it runs *)
-              stag : int |>                     (* the tag of the facet the request came through *)
+              stag : int;                       (* the tag of the facet the request came through *)
+              slbl : num |>                     (* the label of its latest ask *)
 End
 
 Datatype:
   boxitem = BCall num mlstring rv (rv option)   (* facet used, selector, argument, slot *)
           | BResume num rv bool                 (* request, value, raise it *)
+          | BRun rexp                           (* run this as a segment: state initialisers *)
 End
 
 Datatype:
@@ -190,7 +192,7 @@ End
 Datatype:
   image = <| ivat : num list;
              iborn : bool;
-             ihold : (num list # mlstring) list;    (* messages that overtook Install *)
+             ihold : msg list;                      (* messages that overtook Install *)
              icol : num;                            (* highest capture colour consumed *)
              idecls : rexp list;
              iobjs : (num # obj) list;
@@ -203,8 +205,16 @@ Datatype:
              iparts : ((num list # num) # (num # mlstring) list) list;   (* parts of unfinished messages *)
              iwhole : ((num list # num) # mlstring) list;                (* whole, waiting for their turn *)
              ispec : bool;                          (* a branch: world-bound sends are held *)
-             iheld : mlstring list;
+             iheld : (num list # mlstring) list;    (* destination, frame after the colour *)
              ipoked : bool;
-             iout : mlstring list;                  (* frames of this turn, latest first *)
-             iturn : num |>                         (* records consumed *)
+             ilocal : msg list;                     (* sends to objects of this vat, not yet accepted *)
+             iout : (num list # mlstring) list;     (* frames of this turn, latest first *)
+             iturn : num;                           (* records consumed *)
+             ifaults : mlstring list;               (* uncaught exceptions of tells, latest first, at most 8 *)
+             ihist : mlstring list;                 (* the records consumed since ibase, latest first: its journal *)
+             ibase : mlstring;                      (* the snapshot this history starts from; «» for rinit *)
+             irep : bool;                           (* being rebuilt from a history: not yet live *)
+             ialias : num list;                     (* the vat this one is a fork of; [] if none *)
+             ictl : (num # mlstring) list;          (* rebuild frames waiting for their turn *)
+             ictln : num |>
 End

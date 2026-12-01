@@ -202,6 +202,15 @@ End
 
 (* ---- types ---- *)
 
+(* the interface of a reference type: A, or A+B+C *)
+Definition p_ref_name_def:
+  (p_ref_name 0 ts = («?», perr «too many interfaces» ts)) ∧
+  (p_ref_name (SUC k) ts =
+     let (n, r) = p_name ts in
+       if is_sym «+» r then (let (m, r2) = p_ref_name k (rest r) in (concat [n; «+»; m], r2))
+       else (n, r))
+End
+
 Definition one_ty_def:
   one_ty args = case args of [a] => a | _ => TyTup args
 End
@@ -237,7 +246,7 @@ Definition p_ty_def:
        (TTv a :: r) => (TyC a [], r)
      | (TCon x :: r) => (TyC x [], r)
      | (TId x :: r) =>
-         if x = «ref» then (let (n, r2) = p_name r in (TyRef n, r2))
+         if x = «ref» then (let (n, r2) = p_ref_name k r in (TyRef n, r2))
          else if x = «code» then (let (n, r2) = p_name r in (TyC «code» [TyC n []], r2))
          else if x = «unit» then (TyTup [], r)
          else if is_kwd x then (TyTup [], perr «expected a type» ts)
@@ -694,7 +703,8 @@ Definition p_exp_def:
             let (es, r3) = p_pargs k r2 in (ENode (NPrim f) es, r3))
          else if x = «eval» then
            (let (a, r2) = p_atom k r in
-            let (b, r3) = p_atom k r2 in (ENode NEval [a; b], r3))
+            let (b, r3) = p_atom k r2 in
+            let (c, r4) = p_atom k r3 in (ENode NEval [a; b; c], r4))
          else if x = «not» then
            (let (a, r2) = p_atom k r in (ENode (NPrim «not») [a], r2))
          else (let (f, r2) = p_atom k ts in p_app_l k f r2)
@@ -1076,7 +1086,10 @@ Definition pp_def:
             [t; g] => paren (7 < l) (concat [«restrict »; pp 8 t; « to »; j; « tag »; pp 8 g])
           | _ => «?»)
      | NCheck c => (case es of [a] => paren (7 < l) (concat [«check »; pp 8 a; « as »; c]) | _ => «?»)
-     | NEval => (case es of [a; b] => paren (7 < l) (concat [«eval »; pp 8 a; « »; pp 8 b]) | _ => «?»)
+     | NEval =>
+         (case es of
+            [a; b; c] => paren (7 < l) (concat [«eval »; pp 8 a; « »; pp 8 b; « »; pp 8 c])
+          | _ => «?»)
      | NCast t => (case es of [a] => paren (0 < l) (concat [pp 1 a; « :> »; pp_ty 0 t]) | _ => «?»)
      | NSelf => «self»
      | NDefer => «defer»
