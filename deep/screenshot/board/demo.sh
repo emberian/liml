@@ -1,29 +1,31 @@
 #!/bin/bash
 # Capture a running three-vat interface on one machine and restore it on another, live and frozen.
-# Run from a third machine that can ssh to both:
 #   BOARD_A=<host> BOARD_A_DIR=<dir on A> BOARD_B=<host> BOARD_B_DIR=<dir on B> BOARD_SCRATCH=<local dir> demo.sh
 # A runs the interface and is captured; B restores it.  The local machine carries the capture across and
-# also restores it (so a second instruction set is exercised when it differs from A's).
+# also restores it (so a second instruction set is exercised when it differs from A's).  A and B are ssh
+# hosts with cargo and a C compiler driver; with BOARD_A or BOARD_B unset that machine is a separate
+# directory on this one (then the capture changes directory, not machine or instruction set).
 # Everything the vats do is the CakeML program; this script and board.sh start and signal processes by
 # PID file, inject the user's messages, copy files and compare outputs.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-A=${BOARD_A:?}; Adir=${BOARD_A_DIR:?}; B=${BOARD_B:?}; Bdir=${BOARD_B_DIR:?}; M=${BOARD_SCRATCH:?}
-src="build.sh board.sh board_ffi.c board_tool.c board.x64.S board.arm8.S"
-onA() { ssh "$A" "cd $Adir && sh src/board.sh $*"; }
-onB() { ssh "$B" "cd $Bdir && sh src/board.sh $*"; }
+. "$here/../../demo-lib.sh"
+M=${BOARD_SCRATCH:-$(mktemp -d "${TMPDIR:-/tmp}/board-demo.XXXXXX")}
+A=${BOARD_A:-local}; Adir=${BOARD_A_DIR:-$M/hostA}; B=${BOARD_B:-local}; Bdir=${BOARD_B_DIR:-$M/hostB}
+onA() { on "$A" "$Adir" "sh src/board.sh $*"; }
+onB() { on "$B" "$Bdir" "sh src/board.sh $*"; }
 onM() { sh "$M/src/board.sh" "$@"; }
 say() { printf '\n== %s\n' "$*"; }
 same() { if cmp -s "$1" "$2"; then echo "SAME: $3"; else echo "DIFFERENT: $3"; fi; }
 out="$M/out"; mkdir -p "$M/src" "$M/runs" "$out"
 
 say "build on A, on B and here, from the checked-in compiler output"
-for h in "$A:$Adir" "$B:$Bdir"; do
-  ssh "${h%%:*}" "mkdir -p ${h#*:}/src ${h#*:}/runs"
-  (cd "$here" && rsync -a $src "${h%%:*}:${h#*:}/src/")
-  ssh "${h%%:*}" "cd ${h#*:} && sh src/build.sh bin && uname -srm"
+for h in "$A $Adir" "$B $Bdir"; do
+  set -- $h
+  ship "$1" "$2" deep/screenshot/board
+  on "$1" "$2" "mkdir -p src runs && cp repo/deep/screenshot/board/board.sh src/ && sh repo/deep/screenshot/board/build.sh bin && uname -srm"
 done
-(cd "$here" && cp $src "$M/src/"); sh "$M/src/build.sh" "$M/bin"; uname -srm
+cp "$here/board.sh" "$M/src/"; sh "$here/build.sh" "$M/bin"; uname -srm
 
 say "CONTROL on A: the whole scenario, never captured (rail is paused over the two clicks, then continued)"
 onA fresh control; onA start control
@@ -42,7 +44,7 @@ echo "-- the panel's journal:"; onA tool live journal 3
 
 say "CAPTURE on A: stop the three processes, copy journals and spool, kill -9 the processes"
 onA capture live cap
-scp -q "$A:$Adir/runs/cap.tar" "$M/runs/cap.tar"; scp -q "$M/runs/cap.tar" "$B:$Bdir/runs/cap.tar"
+get "$A" "$Adir/runs" cap.tar "$M/runs/cap.tar"; put "$M/runs/cap.tar" "$B" "$Bdir/runs" cap.tar
 echo "capture: $(tar -tf "$M/runs/cap.tar" | grep -c '[0-9]$') files, $(wc -c < "$M/runs/cap.tar" | tr -d ' ') bytes as a tar, sha256 $(shasum -a 256 < "$M/runs/cap.tar" | cut -c1-16)"
 
 say "FROZEN RESTORE on B: the capture and no processes"
@@ -130,7 +132,7 @@ onA tool inc inject 3 6 2; onA tool inc settle
 onA early inc
 onA tool inc inject 2 2 77; onA tool inc settle
 onA halt inc; onA mixed inc inccap
-scp -q "$A:$Adir/runs/inccap.tar" "$M/runs/inccap.tar"; scp -q "$M/runs/inccap.tar" "$B:$Bdir/runs/inccap.tar"
+get "$A" "$Adir/runs" inccap.tar "$M/runs/inccap.tar"; put "$M/runs/inccap.tar" "$B" "$Bdir/runs" inccap.tar
 onB restore inc inccap; onB start inc; onB tool inc settle
 echo "-- the restored screen:"; onB tool inc screen
 echo "-- everything the user ever sent in the restored world:"; onB tool inc spool 255

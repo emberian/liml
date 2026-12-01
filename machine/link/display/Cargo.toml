@@ -1,0 +1,13 @@
+[package]
+name = "g3-link-display"
+description = "Static library a compiled CakeML program links against: the display personality"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "g3_display"
+crate-type = ["staticlib"]
+
+[dependencies]
+g3-host = { path = "../../host" }

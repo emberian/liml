@@ -69,7 +69,7 @@ case "$cmd" in
     cp "$D.early/j.2" "$M/"; cp "$D.early"/spool/* "$M/spool/"
     tar -C "$M" -cf "$root/runs/$1.tar" j.1 j.2 j.3 spool ;;
   flip)    # tooth: change one byte of a journal: flip ID OFFSET MASK
-    python3 -c 'import sys; p=sys.argv[1]; b=bytearray(open(p,"rb").read()); b[int(sys.argv[2])]^=int(sys.argv[3]); open(p,"wb").write(b)' "$D/j.$1" "$2" "$3" ;;
+    "$bin/g3" flip "$D/j.$1" "$2" "$3" ;;
   sums)    # the journals, by hash
     for id in 1 2 3; do printf 'j.%s %s\n' $id "$( (sha256sum < "$D/j.$id" 2>/dev/null || shasum -a 256 < "$D/j.$id") | cut -c1-16)"; done ;;
   halt)    sig KILL 1 2 3; rm -f "$D"/vat.*.pid ;;

@@ -20,13 +20,14 @@
 #    pad counts the clicks and its clock moves.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../demo-lib.sh"
 W=${1:-$(mktemp -d "${TMPDIR:-/tmp}/living-demo.XXXXXX")}
 mkdir -p "$W"
 BIN=$W/bin; export BIN
 "$here/build.sh" "$BIN" > /dev/null
 L="$here/living.sh"
 T="$BIN/living_tool"
-screen() { "$T" screen "$1" > "$1.scr"; python3 "$here/../display/screen.py" "$1.scr"; }
+screen() { "$T" screen "$1" > "$1.scr"; "$BIN/g3" term "$1.scr"; }
 bytes() { od -An -tu1 | tr -s ' \n' ' '; }
 press() { # press and release at column $2, row $3 (from 0) in system $1
   set -- "$1" $(printf '\033[<0;%d;%dM\033[<0;%d;%dm' $(($2+1)) $(($3+1)) $(($2+1)) $(($3+1)) | bytes)
@@ -39,6 +40,7 @@ pending() { "$BIN/board_tool" pending "$1" | tail -1; }
 A=$W/a
 echo "== 1. a fresh living display; the user clicks the pad twice, types, the clock ticks"
 "$L" fresh "$A"
+settle "$A"   # the compositor attaches its residents first: a press that arrives before a surface is wired is not delivered
 press "$A" 6 6; press "$A" 6 6; press "$A" 6 13; typ "$A" "alive"; tick "$A" 10 0 0; tick "$A" 10 0 1
 settle "$A"
 screen "$A" | sed -n '1,16p'
@@ -61,32 +63,8 @@ echo "-- the original, after the clicker finished (it went on running after the 
 screen "$A" | sed -n '3p;7p'
 
 echo "== 3. tooth A: a copy without markers"
-python3 - "$W/naive" <<'P'
-import os, sys
-d = sys.argv[1]
-spool = set(os.listdir(os.path.join(d, "spool")))
-bad = 0
-for f in os.listdir(d):
-    if not f.startswith("j."): continue
-    b = open(os.path.join(d, f), "rb").read()
-    for i in range(0, len(b) - 63, 64):
-        s, x = b[i + 1], b[i + 2] + 256 * b[i + 3]
-        if f"{s}.{x}" not in spool: bad += 1
-print(f"naive copy: {bad} consumed message(s) that no spool file of the copy holds (0 means this copy happened to be consistent)")
-P
-python3 - "$W/cap" <<'P'
-import os, sys
-d = sys.argv[1]
-spool = set(os.listdir(os.path.join(d, "spool")))
-bad = 0
-for f in os.listdir(d):
-    if not f.startswith("j."): continue
-    b = open(os.path.join(d, f), "rb").read()
-    for i in range(0, len(b) - 63, 64):
-        s, x = b[i + 1], b[i + 2] + 256 * b[i + 3]
-        if f"{s}.{x}" not in spool: bad += 1
-print(f"marker capture: {bad} consumed message(s) missing from its spool (vatMarker.marker_copy: always 0)")
-P
+echo "naive copy: $("$BIN/g3" missing "$W/naive") consumed message(s) that no spool file of the copy holds (0 means this copy happened to be consistent)"
+echo "marker capture: $("$BIN/g3" missing "$W/cap") consumed message(s) missing from its spool (vatMarker.marker_copy: always 0)"
 
 echo "== 4. restore: live and frozen"
 F=$W/frozen
@@ -96,20 +74,17 @@ screen "$F" | sed -n '1,16p'
 echo "in flight at the cut: $(pending "$F")"
 if [ -n "${DEMO_REMOTE:-}" ]; then
   R=$(ssh "$DEMO_REMOTE" 'mktemp -d /var/tmp/living-demo.XXXXXX')
-  ssh "$DEMO_REMOTE" "mkdir -p $R/src/living $R/src/screenshot/board $R/src/display"
-  scp -q "$here"/build.sh "$here"/living.sh "$here"/living_tool.c "$here"/living.*.S "$DEMO_REMOTE:$R/src/living/"
-  scp -q "$here/../screenshot/board/board_ffi.c" "$here/../screenshot/board/board_tool.c" "$DEMO_REMOTE:$R/src/screenshot/board/"
-  scp -q "$here/../display/screen.py" "$DEMO_REMOTE:$R/src/display/"
+  ship "$DEMO_REMOTE" "$R" deep/living
   "$L" pack "$W/cap" "$W/cap.tar"; scp -q "$W/cap.tar" "$DEMO_REMOTE:$R/"
   rsh() { ssh "$DEMO_REMOTE" "cd $R && export BIN=$R/bin && $*"; }
-  rsh "sh src/living/build.sh $R/bin > /dev/null && uname -nm"
+  rsh "ln -s repo/deep src && sh src/living/build.sh $R/bin > /dev/null && uname -nm"
   rsh "src/living/living.sh unpack cap.tar cap && src/living/living.sh restore cap live && src/living/living.sh start live"
-  rsh "bin/board_tool settle live > /dev/null; bin/living_tool screen live > live.scr; python3 src/display/screen.py live.scr" | sed -n '3p;7p' | sed 's/^/remote, no input yet: /'
+  rsh "bin/board_tool settle live > /dev/null; bin/living_tool screen live > live.scr; bin/g3 term live.scr" | sed -n '3p;7p' | sed 's/^/remote, no input yet: /'
   pb=$(printf '\033[<0;7;7M\033[<0;7;7m' | bytes); set -- $pb; pn=$#
   for i in 1 2 3; do
     rsh "bin/living_tool inject live 1 1 $pn $pb; bin/living_tool inject live 2 7 11 0 $((10+i)); bin/living_tool inject live 4 7 11 0 $((10+i))"
   done
-  rsh "bin/board_tool settle live > /dev/null; bin/living_tool screen live > live.scr; python3 src/display/screen.py live.scr" > "$W/live.screen"
+  rsh "bin/board_tool settle live > /dev/null; bin/living_tool screen live > live.scr; bin/g3 term live.scr" > "$W/live.screen"
   rsh "src/living/living.sh stop live"
 else
   V=$W/live

@@ -30,10 +30,9 @@ $L kill main 3
 if [ -n "${DEMO_REMOTE:-}" ]; then
   $L halt main
   r=liml-upgrade-demo
-  ssh "$DEMO_REMOTE" "mkdir -p $r/deep/upgrade $r/deep/screenshot/board"
+  ssh "$DEMO_REMOTE" "mkdir -p $r/deep/upgrade"
   rsync -a --exclude bin --exclude runs "$here/" "$DEMO_REMOTE:$r/deep/upgrade/"
-  rsync -a "$here/../screenshot/board/board_ffi.c" "$here/../screenshot/board/board_tool.c" \
-    "$DEMO_REMOTE:$r/deep/screenshot/board/"
+  rsync -a --exclude target "$here/../../machine" "$DEMO_REMOTE:$r/"
   rsync -a "$here/runs/main" "$DEMO_REMOTE:$r/deep/upgrade/runs/" --exclude 'vat.*.pid'
   ssh "$DEMO_REMOTE" "cd $r/deep/upgrade && ./build.sh >/dev/null && uname -sm &&
     ./live.sh start1 main 3 counterU && ./live.sh start1 main 7 keeperU && ./live.sh wait main &&

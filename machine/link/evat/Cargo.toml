@@ -1,0 +1,13 @@
+[package]
+name = "g3-link-evat"
+description = "Static library a compiled CakeML program links against: the multi-vat link behind `fficustom`, for the CakeML REPL image"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "g3_evat"
+crate-type = ["staticlib"]
+
+[dependencies]
+g3-host = { path = "../../host" }

@@ -1,0 +1,10 @@
+[package]
+name = "g3-host"
+description = "The fantasy G3's devices on a Unix host: files, terminal, clock, UDP; and the CakeML runtime entry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+g3-core = { path = "../core" }
+libc = "0.2"

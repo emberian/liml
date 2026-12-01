@@ -1,0 +1,76 @@
+//! Small tools of the machine room. Each replaces a few lines of Python a demo used.
+//!
+//!   g3 term FILE [--colour]        the 80x24 picture a terminal shows after the bytes in FILE
+//!   g3 flip FILE OFFSET MASK       xor one byte of a file (a tooth)
+//!   g3 replace IN OUT FIND WITH    copy IN to OUT with the first occurrence of the bytes FIND
+//!                                  (hex) replaced by WITH (hex, same length)
+//!   g3 missing DIR                 how many messages the journals of DIR consumed that its spool lacks
+
+use std::io::Write;
+
+fn hex(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
+}
+
+fn run(args: &[String]) -> Result<i32, String> {
+    let a = |i: usize| args.get(i).map(String::as_str).ok_or_else(|| "missing argument".to_string());
+    let io = |e: std::io::Error| e.to_string();
+    match a(1)? {
+        "term" => {
+            let data = std::fs::read(a(2)?).map_err(io)?;
+            let mut t = g3_tools::term::Term::default();
+            t.feed(&data, &mut vec![]);
+            // the bytes are Latin-1; written as such, as the tool this replaces did not
+            std::io::stdout().write_all(t.text(args.iter().any(|x| x == "--colour")).as_bytes()).map_err(io)?;
+            Ok(0)
+        }
+        "flip" => {
+            let mut b = std::fs::read(a(2)?).map_err(io)?;
+            let (o, m): (usize, u8) = (a(3)?.parse().map_err(|_| "offset")?, a(4)?.parse().map_err(|_| "mask")?);
+            *b.get_mut(o).ok_or("offset beyond the file")? ^= m;
+            std::fs::write(a(2)?, b).map_err(io)?;
+            Ok(0)
+        }
+        "replace" => {
+            let mut b = std::fs::read(a(2)?).map_err(io)?;
+            let (f, w) = (hex(a(4)?).ok_or("FIND is not hex")?, hex(a(5)?).ok_or("WITH is not hex")?);
+            if f.len() != w.len() || f.is_empty() {
+                return Err("FIND and WITH must have the same length".into());
+            }
+            let i = b.windows(f.len()).position(|x| x == &f[..]).ok_or("FIND does not occur")?;
+            b[i..i + w.len()].copy_from_slice(&w);
+            std::fs::write(a(3)?, b).map_err(io)?;
+            Ok(0)
+        }
+        "missing" => {
+            let dir = a(2)?;
+            let have: std::collections::BTreeSet<(u8, u16)> =
+                g3_tools::load_spool(dir, 1).iter().map(|m| (m.s, m.i)).collect();
+            let mut bad = 0;
+            for id in g3_tools::journal_ids(dir) {
+                for r in g3_tools::journal(dir, &id).map_err(io)? {
+                    if !have.contains(&(r[1], r[2] as u16 + 256 * r[3] as u16)) {
+                        bad += 1;
+                    }
+                }
+            }
+            println!("{bad}");
+            Ok(0)
+        }
+        other => Err(format!("unknown command {other}")),
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match run(&args) {
+        Ok(c) => std::process::exit(c),
+        Err(e) => {
+            eprintln!("g3: {e}\nusage: g3 term FILE [--colour] | flip FILE OFFSET MASK | replace IN OUT FIND WITH | missing DIR");
+            std::process::exit(2)
+        }
+    }
+}

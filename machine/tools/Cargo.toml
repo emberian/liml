@@ -1,0 +1,22 @@
+[package]
+name = "g3-tools"
+description = "The outside world's tools for a system directory, and the first-light bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+g3-core = { path = "../core" }
+g3-host = { path = "../host" }
+
+[[bin]]
+name = "board_tool"
+path = "src/bin/board_tool.rs"
+
+[[bin]]
+name = "living_tool"
+path = "src/bin/living_tool.rs"
+
+[[bin]]
+name = "g3"
+path = "src/bin/g3.rs"

@@ -1,0 +1,13 @@
+[package]
+name = "g3-link-ws"
+description = "Static library a compiled CakeML program links against: the ws personality"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "g3_ws"
+crate-type = ["staticlib"]
+
+[dependencies]
+g3-host = { path = "../../host" }

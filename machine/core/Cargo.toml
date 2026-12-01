@@ -1,0 +1,8 @@
+[package]
+name = "g3-core"
+description = "The fantasy G3's devices as pure code over an abstract file system, and their reference models"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

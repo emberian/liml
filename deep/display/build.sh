@@ -1,5 +1,6 @@
 #!/bin/sh
-# Link the display binary for this machine from the checked-in output of the in-logic compilation.
+# Link the display binary for this machine: the checked-in output of the in-logic compilation
+# against the machine (machine/, Rust; design/MACHINE.md), and the tool `g3` the demo uses.
 #   build.sh [OUTDIR]     (default: this directory)
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -10,7 +11,5 @@ case "$(uname -m)" in
   *) echo "unsupported machine $(uname -m)" >&2; exit 2 ;;
 esac
 mkdir -p "$out"
-${CC:-cc} -O2 -c "$here/display_ffi.c" -o "$out/display_ffi.o"
-${CC:-cc} "$here/display.$arch.S" "$out/display_ffi.o" -o "$out/display" 2>&1 | grep -v 'GNU-stack\|deprecated' || true
-test -x "$out/display"
+"$here/../../machine/link.sh" display "$here/display.$arch.S" "$out/display"
 echo "built $out/display ($arch)"

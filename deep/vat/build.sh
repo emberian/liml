@@ -1,5 +1,6 @@
 #!/bin/sh
-# Link the vat binary for this machine from the checked-in output of the in-logic compilation.
+# Link the vat binary for this machine: the checked-in output of the in-logic compilation
+# (vat.x64.S / vat.arm8.S) against the machine (machine/, Rust; design/MACHINE.md).
 #   build.sh [OUTDIR]     (default: this directory)
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -10,7 +11,5 @@ case "$(uname -m)" in
   *) echo "unsupported machine $(uname -m)" >&2; exit 2 ;;
 esac
 mkdir -p "$out"
-${CC:-cc} -O2 -c "$here/vat_ffi.c" -o "$out/vat_ffi.o"
-${CC:-cc} "$here/vat.$arch.S" "$out/vat_ffi.o" -o "$out/vat" 2>&1 | grep -v 'GNU-stack\|deprecated' || true
-test -x "$out/vat"
+"$here/../../machine/link.sh" vat "$here/vat.$arch.S" "$out/vat"
 echo "built $out/vat ($arch)"

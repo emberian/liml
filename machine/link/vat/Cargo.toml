@@ -1,0 +1,13 @@
+[package]
+name = "g3-link-vat"
+description = "Static library a compiled CakeML program links against: the vat personality"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "g3_vat"
+crate-type = ["staticlib"]
+
+[dependencies]
+g3-host = { path = "../../host" }
