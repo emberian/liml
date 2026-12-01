@@ -15,7 +15,7 @@ make -s -C "$root/res" "build/$arch/cake" >/dev/null
 derive=${CARGO_TARGET_DIR:-$root/machine/target}/release/res-derive
 h=$root/desk/hol
 "$derive" "$tmp/qd.cml" "$root/res/derive/prelude.cml" "$root/res/hol/resBaseScript.sml" \
-  "$root/res/hol/resSyntaxScript.sml" $h/qdRowScript.sml $h/qdRegionScript.sml $h/qdPictScript.sml \
+  "$root/res/hol/resSyntaxScript.sml" "$root/res/hol/resTextScript.sml" "$root/res/hol/resCodecScript.sml" $h/qdRowScript.sml $h/qdRegionScript.sml $h/qdPictScript.sml \
   $h/qdSurfScript.sml $h/qdTextScript.sml $h/qdFontScript.sml $h/qdDrawScript.sml $h/tbLookScript.sml $h/lvLookScript.sml \
   $h/deskPrimScript.sml
 if [ "${1:-}" = check ]; then
