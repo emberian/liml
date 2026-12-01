@@ -66,3 +66,12 @@ demo: build/ressim
 	build/ressim programs/system.res listener < programs/store.txt
 
 .PHONY: demo
+
+# the linked vat (machine/ is the hardware), and the tool that checks a program and makes its Install
+build/res: build/res.S
+	../machine/link.sh machine build/res.S build/res
+
+build/resboot: gen/res.cml run/boot.cml $(CAKE)
+	cat gen/res.cml run/boot.cml > build/resboot.cml
+	CML_HEAP_SIZE=2000 CML_STACK_SIZE=1000 $(CAKE) --target=$(ARCH) < build/resboot.cml > build/resboot.S
+	cc build/resboot.S build/$(ARCH)/basis_ffi.o -o build/resboot -lm 2>/dev/null
