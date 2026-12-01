@@ -12,11 +12,9 @@
   framebuffer is trusted to do.  It decides nothing: no clipping against
   windows, no ordering, no glyph shapes.
 
-  Theorem:
-    pic_spans_app    applying the spans emitted for one scan line of a
-                     picture, restricted to a damage row, changes exactly
-                     the damaged pixels of that line to the picture's
-                     meaning over what was there
+  Lemma:
+    row_spans_app    the spans of a row of disjoint spans, applied by the
+                     device, change exactly the pixels of that row
 *)
 Theory qdPict
 Ancestors
@@ -155,16 +153,6 @@ Definition row_spans_def:
   (row_spans y pt m (((a:int), (b:int))::r) = (y, a, b, pt, m) :: row_spans y pt m r)
 End
 
-(* the spans of one operation on scan line y, inside the damage row dm *)
-Definition op_spans_def:
-  op_spans dm (y:int) (rg, pt, m) = row_spans y pt m (row_inter (rgn_row rg y) dm)
-End
-
-Definition pic_spans_def:
-  (pic_spans dm (y:int) [] = []) ∧
-  (pic_spans dm y (op::pic) = op_spans dm y op ++ pic_spans dm y pic)
-End
-
 Theorem row_spans_app:
   ∀r fb. row_disj r ⇒
     spans_app (row_spans y pt m r) fb x y' =
@@ -176,24 +164,3 @@ Proof
   simp[span_app_def] >> gvs[in_span_def] >> rw[] >> gvs[] >> metis_tac[]
 QED
 
-Theorem op_spans_app:
-  row_disj dm ⇒
-  spans_app (op_spans dm y op) fb x y' =
-    if y' = y ∧ row_has dm x then op_at op x y (fb x y) else fb x y'
-Proof
-  PairCases_on `op` >> strip_tac >>
-  `row_disj (row_inter (rgn_row op0 y) dm)` by simp[row_inter_disj, rgn_row_disj] >>
-  simp[op_spans_def, row_spans_app, row_inter_has, rgn_row_has, op_at_def] >>
-  rw[] >> gvs[]
-QED
-
-(* One scan line of a picture, through the device, inside the damage. *)
-Theorem pic_spans_app:
-  ∀pic fb. row_disj dm ⇒
-    spans_app (pic_spans dm y pic) fb x y' =
-      if y' = y ∧ row_has dm x then pic_at pic x y (fb x y) else fb x y'
-Proof
-  Induct >>
-  simp[pic_spans_def, pic_at_def, spans_app_def, spans_app_append, op_spans_app] >>
-  rw[]
-QED

@@ -105,32 +105,41 @@ QED
 
 (* ---------- spans of a frame ---------- *)
 
-Definition layer_spans_def:
-  layer_spans dm (y:int) ((i:num), cl, pic) =
-    pic_spans (row_inter (rgn_row cl y) dm) y pic
+(* n scan lines of one filled region from y, between columns l and r *)
+Definition op_band_def:
+  (op_band rg pt m ((l:int), (r:int)) (y:int) 0 = []) ∧
+  (op_band rg pt m (l, r) y (SUC n) =
+     row_spans y pt m (clip_row (l, r) (rgn_row rg y)) ++
+     op_band rg pt m (l, r) (y + 1) n)
 End
 
-Definition layers_spans_def:
-  (layers_spans dm (y:int) [] = []) ∧
-  (layers_spans dm y (l::ls) = layer_spans dm y l ++ layers_spans dm y ls)
+(* one operation of a layer inside a rectangle of the screen: only the scan
+   lines its bounding box shares with the rectangle are visited *)
+Definition op_rect_spans_def:
+  op_rect_spans cl ((l:int), (t:int), (r:int), (b:int)) (rg, pt, m) =
+    case rgn_box rg of
+      (bl, bt, br, bb) =>
+        op_band (Inter cl rg) pt m (l, r) (imax t bt)
+                (ilen (imax t bt) (imin b bb))
 End
 
-(* one scan line: the background over the damage, then every layer *)
-Definition line_spans_def:
-  line_spans (bg:num) dm (y:int) ls =
-    row_spans y (Solid bg) Copy dm ++ layers_spans dm y ls
+Definition pic_rect_spans_def:
+  (pic_rect_spans cl rc [] = []) ∧
+  (pic_rect_spans cl rc (op::pic) =
+     op_rect_spans cl rc op ++ pic_rect_spans cl rc pic)
 End
 
-(* n scan lines from y, inside the region dmg *)
-Definition frame_spans_def:
-  (frame_spans (bg:num) dmg ls (y:int) 0 = []) ∧
-  (frame_spans bg dmg ls y (SUC n) =
-    line_spans bg (rgn_row dmg y) y ls ++ frame_spans bg dmg ls (y + 1) n)
+Definition layers_rect_spans_def:
+  (layers_rect_spans rc [] = []) ∧
+  (layers_rect_spans rc (((i:num), cl, pic)::ls) =
+     pic_rect_spans cl rc pic ++ layers_rect_spans rc ls)
 End
 
+(* a rectangle of the screen: the background, then every layer, bottom first *)
 Definition rect_spans_def:
   rect_spans (bg:num) ls ((l:int), (t:int), (r:int), (b:int)) =
-    frame_spans bg (Rect l t r b) ls t (ilen t b)
+    op_band (Rect l t r b) (Solid bg) Copy (l, r) t (ilen t b) ++
+    layers_rect_spans (l, t, r, b) ls
 End
 
 Definition redraw_def:
@@ -143,58 +152,84 @@ Definition in_rects_def:
   (in_rects (rc::rcs) x y = (in_box4 rc x y ∨ in_rects rcs x y))
 End
 
-Theorem layer_spans_app:
-  row_disj dm ⇒
-  spans_app (layer_spans dm y l) fb x y' =
-    if y' = y ∧ row_has dm x then layer_at l x y (fb x y) else fb x y'
+Theorem i2n_pos:
+  0 ≤ i ⇒ &(i2n i) = i
 Proof
-  PairCases_on `l` >> strip_tac >>
-  `row_disj (row_inter (rgn_row l1 y) dm)` by simp[row_inter_disj, rgn_row_disj] >>
-  simp[layer_spans_def, pic_spans_app, row_inter_has, rgn_row_has, layer_at_def] >>
-  rw[] >> gvs[]
+  rw[resBaseTheory.i2n_def] >>
+  `ABS i = i` by (simp[integerTheory.INT_ABS] >> rpt (pop_assum mp_tac) >> intLib.ARITH_TAC) >>
+  simp[integerTheory.INT_OF_NUM]
 QED
 
-Theorem layers_spans_app:
-  ∀ls fb. row_disj dm ⇒
-    spans_app (layers_spans dm y ls) fb x y' =
-      if y' = y ∧ row_has dm x then layers_at ls x y (fb x y) else fb x y'
+Theorem ilen_exact:
+  a ≤ y ⇒ (y < a + &(ilen a b) ⇔ y < b)
 Proof
-  Induct >>
-  simp[layers_spans_def, layers_at_def, spans_app_def, spans_app_append,
-       layer_spans_app] >>
-  rw[]
-QED
-
-Theorem line_spans_app:
-  row_disj dm ⇒
-  spans_app (line_spans bg dm y ls) fb x y' =
-    if y' = y ∧ row_has dm x then layers_at ls x y bg else fb x y'
-Proof
-  strip_tac >>
-  simp[line_spans_def, spans_app_append, layers_spans_app, row_spans_app,
-       xfer_def, paint_at_def] >>
-  rw[]
+  rw[ilen_def]
+  >- (rpt (pop_assum mp_tac) >> intLib.ARITH_TAC) >>
+  `&(i2n (b - a)) = b - a` by
+    (irule i2n_pos >> rpt (pop_assum mp_tac) >> intLib.ARITH_TAC) >>
+  rpt (pop_assum mp_tac) >> intLib.ARITH_TAC
 QED
 
 Theorem frame_arith[local]:
   ¬(y0 ≤ y ∧ y < y0 + 0) ∧
   (y0 ≤ y ∧ y < y0 + (&n + 1) ⇔ y = y0 ∨ (y0 + 1 ≤ y ∧ y < y0 + 1 + &n)) ∧
-  ¬(y0 + 1 ≤ y0) ∧ (t ≤ y ∧ y < b ⇒ y < t + &(ilen t b))
+  ¬(y0 + 1 ≤ y0) ∧ (y0 + 1 - 0 = y0 + 1) ∧
+  (imax t bt ≤ y ⇔ t ≤ y ∧ bt ≤ y) ∧ (y < imin b bb ⇔ y < b ∧ y < bb)
 Proof
-  rpt conj_tac >> TRY (intLib.ARITH_TAC) >> metis_tac[ilen_bound]
+  simp[imax_def, imin_def] >> intLib.ARITH_TAC
 QED
 
-Theorem frame_spans_app:
+Theorem op_band_app:
   ∀n y0 fb.
-    spans_app (frame_spans bg dmg ls y0 n) fb x y =
-      if y0 ≤ y ∧ y < y0 + &n ∧ rgn_has dmg x y then layers_at ls x y bg
-      else fb x y
+    spans_app (op_band rg pt m (l,r) y0 n) fb x y =
+      if y0 ≤ y ∧ y < y0 + &n ∧ l ≤ x ∧ x < r ∧ rgn_has rg x y
+      then xfer m (paint_at pt x y) (fb x y) else fb x y
+Proof
+  Induct >> simp[op_band_def, spans_app_def, spans_app_append, frame_arith] >>
+  rpt gen_tac >>
+  `row_disj (clip_row (l,r) (rgn_row rg y0))` by simp[clip_row_disj, rgn_row_disj] >>
+  simp[row_spans_app, clip_row_has, rgn_row_has, in_span_def, integerTheory.INT] >>
+  Cases_on `y = y0` >> gvs[frame_arith] >> rw[] >> gvs[frame_arith] >>
+  metis_tac[frame_arith]
+QED
+
+Theorem op_rect_spans_app:
+  spans_app (op_rect_spans cl rc op) fb x y =
+    if in_box4 rc x y ∧ rgn_has cl x y then op_at op x y (fb x y) else fb x y
+Proof
+  PairCases_on `rc` >> PairCases_on `op` >>
+  Cases_on `rgn_box op0` >> PairCases_on `r` >>
+  simp[op_rect_spans_def, op_band_app, rgn_has_def, op_at_def, in_box4_def,
+       in_box_def] >>
+  Cases_on `rgn_has op0 x y` >> simp[] >>
+  drule rgn_box_sound >> simp[in_box4_def, in_box_def] >> strip_tac >>
+  `imax rc1 r0 ≤ y ⇔ rc1 ≤ y` by simp[frame_arith] >>
+  Cases_on `rc1 ≤ y` >> gvs[] >>
+  `imax rc1 r0 ≤ y` by simp[frame_arith] >>
+  drule ilen_exact >> simp[frame_arith] >> rw[] >> gvs[] >> metis_tac[]
+QED
+
+Theorem pic_rect_spans_app:
+  ∀pic fb.
+    spans_app (pic_rect_spans cl rc pic) fb x y =
+      if in_box4 rc x y ∧ rgn_has cl x y then pic_at pic x y (fb x y) else fb x y
 Proof
   Induct >>
-  simp[frame_spans_def, spans_app_def, spans_app_append, line_spans_app,
-       rgn_row_disj, rgn_row_has, integerTheory.INT, frame_arith] >>
-  rpt gen_tac >> Cases_on `y = y0` >> gvs[frame_arith] >> rw[] >>
-  gvs[frame_arith] >> metis_tac[frame_arith]
+  simp[pic_rect_spans_def, pic_at_def, spans_app_def, spans_app_append,
+       op_rect_spans_app] >>
+  rw[]
+QED
+
+Theorem layers_rect_spans_app:
+  ∀ls fb.
+    spans_app (layers_rect_spans rc ls) fb x y =
+      if in_box4 rc x y then layers_at ls x y (fb x y) else fb x y
+Proof
+  Induct >> simp[layers_rect_spans_def, layers_at_def, spans_app_def] >>
+  rpt gen_tac >> PairCases_on `h` >>
+  simp[layers_rect_spans_def, layers_at_def, layer_at_def, spans_app_append,
+       pic_rect_spans_app] >>
+  rw[] >> gvs[]
 QED
 
 Theorem rect_spans_app:
@@ -202,8 +237,9 @@ Theorem rect_spans_app:
     if in_box4 rc x y then layers_at ls x y bg else fb x y
 Proof
   PairCases_on `rc` >>
-  simp[rect_spans_def, frame_spans_app, rgn_has_def, in_box4_def, in_box_def] >>
-  rw[] >> gvs[] >> metis_tac[frame_arith]
+  simp[rect_spans_def, spans_app_append, layers_rect_spans_app, op_band_app,
+       rgn_has_def, in_box4_def, in_box_def, xfer_def, paint_at_def] >>
+  rw[] >> gvs[] >> metis_tac[ilen_exact]
 QED
 
 Theorem redraw_app:
