@@ -849,6 +849,11 @@ a HOL function").
 a strand of effect `q` may be dropped and re-asked (after a fork or a duplicate), and two such strands
 commute. This is the base case O26 and O29 need, stated for programs instead of for vats.
 
+**Names used in `design/G3.md`.** T-WIDE is the widened base (PROTOCOL.md section 2); T-PAINT is
+`res_painted`; T-HOLD is the fork rule of `rturn` (`hold_world`, PROTOCOL.md section 7) under
+`fork_refines`; T-FUEL is the slice half of `res_refines_source` (T1(b)) together with `rturn` being total;
+T-TYPED and T-TYPECHECK are T2; T-CONFINE is T3; T-UPGRADE is T4; T-SPAWN is T5; T-OBJ is T6; T-SNAP is T7.
+
 ## 11. What it costs, and the order of work
 
 Facts: CakeML supports `Eval` on x64 only; the pinned bootstrap (`x64BootstrapTheory`) has not finished and
