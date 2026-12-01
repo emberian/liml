@@ -13,7 +13,7 @@
 *)
 Theory deskPrim
 Ancestors
-  arithmetic list rich_list pair option integer mlstring resBase resSyntax
+  arithmetic list rich_list pair option integer mlstring resBase resSyntax resText resCodec
   qdRow qdRegion qdPict qdSurf qdText qdFont qdDraw tbLook lvLook
 
 (* ---------- from Res values ---------- *)
@@ -135,19 +135,119 @@ Definition u16_def:
   u16 s (i:num) = byte s i + 256 * byte s (i + 1)
 End
 
-(* machine input event: kind u8, mods u8, x u16, y u16, code u16, ch u32, t u64 *)
+(* machine input event (design/MACHINE.md section 5).  The record is `2, port, kind, bytes`
+   and a resident is told `device (port, kind, bytes)`, so the bytes begin after the kind:
+   mods u8, x u16, y u16, code u16, ch u32, t u64.  The seat is mods DIV 64. *)
 Definition ev_of_def:
   ev_of s =
-    VTup [VInt (n2i (byte s 0)); VInt (n2i (byte s 1)); VInt (n2i (u16 s 2)); VInt (n2i (u16 s 4));
-          VInt (n2i (u16 s 6)); VInt (n2i (u16 s 8 + 65536 * u16 s 10))]
+    VTup [VInt (n2i (byte s 0)); VInt (n2i (u16 s 1)); VInt (n2i (u16 s 3));
+          VInt (n2i (u16 s 5)); VInt (n2i (u16 s 7 + 65536 * u16 s 9))]
 End
 
-(* machine sound, port 4: NOTE voice wave hz u16 ms u16 vol.  The op number (2) is to be confirmed
-   against design/MACHINE.md when it lands. *)
+(* machine sound: op 2 NOTE voice wave hz u16 ms u16 vol, as a `ref Port` for port 4 is told *)
 Definition note_bytes_def:
   note_bytes (v:int) (wv:int) (hz:int) (ms:int) (vol:int) =
-    implode [CHR 4; CHR 2; CHR (i2n v); CHR (i2n wv); CHR (i2n hz MOD 256); CHR (i2n hz DIV 256);
+    implode [CHR 2; CHR (i2n v); CHR (i2n wv); CHR (i2n hz MOD 256); CHR (i2n hz DIV 256);
              CHR (i2n ms MOD 256); CHR (i2n ms DIV 256); CHR (i2n vol)]
+End
+
+(* ---------- text, for residents that show code, values and journals ---------- *)
+
+Definition split_nl_def:
+  (split_nl [] cur = [implode (REVERSE cur)]) ∧
+  (split_nl (c::cs) cur =
+     if ORD c = 10 then implode (REVERSE cur) :: split_nl cs [] else split_nl cs (c::cur))
+End
+
+Definition is_pre_def:
+  (is_pre [] cs ⇔ T) ∧
+  (is_pre (p::ps) [] ⇔ F) ∧
+  (is_pre (p::ps) (c::cs) ⇔ p = c ∧ is_pre ps cs)
+End
+
+(* the text before the first occurrence of p; all of it when there is none *)
+Definition upto_def:
+  (upto_ p [] acc = REVERSE acc) ∧
+  (upto_ p (c::cs) acc = if is_pre p (c::cs) then REVERSE acc else upto_ p cs (c::acc))
+End
+
+Definition clip_def:
+  clip_ (n:num) s = if strlen s ≤ n then s else strcat (implode (TAKE n (explode s))) «..»
+End
+
+Definition input_name_def:
+  input_name (k:num) =
+    if k = 1 then «press» else if k = 2 then «release» else if k = 3 then «move»
+    else if k = 4 then «key» else if k = 5 then «key up» else if k = 6 then «wheel» else «input»
+End
+
+Definition port_name_def:
+  port_name (p:num) =
+    if p = 0 then «system» else if p = 1 then «video» else if p = 2 then «input»
+    else if p = 3 then «clock» else if p = 4 then «sound» else if p = 5 then «store»
+    else if p = 6 then «pram» else if p = 7 then «network» else if p = 8 then «serial»
+    else strcat «port » (num_to_str p)
+End
+
+(* a journal record (design/MACHINE.md section 2), said in a line *)
+Definition rec_text_def:
+  rec_text r =
+    case explode r of
+      [] => «»
+    | (c::r1) =>
+        if ORD c = 2 then
+          (case r1 of
+             (p::k::bytes) =>
+               if ORD p = 2 then
+                 (let b = implode bytes in
+                    concat [input_name (ORD k); « at »; num_to_str (u16 b 1); «,»; num_to_str (u16 b 3);
+                            (if ORD k = 4 then strcat «  key » (num_to_str (u16 b 7)) else «»);
+                            «  seat »; num_to_str (byte b 0 DIV 64)])
+               else if ORD p = 0 ∧ ORD k = 1 then «the machine started»
+               else concat [port_name (ORD p); « event »; num_to_str (ORD k)]
+           | _ => «device»)
+        else if ORD c = 1 then
+          (case dec_vid r1 of
+             NONE => «?»
+           | SOME (sender, r2) =>
+               (case dec_num r2 of
+                  NONE => «?»
+                | SOME (idx, r3) =>
+                    (case dec_vid r3 of
+                       NONE => «?»
+                     | SOME (dest, r4) =>
+                         (case dec_nums 4 r4 of
+                            SOME ([col; stream; part; parts], payload) =>
+                              if parts = 0 then «a rebuild frame»
+                              else if parts ≠ 1 then
+                                concat [«from »; show_vid sender; «  part »; num_to_str part; « of »; num_to_str parts]
+                              else
+                                (case dec_msg dest payload of
+                                   SOME (Msg t sel arg slot) =>
+                                     concat [«from »; (if NULL sender then «the world» else show_vid sender);
+                                             «  »; sel; « »; clip_ 60 (show_v arg)]
+                                 | NONE => «not a message»)
+                          | _ => «?»))))
+        else «?»
+End
+
+(* a frame held at a branch.s gate: where it was going and what it says *)
+Definition held_text_def:
+  held_text dest b =
+    if dest = «» then
+      concat [port_name (byte b 0); « »; num_to_str (byte b 1); «  »; num_to_str (nsub (strlen b) 2); « bytes»]
+    else
+      (case dec_msg [] (explode b) of
+         SOME (Msg t sel arg slot) => concat [sel; « »; clip_ 24 (show_v arg); « to »; dest]
+       | NONE => strcat «to » dest)
+End
+
+(* a reference as data to read: its vat, its facet number, its interface.  Nothing here makes one. *)
+Definition ref_parts_def:
+  ref_parts v =
+    case v of
+      VRef vat f ep ifc => VTup [VStr (show_vid vat); VInt (n2i f); VStr ifc]
+    | _ => VTup [VStr «»; VInt (isub 0 1); VStr «»]
 End
 
 (* ---------- the table of prims ---------- *)
@@ -168,6 +268,15 @@ Definition ext_prim_def:
     else if nm = «note» then
       SOME (VStr (note_bytes (ai args 0) (ai args 1) (ai args 2) (ai args 3) (ai args 4)))
     else if nm = «mark» then SOME (VStr (implode [CHR 6]))
+    else if nm = «lines» then SOME (mk_list (MAP (λl. VStr l) (split_nl (explode (as_ args 0)) [])))
+    else if nm = «upto» then SOME (VStr (implode (upto_ (explode (as_ args 1)) (explode (as_ args 0)) [])))
+    else if nm = «starts» then
+      SOME (VInt (if is_pre (explode (as_ args 1)) (explode (as_ args 0)) then 1 else 0))
+    else if nm = «clip» then SOME (VStr (clip_ (i2n (ai args 1)) (as_ args 0)))
+    else if nm = «rec_text» then SOME (VStr (rec_text (as_ args 0)))
+    else if nm = «held_text» then SOME (VStr (held_text (as_ args 0) (as_ args 1)))
+    else if nm = «ref_parts» then SOME (ref_parts (a_ args 0))
+    else if nm = «bytes» then SOME (VStr (implode (MAP (λi. CHR (i2n i MOD 256)) (rv_ints (a_ args 0)))))
     else if nm = «sel_colour» then SOME (VInt 11189247)
     else if nm = «glyph» then SOME (VStr (implode [CHR (i2n (ai args 0))]))
     (* text *)
@@ -214,7 +323,7 @@ Definition ext_prim_def:
       SOME (mk_ops (look_open (ai args 0) (ai args 1) (as_ args 2) (as_ args 3)
                               (MAP rv_ss (rv_list (a_ args 4))) (rv_strs (a_ args 5)) (rv_strs (a_ args 6))
                               (MAP rv_si (rv_list (a_ args 7))) (rv_strs (a_ args 8))
-                              (MAP rv_si (rv_list (a_ args 9))) (ai args 10) (ai args 11) (as_ args 12)))
+                              (MAP rv_ss (rv_list (a_ args 9))) (ai args 10) (ai args 11) (as_ args 12)))
     else if nm = «look_moment» then
       SOME (mk_ops (look_moment (ai args 0) (ai args 1) (ab args 2) (as_ args 3) (as_ args 4)))
     else if nm = «look_gate» then
@@ -242,47 +351,55 @@ End
 
 Definition ext_prim_ty_def:
   desk_prim_ty nm =
-    if nm = «frame» then SOME «(int * int * int * entry list * entry list) -> str»
-    else if nm = «full» then SOME «(int * int * int * entry list) -> str»
-    else if nm = «hit» then SOME «(entry list * int * int) -> (int * int * int)»
-    else if nm = «ev» then SOME «str -> (int * int * int * int * int * int)»
+    if nm = «frame» then SOME «(int * int * int * (int * int * int * int * int * (str * int list * str list) list * (str * int list * str list) list) list * (int * int * int * int * int * (str * int list * str list) list * (str * int list * str list) list) list) -> str»
+    else if nm = «full» then SOME «(int * int * int * (int * int * int * int * int * (str * int list * str list) list * (str * int list * str list) list) list) -> str»
+    else if nm = «hit» then SOME «((int * int * int * int * int * (str * int list * str list) list * (str * int list * str list) list) list * int * int) -> (int * int * int)»
+    else if nm = «ev» then SOME «str -> (int * int * int * int * int)»
     else if nm = «note» then SOME «(int * int * int * int * int) -> str»
     else if nm = «mark» then SOME «unit -> str»
+    else if nm = «lines» then SOME «str -> str list»
+    else if nm = «upto» then SOME «(str * str) -> str»
+    else if nm = «starts» then SOME «(str * str) -> int»
+    else if nm = «clip» then SOME «(str * int) -> str»
+    else if nm = «rec_text» then SOME «str -> str»
+    else if nm = «held_text» then SOME «(str * str) -> str»
+    else if nm = «ref_parts» then SOME «value -> (str * int * str)»
+    else if nm = «bytes» then SOME «int list -> str»
     else if nm = «sel_colour» then SOME «unit -> int»
     else if nm = «glyph» then SOME «int -> str»
     else if nm = «str_width» then SOME «(int * str) -> int»
     else if nm = «char_at» then SOME «(int * str * int) -> int»
     else if nm = «wrap» then SOME «(int * int * str) -> str list»
-    else if nm = «look_desk» then SOME «(int * int) -> op list»
-    else if nm = «look_win» then SOME «(int * int * int * int * int * str * str) -> op list»
-    else if nm = «win_shape» then SOME «(int * int * int) -> op list»
+    else if nm = «look_desk» then SOME «(int * int) -> (str * int list * str list) list»
+    else if nm = «look_win» then SOME «(int * int * int * int * int * str * str) -> (str * int list * str list) list»
+    else if nm = «win_shape» then SOME «(int * int * int) -> (str * int list * str list) list»
     else if nm = «win_part» then SOME «(int * int * int * int * int) -> int»
-    else if nm = «look_button» then SOME «(int * int * int * int * int * int * str) -> op list»
-    else if nm = «look_check» then SOME «(int * int * int * int * str) -> op list»
-    else if nm = «look_radio» then SOME «(int * int * int * int * str) -> op list»
-    else if nm = «look_vscroll» then SOME «(int * int * int * int * int * int * int) -> op list»
-    else if nm = «look_field» then SOME «(int * int * int * int * int) -> op list»
-    else if nm = «bevel» then SOME «(int * int * int * int * int) -> op list»
-    else if nm = «look_icon» then SOME «(int * int * int * int * str) -> op list»
-    else if nm = «look_surface» then SOME «(int * int * int * str * str * int * int * int * int) -> op list»
-    else if nm = «surface_shape» then SOME «(int * int) -> op list»
+    else if nm = «look_button» then SOME «(int * int * int * int * int * int * str) -> (str * int list * str list) list»
+    else if nm = «look_check» then SOME «(int * int * int * int * str) -> (str * int list * str list) list»
+    else if nm = «look_radio» then SOME «(int * int * int * int * str) -> (str * int list * str list) list»
+    else if nm = «look_vscroll» then SOME «(int * int * int * int * int * int * int) -> (str * int list * str list) list»
+    else if nm = «look_field» then SOME «(int * int * int * int * int) -> (str * int list * str list) list»
+    else if nm = «bevel» then SOME «(int * int * int * int * int) -> (str * int list * str list) list»
+    else if nm = «look_icon» then SOME «(int * int * int * int * str) -> (str * int list * str list) list»
+    else if nm = «look_surface» then SOME «(int * int * int * str * str * int * int * int * int) -> (str * int list * str list) list»
+    else if nm = «surface_shape» then SOME «(int * int) -> (str * int list * str list) list»
     else if nm = «surface_part» then SOME «(int * int * int * int) -> int»
     else if nm = «strip_at» then SOME «int -> int»
-    else if nm = «look_open» then SOME «(int * int * str * str * (str * str) list * str list * str list * (str * int) list * str list * (str * int) list * int * int * str) -> op list»
-    else if nm = «look_moment» then SOME «(int * int * int * str * str) -> op list»
-    else if nm = «look_gate» then SOME «(int * str list * int * int) -> op list»
-    else if nm = «look_wire» then SOME «(int * int * int * int * int) -> op list»
-    else if nm = «look_strand» then SOME «(int * int * str) -> op list»
-    else if nm = «look_branch» then SOME «(int * int * str * int) -> op list»
-    else if nm = «look_seat» then SOME «(int * int * int * str) -> op list»
-    else if nm = «look_trunk» then SOME «(int * (str * int) list * int * int * str) -> op list»
-    else if nm = «look_menubar» then SOME «(int * str list * int * str) -> op list»
+    else if nm = «look_open» then SOME «(int * int * str * str * (str * str) list * str list * str list * (str * int) list * str list * (str * str) list * int * int * str) -> (str * int list * str list) list»
+    else if nm = «look_moment» then SOME «(int * int * int * str * str) -> (str * int list * str list) list»
+    else if nm = «look_gate» then SOME «(int * str list * int * int) -> (str * int list * str list) list»
+    else if nm = «look_wire» then SOME «(int * int * int * int * int) -> (str * int list * str list) list»
+    else if nm = «look_strand» then SOME «(int * int * str) -> (str * int list * str list) list»
+    else if nm = «look_branch» then SOME «(int * int * str * int) -> (str * int list * str list) list»
+    else if nm = «look_seat» then SOME «(int * int * int * str) -> (str * int list * str list) list»
+    else if nm = «look_trunk» then SOME «(int * (str * int) list * int * int * str) -> (str * int list * str list) list»
+    else if nm = «look_menubar» then SOME «(int * str list * int * str) -> (str * int list * str list) list»
     else if nm = «bar_hit» then SOME «(str list * int) -> int»
     else if nm = «bar_x» then SOME «(str list * int) -> int»
-    else if nm = «look_menu» then SOME «(item list * int) -> op list»
-    else if nm = «menu_shape» then SOME «item list -> op list»
-    else if nm = «menu_hit» then SOME «(item list * int) -> int»
-    else if nm = «menu_w» then SOME «item list -> int»
-    else if nm = «menu_h» then SOME «item list -> int»
+    else if nm = «look_menu» then SOME «((str * int * int) list * int) -> (str * int list * str list) list»
+    else if nm = «menu_shape» then SOME «(str * int * int) list -> (str * int list * str list) list»
+    else if nm = «menu_hit» then SOME «((str * int * int) list * int) -> int»
+    else if nm = «menu_w» then SOME «(str * int * int) list -> int»
+    else if nm = «menu_h» then SOME «(str * int * int) list -> int»
     else NONE
 End

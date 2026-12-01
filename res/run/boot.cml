@@ -1,0 +1,154 @@
+(* resboot: the Install of a machine's first vat, and a way to try a program without a window.
+   Everything that decides anything is in gen/res.cml (derived from res/hol); this file reads
+   files and writes bytes.  Hand-written, not derived.
+
+     resboot check CLASS FILE...           parse and type-check the files; print what is refused
+     resboot frame CLASS PORTS FILE...     the Install message for vat 0 as the bytes `g3 winject
+                                           DIR 0 --file` takes (everything after the destination)
+     resboot sim OUT CLASS PORTS FILE...   boot vat 0 in the specification machine (resSim) and
+                                           feed it device events from standard input, one a line:
+                                             PORT KIND HEXBYTES     a device record
+                                             :vats                  the vats and their faults
+                                           every video command is appended to OUT as
+                                           `length u32 LE, bytes` (g3 vshow OUT PIC.bmp shows them)
+
+   PORTS is a comma-separated list of device ports (design/MACHINE.md): the object of CLASS is
+   created with a `ref Port` for each, then its vat's `ref Ctl`, then the program itself as an
+   `ast list` (so it can check and spawn the classes it was installed with). *)
+
+fun read_file f =
+  let val ins = TextIO.openIn f
+      val s = TextIO.inputAll ins
+  in TextIO.closeIn ins; s end;
+
+fun strip_nl s =
+  let val n = String.size s in
+    if n > 0 andalso String.sub s (n - 1) = #"\n" then String.substring s 0 (n - 1) else s
+  end;
+
+fun split_on c s = String.tokens (fn x => x = c) s;
+fun num_of s = digs_num 0 (List.filter is_digit (String.explode s));
+
+fun hexv c =
+  let val n = Char.ord c in
+    if n >= 48 andalso n <= 57 then n - 48
+    else if n >= 97 andalso n <= 102 then n - 87
+    else if n >= 65 andalso n <= 70 then n - 55 else 0
+  end;
+fun unhex cs = case cs of
+    a :: b :: r => Char.chr (hexv a * 16 + hexv b) :: unhex r
+  | _ => [];
+
+fun le32 n = String.implode [Char.chr (n mod 256), Char.chr ((n div 256) mod 256),
+                             Char.chr ((n div 65536) mod 256), Char.chr ((n div 16777216) mod 256)];
+
+fun program files =
+  let val (ds, err) = parse_items (String.concat (List.map (fn f => read_file f ^ "\n") files))
+  in (ds, err) end;
+
+fun install_arg cls ds ports =
+  VTup [VCode cls ds,
+        VTup (List.map (fn p => VRef [] p 0 "Port") ports @ [VRef [0] 0 0 "Ctl", vlist (List.map (fn d => VAst d) ds)])];
+
+fun do_check cls files =
+  let val (ds, err) = program files in
+    if err <> "" then (TextIO.print ("syntax: " ^ err ^ "\n"); False)
+    else
+      (* each refusal is printed under the first declaration whose presence brings it *)
+      let fun first_line s =
+            let fun go i = if i >= String.size s orelse i >= 70 orelse String.sub s i = #"\n" then i else go (i + 1)
+            in String.substring s 0 (go 0) end
+          fun walk pre rest prev =
+            case rest of
+              [] => prev
+            | d :: r =>
+                let val pre1 = pre @ [d]
+                    val errs = check_prog (kernel_decls @ pre1)
+                    val fresh = List.filter (fn e => not (List.exists (fn x => x = e) prev)) errs
+                in (if List.null fresh then ()
+                    else (TextIO.print ("in " ^ first_line (pp_item d) ^ "\n");
+                          List.app (fn e => TextIO.print ("    " ^ e ^ "\n")) fresh));
+                   walk pre1 r errs
+                end
+          val errs = walk [] ds []
+      in
+        (TextIO.print (Int.toString (List.length ds) ^ " declarations, " ^
+                       Int.toString (List.length errs) ^ " refused\n");
+         List.null errs)
+      end
+  end;
+
+fun do_frame cls ports files =
+  let val (ds, err) = program files in
+    if err <> "" then TextIO.output TextIO.stdErr ("syntax: " ^ err ^ "\n")
+    else
+      (* colour 0, stream 0, part 0 of 1 *)
+      TextIO.print (String.implode (enc_num 0 @ enc_num 0 @ enc_num 0 @ enc_num 1 @
+                                    enc_msg 0 0 "install" (install_arg cls ds ports) None))
+  end;
+
+(* a world frame: dest [], colour, port, bytes *)
+fun world out f =
+  case dec_vid (String.explode f) of
+    None => ()
+  | Some (d, r) =>
+      (case dec_num r of
+         None => ()
+       | Some (col, r2) =>
+           (case r2 of
+              [] => ()
+            | p :: bytes =>
+                if Char.ord p = 1 then
+                  (TextIO.output out (le32 (List.length bytes)); TextIO.output out (String.implode bytes);
+                   TextIO.print ("[video: " ^ Int.toString (List.length bytes) ^ " bytes]\n"))
+                else TextIO.print ("[port " ^ Int.toString (Char.ord p) ^ ": " ^
+                                   Int.toString (List.length bytes) ^ " bytes]\n")));
+
+fun settle out s =
+  let val s1 = sys_run 1000000 s
+      val _ = List.app (world out) (List.rev (sys_sworld s1))
+  in sys_sworld_set [] s1 end;
+
+fun vats s =
+  List.app (fn (v, img) =>
+    TextIO.print ("  vat " ^ show_vid v ^ ": " ^ Int.toString (image_iturn img) ^ " records, " ^
+                  Int.toString (List.length (image_iobjs img)) ^ " objects, " ^
+                  Int.toString (List.length (image_ipend img)) ^ " pending, " ^
+                  Int.toString (List.length (image_iheld img)) ^ " held\n" ^
+                  String.concat (List.map (fn f => "    fault: " ^ f ^ "\n") (image_ifaults img))))
+    (sys_svats s);
+
+val stdin_ = TextIO.openStdIn ();
+
+fun sim_loop out s =
+  case TextIO.inputLine stdin_ of
+    None => ()
+  | Some l =>
+      let val line = strip_nl l in
+        if line = "" then sim_loop out s
+        else if line = ":vats" then (vats s; sim_loop out s)
+        else
+          (case split_on #" " line of
+             p :: k :: rest =>
+               let val bytes = String.implode (unhex (String.explode (String.concat rest))) in
+                 sim_loop out (settle out (world_event s [0] (num_of p) (num_of k) bytes))
+               end
+           | _ => sim_loop out s)
+      end;
+
+fun do_sim outf cls ports files =
+  let val (ds, err) = program files in
+    if err <> "" then TextIO.print ("syntax: " ^ err ^ "\n")
+    else
+      let val out = TextIO.openOut outf
+          val s = world_msg sys0 [0] 0 "install" (install_arg cls ds ports)
+          val s1 = settle out s
+      in vats s1; sim_loop out s1; TextIO.closeOut out end
+  end;
+
+val _ =
+  case CommandLine.arguments () of
+    "check" :: cls :: files => (do_check cls files; ())
+  | "frame" :: cls :: ports :: files => do_frame cls (List.map num_of (split_on #"," ports)) files
+  | "sim" :: outf :: cls :: ports :: files => do_sim outf cls (List.map num_of (split_on #"," ports)) files
+  | _ => TextIO.print "usage: resboot check CLASS FILE... | frame CLASS PORTS FILE... | sim OUT CLASS PORTS FILE...\n";

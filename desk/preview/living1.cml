@@ -24,7 +24,7 @@ val tbl = [
          "", "on add s =", "  (items := items @ [s]; show ())"]
         [("rota   Rota@ben", 1), ("surf   Surface 20", 1), ("gate   Gate", 1), ("printer   Port", 0)]
         ["tick#1  rota.next (2)"]
-        [("obj_local", 1), ("counter_obligation", 0)]
+        [("obj_local", "stated; no proof"), ("counter_obligation", "proved")]
         63 57 "record 57   tick (2) from ember, 10:39   state shown as it was then"),
   ent 30 0 40 270 (surface_shape 560 250)
      (look_open 560 250 "Compositor" "compositor 0.1"
@@ -33,7 +33,7 @@ val tbl = [
         ["on device (p, k, b) =", "  if p = 2 then", "    let e = prim ev (b) in", "    let h = prim hit (tbl, e) in", "      (grab := h.id;", "       deliver (h, e))"]
         [("screen   Port video", 1), ("route 4   View wm", 1), ("route 11   View note", 1)]
         []
-        [("compose_painter", 1), ("cstep_frame", 1), ("hit_inverse", 1), ("compose_visible", 0), ("prim frame", 2)]
+        [("compose_painter", "stated; proof written, never run"), ("cstep_frame", "stated; proof written, never run"), ("hit_inverse", "stated; proof written, never run"), ("compose_visible", "proved"), ("prim frame", "")]
         88 87 "record 87   device (2, Move, ...)   grab = 4: a drag is in progress, and is in the state"),
   ent 40 0 612 330 (surface_shape 344 200)
      (look_open 344 200 "Opener" "opener 0.7"
@@ -42,7 +42,7 @@ val tbl = [
         ["on open r =", "  let m = ask", "    ctl.meta_of (r) in", "  (target := m;", "   show ())"]
         [("Compositor", 1), ("Opener", 1), ("Ctl", 1)]
         ["open#1 state ()"]
-        [("press_exact", 1)]
+        [("press_exact", "stated; proof written, never run")]
         22 21 "record 21   open (Compositor) from ember"),
   ent 1 0 0 0 (box 1024 768)
      (look_desk 1024 768 @ look_moment 970 60 False "before lunch" "112 records" @ look_moment 970 150 True "10:42" "alive" @

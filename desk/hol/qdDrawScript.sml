@@ -277,9 +277,9 @@ Definition spans_put_def:
   (spans_put (s::ss) acc = spans_put ss (span_put s acc))
 End
 
-(* the command for port 1 (video), op 1 (SPANS) *)
+(* op 1 (SPANS) of the video port: what a `ref Port` for port 1 is told (the bytes after the port) *)
 Definition video_bytes_def:
-  video_bytes spans = implode (REVERSE (spans_put spans [CHR 1; CHR 1]))
+  video_bytes spans = implode (REVERSE (spans_put spans [CHR 1]))
 End
 
 (* ---------- what the compositor resident calls ---------- *)

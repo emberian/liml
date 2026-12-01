@@ -123,14 +123,15 @@ Definition pairs_rows_def:
      [ink c_past; txt x y n; ink c_ink; txt xv y v] ++ pair_rows r x (y + 13) xv)
 End
 
-(* theorems about the thing: name and status 0 proved, 1 written and unbuilt, 2 running unproved *)
+(* theorems about the thing: name and status.  The status is text read from the image
+   (prim theorems): «proved» only when HOL accepted the proof; anything else is said as it is. *)
 Definition proof_rows_def:
   (proof_rows [] (x:int) (y:int) = []) ∧
-  (proof_rows ((n, (st:int))::r) x y =
-     [ink (if st = 0 then c_live else if st = 1 then c_wait else c_mid);
+  (proof_rows ((n, (st:mlstring))::r) x y =
+     [ink (if st = «proved» then c_live else if st = «» then c_mid else c_wait);
       («oval», [x; y + 1; x + 8; y + 9], []); ink c_ink; txt (x + 13) y n;
       ink c_past;
-      txt (x + 18 + sw 0 n) y (if st = 0 then «proved» else if st = 1 then «written, unbuilt» else «running, unproved»)] ++
+      txt (x + 18 + sw 0 n) y (if st = «» then «not in the image» else st)] ++
      proof_rows r x (y + 13))
 End
 
