@@ -69,6 +69,13 @@ depends on the request; a checker that runs in the vat; a compiler to CakeML; an
 source semantics, as an interaction tree over the request signature, to the tree of the compiled program,
 for every program. This is the language of "programs as queries over environments" (AMBITION.md, idea 4).
 
+Designed, nothing built (`design/LANGUAGE.md`, `design/PROTOCOL.md`): the language machine is one translated
+turn function `rturn` over a first-order image, hosted once by `host_prog`, so code is state and every
+program is a vat of the one compiled program on both instruction sets; `Eval` is a compile tier behind
+`compiled = interpreted` (O31 leaves the critical path). The documents state, as unbuilt HOL drafts, the
+theorems that would close this item (T1(b), T2) and the general forms of O11 (T4), O24 (T2), O25 (T5, T6),
+with capability safety (T3). First step that narrows the item: the widened base and `rturn` with T1(a).
+
 ## O3. One object language
 Status: open
 
