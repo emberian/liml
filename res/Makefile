@@ -5,8 +5,13 @@
 CARGO_TARGET_DIR ?= $(abspath ../machine/target)
 export CARGO_TARGET_DIR
 DERIVE = $(CARGO_TARGET_DIR)/release/res-derive
+# library functions for Res programs (FRAGMENT.md): the graphics and the look of desk/hol
+D = ../desk/hol
+EXTSRC = $D/qdRowScript.sml $D/qdRegionScript.sml $D/qdPictScript.sml $D/qdSurfScript.sml \
+         $D/qdTextScript.sml $D/qdFontScript.sml $D/qdDrawScript.sml $D/tbLookScript.sml \
+         $D/lvLookScript.sml $D/deskPrimScript.sml
 HOLSRC = hol/resBaseScript.sml hol/resSyntaxScript.sml hol/resTextScript.sml \
-         hol/resCodecScript.sml hol/resExtScript.sml hol/resCheckScript.sml \
+         hol/resCodecScript.sml $(EXTSRC) hol/resExtScript.sml hol/resCheckScript.sml \
          hol/resReflectScript.sml hol/resMachineScript.sml hol/resSnapScript.sml \
          hol/resKernelScript.sml hol/resSimScript.sml
 # specification only: statements and proof sketches, not derived
