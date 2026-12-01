@@ -38,7 +38,7 @@ DEMO_REMOTE=host ./demo.sh       # the resume after kill -9 runs on another mach
 ```
 
 The binaries are `bin/*` linked from the checked-in `*.x64.S` / `*.arm8.S`, which are the bytes of the
-in-logic compile theorems in `../hol/upgradec`. The transport is the board's `board_ffi.c`, unchanged.
+in-logic compile theorems in `../hol/upgradec`. The transport is the multi-vat link of `machine/` (Rust; `board_ffi.c` when this was recorded).
 
 Until the living display's terminal front end runs these vats, `live.sh` writes the compositor's messages
 to the counter (attach, press) itself and prints the counter's surface from its update messages.
@@ -72,7 +72,7 @@ vat 7: replay diverged: message (7,0) in the spool is not what this journal prod
 ```
 
 The spool's deduplication is what makes the replacement checkable: the new binary re-emits every message of
-the replayed turns at the same spool index, and `board_ffi.c` stops it (exit 6) if one differs from what the
+the replayed turns at the same spool index, and the transport stops it (exit 6) if one differs from what the
 old process wrote. `counter_binaries_agree` below says this never happens for a journal the old binary wrote
 without an upgrade record; tooth 2 is the case where that hypothesis fails.
 

@@ -25,7 +25,7 @@ Nothing in here defines its own language or machine. The objects are upstream's:
 | `hol/display`, `hol/displayProg`, `hol/displayc` | The compositor: pure HOL, translated and hosted (`display_prog`), compiled in the logic. |
 | `hol/net` | A link to `../../hol/interactionNetScript.sml`, so that `deep/` builds the display's wires without building `hol/`. |
 | `hol/wstate`, `hol/wstatec` | The state worker as a resident of the host (`ws_vat_prog`), compiled and proved at machine level. See `../worker/README.md`. |
-| `vat` | The trusted C FFI, build scripts, and the kill-and-resume demonstration (`DEMO.md`). |
+| `vat` | Build scripts (the FFI is `machine/`, Rust), and the kill-and-resume demonstration (`DEMO.md`). |
 | `display` | The display's C FFI and demonstration (`README.md`). |
 | `wstate` | The state worker's C FFI. |
 | `screenshot` | Several vats: the specification machine, cuts, the cluster, the running three-vat board (`README.md`). |

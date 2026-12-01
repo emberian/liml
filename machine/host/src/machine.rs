@@ -584,9 +584,8 @@ pub fn cmd(c: &[u8], a: &mut [u8]) {
             }
             (ev::SERIAL, 1) => con.serial.dial(&String::from_utf8_lossy(args)),
             (ev::SERIAL, 2) => {
-                if con.serial.answer(&String::from_utf8_lossy(args)).is_err() {
-                    return MALFORMED;
-                }
+                // an address that cannot be listened on is a line nobody calls: no reply says so
+                let _ = con.serial.answer(&String::from_utf8_lossy(args));
             }
             (ev::SERIAL, 3) => con.serial.write(args),
             (ev::SERIAL, 4) if args.is_empty() => con.serial.hangup(),

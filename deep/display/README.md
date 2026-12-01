@@ -80,9 +80,10 @@ release go to the capturing surface wherever the pointer is, through the wire as
 go to the focused surface; deliveries are made first-in first-out, a built-in resident's replies are applied
 before the next delivery, and a delivery is dropped if its target is revoked at the moment of delivery.
 
-## What the C file is trusted for
+## What the machine is trusted for
 
-`display_ffi.c` (150 lines) is trusted to: read and append 64-byte journal records durably and in order;
+The `display` link of `machine/` (Rust; it replaced `display_ffi.c`, now in `attic/c`; contract and tests in
+[design/MACHINE.md](../../design/MACHINE.md) section 15) is trusted to: read and append 64-byte journal records durably and in order;
 hand terminal input bytes over unchanged as the payload of a console record (it does not interpret them);
 write the bytes of messages addressed to 254 to standard output unchanged and drop the others; and put the
 terminal in raw mode. It decides nothing about the screen or the routing. Also trusted: the terminal, to

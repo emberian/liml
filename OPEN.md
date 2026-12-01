@@ -33,7 +33,7 @@ Most important first. "Owner" is the peer working on it now; "none" means nobody
 | 9 | O24 The vat checks replies against a type | none | The first real guarded hole. |
 | 10 | O25 Residents installed at run time | none | Needs O31's program: the vat with `Eval` in it. |
 | 11 | O19 The node at machine level; memory | none | (a) is closed; (b) and (c) are left. |
-| 12 | O9 More than one vat: what the model leaves out | none | Drops, migration in flight, the C transport, liveness (markers included). |
+| 12 | O9 More than one vat: what the model leaves out | none | Drops, migration in flight, the transport proved, liveness (markers included). |
 | 13 | O10 Theorems as values | none | Follows O31 and O9. |
 | 14 | O26 Reordering independent turns | none | The commuting half is built. |
 | 15 | O12 Membranes, merge and cull | none | Needs a definition before any proof. |
@@ -159,9 +159,10 @@ spool transport that drops a repeated emit by sender and index, acknowledges by 
 any order, refines it and is refined by it (`cluster_step`, `cluster_refines`, `cluster_complete`,
 `restored_related`, `deep/screenshot/hol/sys/vatClusterScript.sml`; `related` is a weak bisimulation with crash
 and replay silent). Every vat in the tree (closure vat, display, worker, board) has `vat_tree`, so it is a
-vat of this machine. Left: a network that drops (the spool is a durable queue in the model); the trusted C
-transport (`deep/screenshot/board/board_ffi.c`) is the model's `cstep` only by reading, and a torn spool file or
-journal record is handled in C and not modelled; moving a vat between nodes while messages are in flight;
+vat of this machine. Left: a network that drops (the spool is a durable queue in the model); the transport
+(`machine/core/src/legacy.rs` and `wide.rs`, Rust since 1 December) is the model's `cstep` by reading and by test
+(kills inside any file operation, loss of power, a full disk, a torn record: `machine/core/tests`), not by proof;
+a network between machines exists as a device (design/MACHINE.md section 10) and no vat transport uses it yet; moving a vat between nodes while messages are in flight;
 every message to a live vat is eventually consumed under a fairness assumption; the machine-level trees (out
 of memory).
 
@@ -535,4 +536,14 @@ tools `living_tool.c`, `board_tool.c`).
 Closing this means: the demo front ends and the cut, fork and capture tools are residents or CakeML
 programs; the FFI shims are Rust; the repository's own gates (`scripts/`) are ML. The authoring prototype
 removed from `design/proto` is redone in ML on the display.
+
+Narrowed on 1 December (peer `machine`): the vat, display, worker, board and Eval-vat shims and the tools
+`living_tool` and `board_tool` are Rust (`machine/`; the C is in `attic/c`), the demos under `deep/` use no
+Python, and the machine of `design/MACHINE.md` exists: the vat link over records of any length, video, input,
+clock, sound, store, parameter memory, a network interface and a serial line, each with a reference model and
+a fault test. Left in C: `deep/vat-eval/replay_ffi.c` and CakeML's own `basis_ffi.c`, both for the x86-64 Linux
+`Eval` images. Queued for the build boxes: link and run the Eval vat on `machine/link/evat`; build `machine/` on
+Linux and x86-64; write the HOL oracle definitions of MACHINE.md as a theory and restate `vatCluster.cstep`'s
+transport hypotheses against them; the cut as a CakeML program on the store device (T-CUT). Not done by
+anyone: the 414 Python files' replacements, the gates in ML.
 

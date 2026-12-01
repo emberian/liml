@@ -125,5 +125,5 @@ partial restores, frozen restore of the running system), O11 (upgrade beyond rep
 | `hol/live` | `vatMachine` (a vat from a pure turn function), `vatLive` (frozen, live, upgrade), `vatWitness` (counterexamples). |
 | `hol/board`, `hol/boardc` | The dispatch board: turn function, translation, hosted program, in-logic compilation. |
 | `hol/shot` | The cut theorems for `board_prog`. |
-| `board` | Trusted C transport, tools, the cross-machine demonstration and its record (`DEMO.md`). |
+| `board` | The transport and tools (now `machine/`, Rust), the cross-machine demonstration and its record (`DEMO.md`). |
 | `dev` | Build-box scripts: `hm.sh`, `hmtail.sh`, `ihol.sh`, `st.sh` (step one proof and show the failing goal). |

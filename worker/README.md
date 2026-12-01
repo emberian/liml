@@ -37,14 +37,14 @@ about the worker mentions it.
 1. The HOL4 kernel, Poly/ML, and the definitions of CakeML's semantics and the x64/ARMv8 machine models.
 2. The hypotheses of the machine-level theorems: `installed ... ms` (the linker and loader put the code and data
    where the theorem assumes) and `is_x64_machine_config mc` / `is_arm8_machine_config mc`.
-3. `deep/wstate/ws_ffi.c` (about 110 lines): that `recv` returns bytes of standard input in order, `emit`
+3. The `ws` link of `machine/` (Rust; it replaced `deep/wstate/ws_ffi.c`; design/MACHINE.md section 15): that `recv` returns bytes of standard input in order, `emit`
    writes its bytes to standard output, and the journal has the single-cursor behaviour the FFI oracle of the
-   theorems assumes. It does not parse or decide anything. The system assembler, C compiler and linker, the
+   theorems assumes. It does not parse or decide anything. The Rust compiler, the system assembler and linker, the
    operating system and the hardware.
 4. That the `.S` printed from the proved byte list is the file in `cake/generated/` (gzip, `scp`, git).
 5. Out of memory: the machine may stop early. The client treats a dead worker as an error. Replay cost and
    journal length are linear in the number of requests; nothing bounds them.
-6. Replies to journalled requests are produced again on replay. `ws_ffi.c` does not write them to the pipe
+6. Replies to journalled requests are produced again on replay. The link does not write them to the pipe
    (the client that asked is gone), so a request whose reply was lost in a crash is not answered twice, but the
    client must ask again to learn what happened; requests are not idempotent in general.
 7. A snapshot is the answer to request 13 and is installed with request 14; the theorems cover an image that is

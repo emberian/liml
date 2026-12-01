@@ -83,6 +83,64 @@ fn run(args: &[String]) -> Result<i32, String> {
             println!("{}", r.map_err(|e| e.what)?);
             Ok(0)
         }
+        "run" => {
+            // The launcher: g3 run DIR PROGRAM. A vat is born when a frame first names it:
+            // every vat identifier some spool frame is addressed to gets a process running
+            // PROGRAM (G3_VAT set; vat 0 is the console), started again if it dies, until
+            // DIR/stop exists. PID files DIR/pid/<vid>.pid. It reads only destinations.
+            let (dir, prog) = (a(2)?.to_string(), a(3)?.to_string());
+            let fs = g3_host::real_fs();
+            for d in ["out", "pid", "j"] {
+                std::fs::create_dir_all(format!("{dir}/{d}")).map_err(io)?;
+            }
+            let mut tails = std::collections::BTreeMap::new();
+            let mut vats: std::collections::BTreeMap<String, Option<std::process::Child>> =
+                std::collections::BTreeMap::new();
+            vats.insert("0".into(), None);
+            while !std::path::Path::new(&format!("{dir}/stop")).exists() {
+                for e in std::fs::read_dir(format!("{dir}/out")).map_err(io)?.flatten() {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if name.ends_with(".g3s") && !tails.contains_key(&name) {
+                        if let Some(t) = g3_core::log::Tail::open(&fs, &format!("{dir}/out/{name}")) {
+                            tails.insert(name, t);
+                        }
+                    }
+                }
+                for t in tails.values_mut() {
+                    while let Some(frame) = t.next() {
+                        if let Some(v) = g3_core::wide::frame_dest(&frame).filter(|v| !v.is_empty()) {
+                            vats.entry(g3_core::codec::vid_name(&v)).or_insert(None);
+                        }
+                    }
+                }
+                for (vid, child) in vats.iter_mut() {
+                    let dead = match child {
+                        None => true,
+                        Some(c) => c.try_wait().map_err(io)?.is_some(),
+                    };
+                    if dead {
+                        let log = std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(format!("{dir}/pid/{vid}.log"))
+                            .map_err(io)?;
+                        let c = std::process::Command::new(&prog)
+                            .env("G3_DIR", &dir)
+                            .env("G3_VAT", vid)
+                            .env("G3_CONSOLE", if vid == "0" { "1" } else { "0" })
+                            .stdout(log.try_clone().map_err(io)?)
+                            .stderr(log)
+                            .spawn()
+                            .map_err(io)?;
+                        std::fs::write(format!("{dir}/pid/{vid}.pid"), c.id().to_string()).map_err(io)?;
+                        *child = Some(c);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            // the vats see DIR/stop themselves and leave
+            Ok(0)
+        }
         "seat" => {
             // input from another seat of a running machine: g3 seat DIR SEAT KIND X Y CODE CH
             let n = |i: usize| -> Result<u32, String> { a(i)?.parse().map_err(|_| "a number".to_string()) };

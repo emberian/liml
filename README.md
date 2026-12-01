@@ -183,8 +183,8 @@ arm8 machine code does that or stops early for lack of memory (`ws_vat_x64_serve
   `living_painted`), and the cut by colours, computed from copies of the journals and spools made one file at
   a time while the vats keep running, is local and consistent, so its live restore is a state the interface
   can reach. With the names removed the cut by colours is Lai and Yang's; the copy theorem and its discharge
-  for the compiled program are the new part. The cut is computed from the files by trusted C
-  (`living_tool.c`) to the HOL definition.
+  for the compiled program are the new part. The cut is computed from the files by trusted Rust
+  (`machine/tools`, `living_tool`) to the HOL definition.
 - *What a screenshot must hold* (`same_pixels_different_click`, `logs_determine`, and four counterexamples in
   `vatWitness`): two states of the running board show the same pixels, everything ever shown being equal, and
   the same next click goes to different vats; the journals as ordered lists, not the picture and not the set
@@ -218,13 +218,13 @@ saves a heap; that membranes are verified.
 - That the assembler, linker and loader put the proved bytes in memory as the compiler theorem assumes
   (`installed`), that the `.S` files in the tree are the bytes of the compile theorems, and that the hardware
   is the modelled instruction set.
-- The C foreign-function files, which move bytes and decide nothing: `deep/vat/vat_ffi.c`,
-  `deep/display/display_ffi.c` (150 lines, plus the terminal implementing three escape sequences as
-  modelled), `deep/wstate/ws_ffi.c`, and `deep/screenshot/board/board_ffi.c` (260 lines: spool files,
-  deduplication by file name, journal headers; it is the cluster model's transport only by reading; the
-  living interface and the upgrade demo use it unchanged), and `deep/living/living_tool.c` (the terminal front,
-  the wall clock for ticks, and computing the capture's cut from the files exactly as the HOL definition
-  says). That a journal write is atomic. The operating system under all of them.
+- The machine (`machine/`, Rust; manual and contracts in [design/MACHINE.md](design/MACHINE.md)), which moves
+  bytes and decides nothing: the four-call vat link every compiled program here links against (journals, the
+  spool, deduplication by sender and index; it is the cluster model's transport by reading and by test, not by
+  proof), the terminal front and the capture's cut (`living_tool`), and the devices. The C it replaced is in
+  `attic/c`. Its storage contracts are tested against reference models under kills, loss of power and a full
+  disk (MACHINE.md section 16); the terminal implementing three escape sequences as modelled is not. The
+  operating system under all of it.
 - Out of memory: any machine may stop at any point. Nothing bounds it for a resident that runs.
 - Every machine in the cluster. There is no defence against a dishonest one, and an edited journal or
   snapshot chooses the state it installs.

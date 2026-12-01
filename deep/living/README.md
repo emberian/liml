@@ -18,7 +18,7 @@ The program is the HOL function `lturn` (`../hol/living/livingScript.sml`) trans
 (`../hol/livingProg`), put on the generic host loop of `../hol/host`, and compiled inside the logic for x64
 and arm8 (`../hol/livingc`); `living.x64.S` and `living.arm8.S` here are the bytes of those compile
 theorems. Each vat learns its role from the first message it consumes. The transport between vats is the
-one of `../screenshot/board/board_ffi.c`, unchanged: a journal per vat, a spool directory of one file per
+multi-vat link of `machine/` (Rust; formats as `board_ffi.c` had them): a journal per vat, a spool directory of one file per
 message, delivery in any order.
 
 ## Run it
@@ -135,9 +135,11 @@ consumed that the copy never sent (the condition `vatCut.cut_inconsistent` says 
    ignores it. `living.sh fresh` now configures the residents and waits before configuring the compositor;
    nothing in the theorems depends on it.
 
-## What the C files are trusted for
+## What the machine is trusted for
 
-`../screenshot/board/board_ffi.c` as for the board. `living_tool.c`: putting the terminal in raw mode and
+The multi-vat link of `machine/` (Rust; it replaced `board_ffi.c`) as for the board: its contract and the fault
+tests that hold it to the cluster model are in [design/MACHINE.md](../../design/MACHINE.md) sections 15 and 16.
+`living_tool` (Rust, `machine/tools`; it replaced `living_tool.c`): putting the terminal in raw mode and
 forwarding its bytes unchanged as messages to vat 1; the wall clock for ticks; printing the compositor's
 screen messages in order; and computing, in `cut`, exactly `ccJ` / `ccG` from the files it reads (journal
 prefix before the first record with byte 4 ≥ k; each vat's spool prefix before the first message with
@@ -145,7 +147,10 @@ byte 1 ≥ k; the outside world's spool whole, copied last).
 
 ## Open
 
-- The cut is computed in C (`living_tool cut`) to the HOL definition; it is not CakeML.
+- The cut is computed in Rust (`living_tool cut`) to the HOL definition; it is not CakeML. The machine's store
+  device now gives a CakeML program what it needs to do it (MACHINE.md section 15).
+- `demo.sh` raced at its start until 1 December: a press injected before the compositor had attached its
+  residents is not delivered (with the C transport and with the Rust one). It now settles after `fresh`.
 - Liveness: that every vat eventually consumes its marker (needed for the capture to finish) is not proved.
 - Epochs, cursors and colours are bytes: after 255 rebindings a surface refuses every update; 255 captures
   exhaust the colours; the cursor wraps after 2^24 updates.

@@ -1,7 +1,7 @@
 # Kill and resume: what was run
 
 The program is `vat_prog` in `deep/hol/vat/vatProgScript.sml`: the journaling input shim and an event loop
-whose state is a closure. Its only contact with the world is four FFI calls, implemented in `vat_ffi.c`
+whose state is a closure. Its only contact with the world is four FFI calls, implemented in `machine/` (Rust; in `vat_ffi.c` when this was recorded)
 (about 100 lines of C, trusted). Nothing else is outside CakeML.
 
 - `vat.x64.S`, `vat.arm8.S`: the verified compiler's output for the two targets, produced inside HOL (see
@@ -133,7 +133,7 @@ Still assumed, as in upstream's own x64 examples:
 - `installed vat_x64_code cbspace vat_x64_data data_sp … mc … ms`: the assembler, linker and OS loader put
   these bytes in memory and start the machine in a state satisfying CakeML's entry conditions, and
   `is_x64_machine_config mc`: the hardware is the modelled ISA.
-- `vat_ffi.c` behaves as the FFI oracle the theorems quantify over: it changes only the array it is given,
+- The `vat` link of `machine/` (then `vat_ffi.c`) behaves as the FFI oracle the theorems quantify over: it changes only the array it is given,
   keeps its length, and (for the journal) has the single-cursor behaviour described at the top of the file.
 - (No longer assumed.) `safe_itree P (itree_semantics vat_prog)` for every `P` is `vat_prog_safe`
   (`hol/safe/vatSafe`), derived from the inferencer's success above through inference soundness, type
