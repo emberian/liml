@@ -5,7 +5,10 @@
 
 -- A note made by the opener holds the code of a handler; Command-Return installs its text into the
 -- resident it came from (`into`), and what the kernel answers is shown under the text.
-object note (clip : ref Clipboard, initial : str, inst : (ref Installer) option, into : (ref Meta) option) : View = {
+-- A note with a store and a name keeps its text there when told (Command-S): an effect on the world,
+-- which a branch holds at its gate.
+object note (clip : ref Clipboard, initial : str, inst : (ref Installer) option, into : (ref Meta) option,
+             disk : (ref Port) option, name : str) : View = {
   state said  : str list = []
   state text  : str = initial
   state caret : int = 0
@@ -75,6 +78,11 @@ object note (clip : ref Clipboard, initial : str, inst : (ref Installer) option,
                (let r = ask i.install (m, text) in
                   (said := (case r of [] => ["installed: the resident is running this now"] | x :: y => r); draw ()))
            | x => ())
+        else if prim band (mods, 8) <> 0 andalso ch = 115 then
+          (case disk of
+             Some d => (tell d.cmd (prim bytes ([2, 0, 0, 0, 0, size name]) ^ name ^ text);
+                        said := ["told the store to keep this as " ^ name]; draw ())
+           | None => ())
         else if prim band (mods, 8) <> 0 then
           (if ch = 99 then tell self.command ("copy") else if ch = 120 then tell self.command ("cut")
            else if ch = 118 then tell self.command ("paste") else if ch = 97 then tell self.command ("all") else ())

@@ -27,9 +27,10 @@ object counter (keeper : ref Keeper) : View = {
         if ly >= 40 andalso ly < 62 andalso lx < 190 then
           (let a = if lx < 98 then Add else Reset in
              (said := "asking the keeper"; show ();
-              (case ask keeper.may (a) of
-                 Yes => (n := (case a of Add => n + 1 | Reset => 0); said := "")
-               | No  => said := "the keeper said no");
+              ((case ask keeper.may (a) of
+                  Yes => (n := (case a of Add => n + 1 | Reset => 0); said := "")
+                | No  => said := "the keeper said no")
+               handle Refused r => said := "the keeper cannot be asked: " ^ prim show (r));
               show ()))
         else ()
     | x => ()
@@ -74,14 +75,14 @@ object desk (sys : ref Port, screen : ref Port, clock : ref Port, sound : ref Po
         (let comp = new compositor (screen, 1024, 768) in
          let root = (restrict comp.it to Surface tag 0).it in
          let c = new clipboard () in
-         let sh = new shell (root, sound, ctl, 1024, 768) in
+         let sh = new shell (root, sound, sys, ctl, 1024, 768) in
          let wm = sh.it in
          let back = ask root.make (0, 0, rect (1024, 768), wm) in
-         let op = new opener (ctl, c.it) in
+         let op = new opener (ctl, c.it, sys) in
          let g = new gate (ctl, 1024) in
          let fs = new face (sh.meta, 8) in
          let fc = new face (comp.meta, 8) in
-         let n1 = new note (c.it, "Nothing here is furniture.\n\nPress a corner: the thing turns over and you are\nlooking at the resident. Press a verb to read its\ncode; press the code to edit it, Command-Return\ninstalls it while the resident runs.\nCommand-M keeps this moment.\n", None, None) in
+         let n1 = new note (c.it, "Nothing here is furniture.\n\nPress a corner: the thing turns over and you are\nlooking at the resident. Press a verb to read its\ncode; press the code to edit it, Command-Return\ninstalls it while the resident runs.\nCommand-M keeps this moment; Command-F forks.\nCommand-S keeps this text in the store.\n", None, None, Some store, "ReadMe") in
            (inp := Some comp.it;
             tell wm.opener (op.it); tell wm.gate (g.it);
             ask wm.window ("Gate", "gate 0", 0, 705, 1024, 63, g.it, g.meta, ctl);
@@ -94,7 +95,8 @@ object desk (sys : ref Port, screen : ref Port, clock : ref Port, sound : ref Po
                Err es => ()
              | Ok kc =>
                  (let k = spawn kc () in
-                  let ct = new counter ((k.it :> ref Keeper)) in
+                  let kk = restrict (k.it :> ref Keeper) to Keeper tag 1 in
+                  let ct = new counter (kk.it) in
                   let kv = (case prim ref_parts (k.ctl) of (v, f, i) => v) in
                     (ask wm.window ("Counter", "counter 0", 360, 34, 610, 246, ct.it, ct.meta, ctl);
                      ask wm.window ("Keeper", "keeper " ^ kv, 20, 224, 330, 266, k.it, k.meta, k.ctl); ())));

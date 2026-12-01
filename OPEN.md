@@ -547,3 +547,14 @@ Linux and x86-64; write the HOL oracle definitions of MACHINE.md as a theory and
 transport hypotheses against them; the cut as a CakeML program on the store device (T-CUT). Not done by
 anyone: the 414 Python files' replacements, the gates in ML.
 
+
+## O33. The living desktop: what is left (peer `join`, 2026-12-01)
+
+`desk/run.sh` gives the desktop in a window with real backs, a second vat, code upgraded on a back and
+kill -9 resume (desk/README.md, "LIVE"). Open: (a) scrub-to-past, moments, forks with viewports, keep and
+drop, envelopes at the gate are written in `desk/res/living.res` and wait for the kernel changes `meta`
+agreed (views pass in a branch; early records kept; `Ctl.revoke`; `Ctl.held` with destinations): rebuild,
+then test each with `resboot sim` and under `g3 run`; (b) cutting a wire; (c) resume on a second machine;
+(d) a fork's process is never retired if its answer does not come; (e) no fault test for system ops 2, 3
+(VIEWPORT, RETIRE) or for the launcher's restart of a vat whose console changes; (f) replaying a long
+journal at start is linear in its length (no snapshot base for vat 0).

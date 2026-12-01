@@ -27,6 +27,61 @@ values on the backs are written into the scene, not read from a running machine.
 sorted and printed; its print waits at its gate. Keeping one is undo of the other. Each branch is one
 surface, and the compositor's tree clips a whole desktop to it.*
 
+## LIVE (2026-12-01): one command, and exactly what is real
+
+    desk/run.sh                 # a 1024x768 window; close it to stop; run again to resume from the journals
+    desk/run.sh DIR new         # a fresh machine directory
+    desk/res/check.sh           # the residents through the Res type checker (0 refused)
+
+(If `res/hol` is mid-edit in the shared tree and does not derive, build `res` and `resboot` from a clean
+checkout and pass `RES_BUILD=<dir holding them>`.)
+
+**Real, run on arm64 macOS** (the Res vat `res/build/res` under `g3 run`, residents of `desk/res` installed
+by an Install frame, `desk_prim` wired through `resExt`):
+
+- Mouse and keyboard drive it: drag a bar, resize at the lower right, press a corner to turn a surface
+  over, type in a note. Seats 1 to 3 (`g3 seat DIR SEAT KIND X Y CODE CH`) each have their own pointer,
+  drawn by the shell, and their own held gesture: this is also how an agent takes part.
+- Every back is read from the kernel when drawn: `Meta.state`, `Meta.source` (verbs and code),
+  `Meta.pending` (strands), the references in the state with liveness from `Ctl.facets` of the vat that
+  holds each facet, `Ctl.history`/`Ctl.record` (the strip and the record line, decoded by `prim
+  rec_text`), and theorem status from the image's own table (`prim theorems`). The only thing written by
+  hand is which theorem names go with which class (`about`, a field of the opener, visible on its back).
+- The opener opens the compositor, the shell, the gate and itself.
+- The Keeper is a vat of its own, spawned from the installed program. The Counter's request to it is a
+  strand on the Counter's back until a person presses Yes or No on the Keeper.
+- Code edited on a back: press a verb, press its code, edit, Command-Return. `Meta.install` upgrades the
+  running resident. Run through in `resSim` with recorded input: the Keeper upgraded to answer `By 2`;
+  the Counter's strand shown `parked By 2`; its upgrade refused with `event#1 is waiting and has no case
+  for By`; accepted with the arm, the parked reply delivered (n = 3).
+- kill -9 of the console vat in the middle of a drag: the launcher restarts it, the journal is replayed,
+  the screen is rebuilt, and the drag continues (the window stays in the hand until the next press).
+  Done on this machine with seat 1; not done on a second machine.
+
+**Written, type-checked, NOT working yet** (they need the kernel changes peer `meta` has agreed to land:
+views pass in a branch, records reaching a fork before go_live are kept, `Ctl.revoke`, `Ctl.held` with
+destinations):
+
+- Letting go of a journal strip asks the past (`Ctl.fork_at`, the fork's own `Meta.state`, then RETIRE).
+  On today's kernel the question is not answered: the back says "asking the past..." and stays so, and a
+  fork process is left running. Until then the strip shows the real record under the knob, with the
+  state of NOW, and says so.
+- Command-M keeps a moment (a card: a record count). Command-F forks; pressing a moment forks as it was
+  then; the fork is given a viewport (system port op 2, in `machine/`). On today's kernel the fork holds
+  its video, so its window stays black. Command-K (keep the branch), pressing a branch card (drop it) and
+  the gate's envelopes are untested for the same reason.
+- Command-S in Read Me tells the store to keep the text (works in the trunk; held-at-the-gate untested).
+
+**Not written**: pulling a wire off (needs `Ctl.revoke`); wires drawn between surfaces; resume on another
+machine (ask `netstore`); a clock in the trunk bar.
+
+**Found in the checker**: `solve_defer` settles deferred sends in one pass, latest first, so a send to the
+result of a not-yet-typed projection is refused though typable. The residents were restructured around
+it (window records reached through `get`); `meta` is changing `settle` to oldest-first to a fixpoint.
+Everything else the checker refused was the residents' fault: they were written against Meta and Ctl
+interfaces that do not exist, restricted surfaces with a tag (which replaces the surface's number), and
+read input bytes at the wrong offsets.
+
 ## What each thing on screen is
 
 | On screen | Is | Look (`hol/lvLookScript.sml`) | Resident (`res/`) |
