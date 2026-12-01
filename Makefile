@@ -1,4 +1,6 @@
-PYTHON ?= python3
+# The first run's Python (examples, runtime, tests, gates) moved to attic/python on 2026-11-30: no Python in this
+# project (OPEN.md O32). Targets that ran it stop with that message until ML versions exist.
+PYTHON = @echo 'this target ran Python, which moved to attic/python (OPEN.md O32); it awaits an ML version' >&2; false \#
 HOLMAKE ?= $(if $(HOLDIR),$(HOLDIR)/bin/Holmake,Holmake)
 HOL ?= $(if $(HOLDIR),$(HOLDIR)/bin/hol,hol)
 HOL_HEAP_MB ?= 5120

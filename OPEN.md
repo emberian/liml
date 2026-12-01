@@ -53,7 +53,17 @@ Status: open
 
 The normalizer (`cubical/PureLambda*`) is for simply typed terms. `cubical/GenerativeNormalCheck.agda`
 decides typing only for terms already in normal form, in a system where a type can mention a term in one
-constructor. `cubical/ReflectedCalculus.agda` is a dependent syntax with no normalizer. Closing this means:
+constructor. `cubical/ReflectedCalculus.agda` is a dependent syntax with no normalizer. On 2026-11-30 every Python file was moved, unedited, to `attic/python/` at its old path (413 files). What stopped
+working as a result, until ML versions exist: the Makefile targets that ran it (`demo` and the other first-run
+example targets, `test`, `differential`, `check-assembly`, and the gates `static-gates` and `mutation`, including
+the document checks that enforce this file's format); the first-run worker launchers under `cake/` and
+`cake/compile-native.sh`; and the scripted parts of `deep/display/demo.sh`, `deep/living/demo.sh`,
+`deep/living/eval/demo.sh`, `deep/fork/demo.sh` (and the interactive fork front end, which was `fork.py`),
+`deep/vat/demo.sh` and `deep/screenshot/board/board.sh`, which used Python to drive a terminal or compare
+output. Running the display, living display and board by hand (`build.sh`, `living.sh`, the binaries) does not
+use Python. The HOL and Agda builds do not use it.
+
+Closing this means:
 one syntax with decidable equality, dependent functions and pairs, a proof that every well-typed term has a
 normal form, and decidable conversion and type checking for arbitrary terms. It should be done in HOL4 so
 that the checker can run in the vat (first step: no universe, where the logical relation is definable by
@@ -516,8 +526,7 @@ ends `deep/fork/fork.py`, `deep/display` and `deep/screenshot` helpers), and ten
 `vat_ffi.c`, `board_ffi.c`, `display_ffi.c`, `ws_ffi.c`, `evat_ffi.c`, `replay_ffi.c`, two `basis_ffi.c`, and the
 tools `living_tool.c`, `board_tool.c`).
 
-Closing this means: the first-run Python runtime, examples and tests are deleted or moved to the attic once
-nothing live depends on them; the demo front ends and the cut, fork and capture tools are residents or CakeML
+Closing this means: the demo front ends and the cut, fork and capture tools are residents or CakeML
 programs; the FFI shims are Rust; the repository's own gates (`scripts/`) are ML. The authoring prototype
 removed from `design/proto` is redone in ML on the display.
 
