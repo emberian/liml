@@ -1,0 +1,25 @@
+(* Checks that can fail, run on the derived definitions: a small scene drawn as characters; the hit test
+   at six points; a window moved by two pixels redrawn by damage against a full redraw, pixel by pixel. *)
+val win = Node 2 5 3 (RRect 0 0 30 12 3)
+            [(Rect 0 0 30 12, (Solid 1, Copy)), (frame_rrect 0 0 30 12 3 1, (Solid 2, Copy)),
+             (Oval 4 3 16 10, (Solid 3, Copy)), (line_poly 18 2 27 10 1 1, (Solid 4, Copy))]
+            (Node 3 20 6 (Rect 0 0 20 4) [(Rect 0 0 20 4, (Solid 5, Copy))] Leaf Leaf) Leaf;
+val tree = Node 1 0 0 (Rect 0 0 60 20) [(Rect 0 0 60 20, (Pat [[True,False],[False,True]] 6 0 0 0, Copy))] win Leaf;
+val spans = compose 60 20 0 tree;
+val fb = spans_app spans (fn px => fn py => 9);
+fun ch c = String.str (String.sub " #*o/=.??X" c);
+fun rowstr y x = if x >= 62 then "\n" else ch (fb x y) ^ rowstr y (x + 1);
+fun rows y = if y >= 21 then () else (print (rowstr y 0); rows (y + 1));
+val _ = rows 0;
+val _ = print (Int.toString (List.length spans) ^ " spans\n");
+fun hs x y = case hit tree x y of None => "-" | Some (i, (lx, ly)) => Int.toString i;
+val _ = print (hs 1 1 ^ hs 10 5 ^ hs 30 10 ^ hs 5 3 ^ hs 44 10 ^ hs 70 3 ^ "\n");
+(* damage: move the window by 2 *)
+val old = screen_layers 60 20 tree;
+val tree2 = Node 1 0 0 (Rect 0 0 60 20) [(Rect 0 0 60 20, (Pat [[True,False],[False,True]] 6 0 0 0, Copy))]
+   (case win of Node i ox oy sh pic k n => Node i (ox + 2) oy sh pic k n | Leaf => Leaf) Leaf;
+val (ls2, ss2) = cstep 60 20 0 old tree2;
+val fb2 = spans_app ss2 fb;
+val fbfull = spans_app (compose 60 20 0 tree2) (fn px => fn py => 9);
+fun same y x = if y >= 20 then True else if x >= 60 then same (y + 1) 0 else fb2 x y = fbfull x y andalso same y (x + 1);
+val _ = print ("damage redraw = full redraw: " ^ (if same 0 0 then "yes" else "NO") ^ "; spans " ^ Int.toString (List.length ss2) ^ " vs " ^ Int.toString (List.length (compose 60 20 0 tree2)) ^ "\n");
