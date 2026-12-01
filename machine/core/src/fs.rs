@@ -439,11 +439,25 @@ impl MemFs {
             // each name change not yet synced happened or did not
             let all: BTreeSet<String> = m.names.keys().chain(m.durable_names.keys()).cloned().collect();
             names = BTreeMap::new();
+            let (mut kept_old, mut took_new) = (vec![], BTreeSet::new());
             for k in all {
                 let (v, d) = (m.names.get(&k), m.durable_names.get(&k));
-                let pick = if v == d || rng.chance(1, 2) { v } else { d };
-                if let Some(&i) = pick {
-                    names.insert(k, i);
+                let new = v == d || rng.chance(1, 2);
+                if let Some(&i) = if new { v } else { d } {
+                    names.insert(k.clone(), i);
+                    if v != d {
+                        if new {
+                            took_new.insert(i);
+                        } else if v.is_none() {
+                            kept_old.push((k, i));
+                        }
+                    }
+                }
+            }
+            // a rename is one change: its old name does not survive beside its new one
+            for (k, i) in kept_old {
+                if took_new.contains(&i) {
+                    names.remove(&k);
                 }
             }
         } else {

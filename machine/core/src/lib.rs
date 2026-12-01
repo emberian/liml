@@ -3,6 +3,12 @@
 //! the state machine design/MACHINE.md states as the device's contract.
 pub mod codec;
 pub mod cut;
+pub mod events;
 pub mod fs;
 pub mod legacy;
+pub mod log;
 pub mod oracle;
+pub mod sound;
+pub mod store;
+pub mod video;
+pub mod wide;
