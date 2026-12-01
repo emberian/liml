@@ -29,3 +29,7 @@ path = "src/bin/g3probe.rs"
 [[bin]]
 name = "g3light"
 path = "src/bin/g3light.rs"
+
+[[bin]]
+name = "g3wire"
+path = "src/bin/g3wire.rs"

@@ -1,0 +1,49 @@
+(* pp: a vat for the two-machine tests.  A message is text, "TTL OTHER padding", addressed to
+   this vat.  With TTL above 0 the vat sends "TTL-1 ME padding'" to vat OTHER, and a line to
+   the outside world.  Two of them on two machines pass a message back and forth; every hop
+   crosses the wire.  The loop is host_prog's (journal first, then live), as res/run/host_g3.cml. *)
+
+val g3buf = Word8Array.array 65536 (Word8.fromInt 0);
+val g3none = Word8Array.array 0 (Word8.fromInt 0);
+fun g3len () =
+  Word8.toInt (Word8Array.sub g3buf 1) + 256 * (Word8.toInt (Word8Array.sub g3buf 2) +
+  256 * (Word8.toInt (Word8Array.sub g3buf 3) + 256 * Word8.toInt (Word8Array.sub g3buf 4)));
+fun g3rec () = Word8Array.substring g3buf 5 (g3len ());
+val replaying = Ref True;
+fun next () =
+  if !replaying then
+    (#(g3jget) "" g3buf;
+     if Word8.toInt (Word8Array.sub g3buf 0) = 1 then g3rec () else (replaying := False; next ()))
+  else
+    (#(g3recv) "" g3buf;
+     if Word8.toInt (Word8Array.sub g3buf 0) = 1 then let val r = g3rec () in #(g3jput) r g3none; r end
+     else next ());
+
+fun digits cs = case cs of [] => ([], []) | c :: r =>
+  if is_digit c then (case digits r of (a, b) => (c :: a, b)) else ([], cs);
+fun pad n c = if n <= 0 then [] else c :: pad (n - 1) c;
+
+fun turn r =
+  case dec_delivery (String.explode r) of
+    None => ()
+  | Some (u, (i, frame)) =>
+      (case dec_vid frame of
+         Some ([me], body) =>
+           (case digits body of
+              (t, sp :: rest) =>
+                (case digits rest of
+                   (ot, more) =>
+                     let val ttl = digs_num 0 t
+                         val other = digs_num 0 ot
+                     in
+                       if ttl > 0 andalso not (List.null t) then
+                         (#(g3emit) (String.implode (enc_vid [other] @ String.explode (Int.toString (ttl - 1) ^ " " ^ Int.toString me ^ " ") @
+                                                     pad ((ttl * 37) mod 1900) (Char.chr (97 + ttl mod 26)))) g3none;
+                          #(g3emit) (String.implode (enc_vid [] @ String.explode ("hop " ^ Int.toString ttl))) g3none)
+                       else ()
+                     end)
+            | _ => ())
+       | _ => ());
+
+fun loop () = (turn (next ()); loop ());
+val _ = loop ();

@@ -1,0 +1,298 @@
+(* nstest: the decisions of netstore/hol with no machine under them.  Hand-written, not derived;
+   it decides nothing that runs elsewhere: it is a model of the devices (logs, store, network)
+   as design/MACHINE.md states their contracts, a wire that misbehaves, and the checks.
+
+     1  SHA-256 against the standard vectors
+     2  segments: encode, decode, the chain of names; a changed record is refused
+     3  cuts: a consistent cut passes; a missing frame, a changed frame, a frame consumed twice
+        and a wrong head are each named
+     4  three replicators, A and B never able to hear each other, a wire that loses, repeats
+        and reorders, processes killed: every log arrives everywhere, with one head, and the
+        sealed segments in every store are the log
+     5  tooth: two writers of one log; every holder that sees both freezes it as forked
+     6  tooth: a wire that changes bytes (what the key of MACHINE.md section 10 excludes):
+        no replica ends both different from its source and not marked *)
+
+fun say s = TextIO.print (s ^ "\n");
+val failed = Ref 0;
+fun check name ok = (if ok then () else failed := !failed + 1; say ((if ok then "  ok    " else "  FAIL  ") ^ name));
+
+val seed = Ref 1;
+fun rnd n = (seed := (!seed * 1103515245 + 12345) mod 2147483648; (!seed div 65536) mod n);
+fun rbytes n = if n <= 0 then [] else Char.chr (rnd 256) :: rbytes (n - 1);
+fun lookup k l = case l of [] => None | (a, b) :: r => if a = k then Some b else lookup k r;
+fun hex cs = String.implode (hex_of cs);
+
+(* ---- 1 ---- *)
+val _ = say "1 sha256";
+val _ = check "empty" (hex (sha256 []) = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+val _ = check "abc" (hex (sha256 (String.explode "abc")) = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+val _ = check "two blocks"
+  (hex (sha256 (String.explode "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")) =
+   "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+fun rep n c = if n = 0 then [] else c :: rep (n - 1) c;
+val _ = check "a thousand a (lengths around the padding)"
+  (hex (sha256 (rep 1000 #"a")) = "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+
+(* ---- 2 ---- *)
+val _ = say "2 segments";
+val lg = (0, [0, 3]);
+val es1 = [String.explode "one", [], rbytes 300];
+val es2 = [rbytes 5, String.explode "five"];
+val g1 = Mk_seg lg 0 (genesis lg) [] es1;
+val g2 = Mk_seg lg 3 (seg_head g1) (seg_name g1) es2;
+val _ = check "decode (encode g) = g" (dec_seg (enc_seg g2) = Some g2 andalso dec_seg (enc_seg g1) = Some g1);
+val _ = check "a run from the genesis is accepted" (segs_ok lg 5 (chain (genesis lg) (es1 @ es2)) [g2, g1]);
+val g1bad = Mk_seg lg 0 (genesis lg) [] [String.explode "one", [Char.chr 1], List.nth es1 2];
+val _ = check "tooth: a changed record breaks the chain" (not (segs_ok lg 5 (chain (genesis lg) (es1 @ es2)) [g2, g1bad]));
+val _ = check "tooth: a segment left out" (not (segs_ok lg 5 (chain (genesis lg) (es1 @ es2)) [g2]));
+val _ = check "tooth: another log's segment" (not (segs_ok (1, [0, 3]) 3 (seg_head g1) [g1]));
+val _ = check "trailing bytes are not a segment" (dec_seg (enc_seg g1 @ [#"x"]) = None);
+
+(* ---- 3 ---- *)
+val _ = say "3 cuts";
+fun frame dest body = enc_vid dest @ String.explode body;
+fun delivery u i f = Char.chr 1 :: (enc_vid u @ enc_num i @ f);
+val outA = [frame [1] "a0 to b", frame [] "a1 to the world", frame [1] "a2 to b"];
+val outB = [frame [0] "b0 to a"];
+val jA = [delivery [] 0 (frame [0] "click"), delivery [1] 0 (List.nth outB 0)];
+val jB = [delivery [0] 0 (List.nth outA 0), String.explode "\002device", delivery [0] 2 (List.nth outA 2)];
+fun cutv v j out = Mk_cutv v j (chain (genesis (0, v)) j) out (chain (genesis (1, v)) out);
+val good = [cutv [0] jA outA, cutv [1] jB outB];
+val _ = check "a consistent cut has no fault" (cut_ok good);
+val _ = check "an earlier consistent cut" (cut_ok [cutv [0] (h_TAKE 1 jA) (h_TAKE 1 outA), cutv [1] (h_TAKE 1 jB) []]);
+val _ = check "tooth: B consumed a frame A's prefix has not sent"
+  (cut_faults [cutv [0] jA (h_TAKE 2 outA), cutv [1] jB outB] = [Unsent [1] [0] 2]);
+val outA2 = [frame [1] "a0 to B", List.nth outA 1, List.nth outA 2];
+val _ = check "tooth: the frame in the spool is not the one consumed"
+  (cut_faults [cutv [0] jA outA2, cutv [1] jB outB] = [Altered [1] [0] 0]);
+val _ = check "tooth: consumed twice"
+  (cut_faults [cutv [0] jA outA, cutv [1] (jB @ [List.nth jB 0]) outB] = [Twice [1] [0] 0]);
+val _ = check "tooth: a head that is not the records' head"
+  (cut_faults [Mk_cutv [0] jA (chain (genesis (0, [0])) (h_TAKE 1 jA)) outA (chain (genesis (1, [0])) outA), cutv [1] jB outB]
+   = [BadHead [0] 0]);
+val _ = check "tooth: a sender outside the cut" (cut_faults [cutv [1] jB outB] = [Outside [1] [0], Outside [1] [0]]);
+val _ = check "tooth: a frame addressed to someone else"
+  (cut_faults [cutv [0] jA outA, cutv [1] [delivery [0] 1 (List.nth outA 1)] outB] = [NotFor [1] [0] 1]);
+
+(* ---- the devices, as their contracts ---- *)
+
+(* station, logs, store, replicator state, event queue *)
+datatype mach = Mach (char list) (((int * int list) * (bool * char list list)) list ref)
+                     ((char list * char list) list ref) (ns ref) (char list list ref);
+
+val wire = Ref ([] : (char list * (char list * char list)) list);   (* src, (dst, payload) *)
+
+fun station n = [Char.chr 2, Char.chr 0, Char.chr 0, Char.chr 0, Char.chr 0, Char.chr n];
+fun mach n = Mach (station n) (Ref []) (Ref []) (Ref ns0) (Ref []);
+fun m_logs m = case m of Mach st logs store state q => logs;
+fun m_store m = case m of Mach st logs store state q => store;
+fun m_state m = case m of Mach st logs store state q => state;
+fun push m e = case m of Mach st logs store state q => q := !q @ [e];
+(* a start: the state is gone, the answers on their way are gone, the devices are as they were *)
+fun boot m = case m of Mach st logs store state q =>
+  (state := ns0; q := [[Char.chr 0, Char.chr 1] @ rep 20 (Char.chr 0) @ st]);
+fun beat m = push m [Char.chr 3, Char.chr 2];
+fun write m l e = case m of Mach st logs store state q =>
+  logs := aupd l (True, (case lookup l (!logs) of Some (b, es) => es | None => []) @ [e]) (!logs);
+fun entries m l = case lookup l (! (m_logs m)) of Some (b, es) => es | None => [];
+
+fun exec m c = case m of Mach st logs store state q =>
+  case c of
+    p :: oc :: r =>
+      let val port = Char.ord p
+          val opn = Char.ord oc
+          val req = h_TAKE 4 r
+      in
+        if port = 7 then
+          (* the wire holds 120 frames; a frame that finds it full pushes the oldest out (a loss) *)
+          wire := (if List.length (!wire) >= 120 then List.tl (!wire) else !wire) @ [(st, (h_TAKE 6 r, h_DROP 6 r))]
+        else if port = 10 andalso opn = 4 then
+          q := !q @ [[p, oc] @ req @ [Char.chr 0] @
+                     List.concat (List.map (fn ((k, v), (loc, es)) =>
+                       [Char.chr k, Char.chr (if loc then 1 else 0)] @ enc_vid v @ enc_num (List.length es)) (!logs))]
+        else if port = 10 then
+          (case dec_lid (h_DROP 4 r) of
+             None => ()
+           | Some (l, r1) =>
+               (case dec_num r1 of
+                  None => ()
+                | Some (i, body) =>
+                    let val (loc, es) = (case lookup l (!logs) of Some x => x | None => (False, []))
+                        val n = List.length es
+                    in
+                      if opn = 2 then
+                        q := !q @ [[p, oc] @ req @ (if i < n then Char.chr 0 :: List.nth es i else [Char.chr 3])]
+                      else
+                        let val stt = if loc then 6 else if i > n then 3
+                                      else if i < n then (if List.nth es i = body then 1 else 2) else 0
+                        in (if stt = 0 then logs := aupd l (False, es @ [body]) (!logs) else ());
+                           q := !q @ [[p, oc] @ req @ [Char.chr stt]]
+                        end
+                    end))
+        else if port = 5 then
+          let val nl = Char.ord (List.nth r 4)
+              val name = h_TAKE nl (h_DROP 5 r)
+              val body = h_DROP (5 + nl) r
+              fun done s = q := !q @ [[p, Char.chr 1] @ req @ [Char.chr s]]
+          in
+            if opn = 1 then
+              (case lookup name (!store) of
+                 None => (store := (name, body) :: !store; done 0)
+               | Some old => done (if old = body then 1 else 2))
+            else if opn = 2 then (store := aupd name body (!store); done 0)
+            else if opn = 3 then
+              (case lookup name (!store) of
+                 None => q := !q @ [[p, Char.chr 2] @ req @ [Char.chr 3] @ le_bytes 4 0]
+               | Some v => q := !q @ [[p, Char.chr 2] @ req @ [Char.chr 0] @ le_bytes 4 (List.length v) @ v])
+            else ()
+          end
+        else ()
+      end
+  | _ => ();
+
+fun step m = case m of Mach st logs store state q =>
+  (case !q of
+     [] => False
+   | e :: r => (q := r;
+                (case ns_step (!state) e of (s2, cmds) => (state := s2; List.app (exec m) cmds));
+                True));
+fun drain m = if step m then drain m else ();
+
+fun remove_nth l n = case l of [] => [] | x :: r => if n = 0 then r else x :: remove_nth r (n - 1);
+fun flip cs n = case cs of [] => [] | c :: r =>
+  if n = 0 then Char.chr ((Char.ord c + 1 + rnd 255) mod 256) :: r else c :: flip r (n - 1);
+
+(* one frame of the wire, picked anywhere in it: delivered, lost, or delivered and kept.
+   cut a b: a frame from a to b is never delivered.  bend: bytes may change on the way. *)
+fun carry machines cut faults bend =
+  case !wire of
+    [] => ()
+  | w =>
+      let val i = rnd (List.length w)
+          val (src, (dst, payload0)) = List.nth w i
+          val f = if faults then rnd 10 else 9
+          val payload = if bend andalso rnd 4 = 0 andalso List.length payload0 > 2
+                        then flip payload0 (2 + rnd (List.length payload0 - 2)) else payload0
+      in
+        (if f = 2 then () else wire := remove_nth w i);
+        (if f < 2 then ()
+         else List.app (fn m => case m of Mach st logs store state q =>
+                if st <> src andalso (dst = st orelse dst = everyone) andalso not (cut src st) then
+                  push m ([Char.chr 7, Char.chr 1] @ src @ dst @ payload)
+                else ()) machines)
+      end;
+
+fun times n f = if n = 0 then () else (f (); times (n - 1) f);
+
+(* the sealed segments of log l in m's store, newest first, and where they end *)
+fun sealed m l =
+  case lookup (cell_name l) (! (m_store m)) of
+    None => (0, (genesis l, []))
+  | Some c =>
+      (case dec_cell c of
+         None => (0, ([], []))
+       | Some (n, (h, sg)) =>
+           let fun walk name = if name = [] then [] else
+                 (case lookup (seg_cell name) (! (m_store m)) of
+                    None => []
+                  | Some b => (case dec_seg b of None => [] | Some g => g :: walk (seg_gprev g)))
+           in (n, (h, walk sg)) end);
+
+fun sealed_ok m l =
+  let val (n, (h, gs)) = sealed m l in
+    segs_ok l n h gs andalso
+    List.concat (List.map seg_gents (List.rev gs)) = h_TAKE n (entries m l)
+  end;
+
+fun log_of m l = find_log l (ns_nlogs (! (m_state m)));
+fun is_forked m l = case log_of m l of Some x => nlog_lst x = 2 | None => False;
+fun head_of m l = case log_of m l of Some x => (nlog_lcount x, nlog_lhead x) | None => (0, []);
+
+(* ---- 4 ---- *)
+val _ = say "4 three replicators; A and B cannot hear each other; loss, repeats, reordering, kills";
+fun run4 sd =
+  let val _ = (seed := sd; wire := [])
+      val (a, b, c) = (mach 1, mach 2, mach 3)
+      val ms = [a, b, c]
+      val cut = fn s => fn d => (s = station 1 andalso d = station 2) orelse (s = station 2 andalso d = station 1)
+      val _ = List.app boot ms
+      val mine = [(a, (0, [0])), (a, (1, [0])), (b, (0, [1])), (b, (1, [1])), (c, (1, [2, 5]))]
+      fun act () =
+        let val r = rnd 100 in
+          if r < 12 then
+            (let val (m, l) = List.nth mine (rnd 5)
+                 val size = (case rnd 12 of 0 => 0 | 1 => 2500 + rnd 2500 | 2 => 1100 | _ => rnd 200)
+             in write m l (rbytes size) end)
+          else if r < 30 then beat (List.nth ms (rnd 3))
+          else if r < 60 then (step (List.nth ms (rnd 3)); ())
+          else if r < 98 then carry ms cut True False
+          else boot (List.nth ms (rnd 3))
+        end
+      val _ = times 6000 act
+      (* the faults stop; the partition stays *)
+      val _ = times 400 (fn () => (List.app beat ms; List.app drain ms; times 60 (fn () => (carry ms cut False False; List.app drain ms))))
+      val all_there = List.all (fn (m, l) => List.all (fn x => entries x l = entries m l) ms) mine
+      val one_head = List.all (fn (m, l) => List.all (fn x => head_of x l = (List.length (entries m l), chain (genesis l) (entries m l))) ms) mine
+      val segs = List.all (fn (m, l) => List.all (fn x => sealed_ok x l) ms) mine
+      val none_forked = List.all (fn (m, l) => List.all (fn x => not (is_forked x l)) ms) mine
+      val total = List.foldl (fn (m, l) => fn n => n + List.length (entries m l)) 0 mine
+      val sealed_n = List.foldl (fn (m, l) => fn n => n + (case sealed b l of (k, x) => k)) 0 mine
+  in
+    (if all_there andalso one_head andalso segs andalso none_forked andalso sealed_n > 0 then ()
+     else (failed := !failed + 1;
+           say ("  FAIL  seed " ^ Int.toString sd ^ ": arrived " ^ (if all_there then "y" else "n") ^ " heads " ^
+                (if one_head then "y" else "n") ^ " segments " ^ (if segs then "y" else "n") ^
+                " unforked " ^ (if none_forked then "y" else "n") ^ " sealed at B " ^ Int.toString sealed_n)));
+    (if all_there then () else List.app (fn (m, l) => say ("    " ^ String.implode (lid_text l) ^ ": " ^ String.concat (List.map (fn x => Int.toString (List.length (entries x l)) ^ "/" ^ (case log_of x l of None => "-" | Some g => Int.toString (nlog_lst g) ^ "." ^ Int.toString (nlog_lcount g) ^ "." ^ Int.toString (nlog_lnext g) ^ "." ^ Int.toString (nlog_ldev g) ^ ".src" ^ Int.toString (nlog_lsrcn g) ^ (if nlog_lbusy g then "B" else "") ^ ".p" ^ Int.toString (List.length (nlog_lpend g))) ^ "  ") ms))) mine);
+    total
+  end;
+fun seeds f n = if n = 0 then 0 else f n + seeds f (n - 1);
+val n4 = seeds run4 10;
+val _ = say ("  ok    10 seeds, " ^ Int.toString n4 ^ " records replicated to three machines (B's copy of A's logs came through C)");
+
+fun is_some x = case x of Some y => True | None => False;
+
+(* ---- 5 ---- *)
+val _ = say "5 tooth: two writers of one log";
+fun run5 sd =
+  let val _ = (seed := sd; wire := [])
+      val (a, b, c) = (mach 1, mach 2, mach 3)
+      val ms = [a, b, c]
+      val no = fn s => fn d => False
+      val l = (1, [7])
+      val _ = List.app boot ms
+      val shared = [rbytes 10, rbytes 20, rbytes 30]
+      val _ = List.app (fn e => (write a l e; write b l e)) shared
+      val _ = (write a l (String.explode "the trunk says this"); write b l (String.explode "a restored copy says that"))
+      val _ = times 60 (fn () => (List.app beat ms; List.app drain ms; times 40 (fn () => (carry ms no False False; List.app drain ms))))
+      val got = entries c l
+  in
+    is_forked a l andalso is_forked b l andalso is_forked c l andalso
+    (got = h_TAKE (List.length got) (entries a l) orelse got = h_TAKE (List.length got) (entries b l)) andalso
+    is_some (lookup (String.explode "ns/fork/s-7") (! (m_store c)))
+  end;
+val _ = check "both writers and the third holder freeze the log as forked, with the evidence in the store; the third's copy is one writer's prefix"
+  (List.all run5 [1, 2, 3, 4, 5]);
+
+(* ---- 6 ---- *)
+val _ = say "6 tooth: a wire that changes bytes";
+fun run6 sd =
+  let val _ = (seed := sd; wire := [])
+      val (a, b) = (mach 1, mach 2)
+      val ms = [a, b]
+      val no = fn s => fn d => False
+      val l = (0, [0])
+      val _ = List.app boot ms
+      val _ = times 40 (fn () => write a l (rbytes (rnd 300)))
+      val _ = times 300 (fn () => (List.app beat ms; List.app drain ms; times 30 (fn () => (carry ms no False True; List.app drain ms))))
+      val got = entries b l
+      val clean = (got = h_TAKE (List.length got) (entries a l))
+  in (clean, is_forked b l orelse is_forked a l) end;
+val r6 = List.map run6 [1, 2, 3, 4, 5, 6, 7, 8];
+val _ = check "no replica is both different from its source and unmarked"
+  (List.all (fn (clean, marked) => clean orelse marked) r6);
+val _ = check "and the wire did do damage: some replica took changed bytes, and was marked"
+  (List.exists (fn (clean, marked) => not clean andalso marked) r6);
+
+val _ = say (if !failed = 0 then "nstest: all passed" else "nstest: " ^ Int.toString (!failed) ^ " FAILED");

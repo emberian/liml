@@ -1,0 +1,36 @@
+(* netstore: the replicator as a process of the fantasy G3 (machine/, design/MACHINE.md).
+
+     loop s = case ns_step s (next device record) of (s2, commands) => (issue each; loop s2)
+
+   Everything that decides anything is ns_step (gen/ns.cml, derived from netstore/hol).  This
+   file moves bytes: a record from g3recv in, each command out through g3cmd.  It journals
+   nothing (it never calls g3jput): what the replicator must remember is in the logs and in
+   the store, and a process that starts again reads it back.  Hand-written, not derived. *)
+
+val g3buf = Ref (Word8Array.array 65536 (Word8.fromInt 0));
+val g3one = Word8Array.array 1 (Word8.fromInt 0);
+
+fun g3len () =
+  Word8.toInt (Word8Array.sub (!g3buf) 1) + 256 * (Word8.toInt (Word8Array.sub (!g3buf) 2) +
+  256 * (Word8.toInt (Word8Array.sub (!g3buf) 3) + 256 * Word8.toInt (Word8Array.sub (!g3buf) 4)));
+
+(* status 3: the record needs a larger array; nothing was consumed *)
+fun g3next () =
+  (#(g3recv) "" (!g3buf);
+   let val st = Word8.toInt (Word8Array.sub (!g3buf) 0) in
+     if st = 1 then Word8Array.substring (!g3buf) 5 (g3len ())
+     else if st = 3 then (g3buf := Word8Array.array (5 + g3len ()) (Word8.fromInt 0); g3next ())
+     else g3next ()
+   end);
+
+fun g3do c = #(g3cmd) (String.implode c) g3one;
+
+fun g3loop s =
+  let val r = g3next () in
+    if String.size r > 0 andalso Char.ord (String.sub r 0) = 2 then
+      (case ns_step s (List.drop (String.explode r) 1) of
+         (s2, cmds) => (List.app g3do cmds; g3loop s2))
+    else g3loop s
+  end;
+
+val _ = g3loop ns0;
