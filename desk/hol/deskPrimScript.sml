@@ -145,7 +145,7 @@ End
 (* ---------- the table of prims ---------- *)
 
 Definition ext_prim_def:
-  ext_prim nm args =
+  desk_prim nm args =
     (* the compositor *)
     if nm = «frame» then
       SOME (VStr (desk_frame (ai args 0) (ai args 1) (i2n (ai args 2))
@@ -207,7 +207,7 @@ Definition ext_prim_def:
 End
 
 Definition ext_prim_ty_def:
-  ext_prim_ty nm =
+  desk_prim_ty nm =
     if nm = «frame» then SOME «(int * int * int * entry list * entry list) -> str»
     else if nm = «full» then SOME «(int * int * int * entry list) -> str»
     else if nm = «hit» then SOME «(entry list * int * int) -> (int * int * int)»

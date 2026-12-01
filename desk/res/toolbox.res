@@ -261,9 +261,8 @@ object wm (root : ref Surface, sound : ref Port, w : int, h : int, inspector : (
            else if a = 3 then
              (click 660;
               set (awin, fn x => if x.w = w andalso x.h = h - 21
-                                 then {x with x = x.zx, y = x.zy, w = x.zw, h = x.zh}
-                                 else {x with x = 0, y = 21, w = w, h = h - 21,
-                                              zx = x.x, zy = x.y, zw = x.w, zh = x.h});
+                                 then geo (x, x.zx, x.zy, x.zw, x.zh, x.kind)
+                                 else zoomed (x, 0, 21, w, h - 21));
               case get awin of Some x => (place x; resize x) | None => ())
            else if a = 4 then
              (click 330; set (awin, fn x => geo (x, x.x, x.y, x.w, x.h, if x.kind = 2 then 0 else 2));
