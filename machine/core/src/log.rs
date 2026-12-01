@@ -7,8 +7,8 @@
 //!
 //! `append` returns when the record is durable. A record is in the log entirely or not at
 //! all: whatever follows the last whole record (a cut-short append) is removed by the next
-//! writer and never shown to a reader. A record that fails its checksum with a whole
-//! record after it is damage, not a cut-short append, and the log is refused (exit 6).
+//! writer and never shown to a reader. A bad record with a whole record anywhere after it
+//! is damage, not a cut-short append, and the log is refused (exit 6).
 
 use crate::codec::{crc32, crc32_more, u32le};
 use crate::fs::{parent, Exit, File, Fs, Mode, R};
@@ -76,13 +76,10 @@ impl<F: File> Log<F> {
             count += 1;
         }
         if end < len {
-            // cut short, or damaged? a whole record after the bad one says damaged
-            let mut h = [0u8; 8];
-            if end + 8 <= len {
-                f.read_exact_at(end, &mut h).map_err(e)?;
-                let after = end + 8 + u32le(&h, 0) as u64;
-                if u32le(&h, 0) as usize <= MAX_REC && after < len && read_at(&mut f, after, len).map_err(e)?.is_some()
-                {
+            // cut short, or damaged? An append cut short leaves nothing after it; a whole
+            // record anywhere in what follows says the log was damaged in the middle.
+            for off in end + 1..len.saturating_sub(8) {
+                if read_at(&mut f, off, len).map_err(e)?.is_some() {
                     return Err(Exit::new(6, format!("{path}: record {count} is damaged")));
                 }
             }

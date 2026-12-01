@@ -52,7 +52,7 @@ pub fn tick(n: u32, missed: u16, t: u64) -> Vec<u8> {
 /// What the contract says of the queue:
 ///
 /// * events come out in the order they went in;
-/// * a pointer move that arrives while the newest queued event is a pointer move replaces it;
+/// * a pointer move that arrives while the newest queued event is a move of the same seat replaces it;
 /// * a tick that arrives while a tick is queued is counted in that tick's `missed` and not queued;
 /// * when `CAP` events are queued a new event is lost, and the next event delivered is
 ///   `SYS OVERRUN n` with the number lost since the last such report. Nothing is lost silently.
@@ -66,7 +66,8 @@ impl EventQueue {
     pub fn push(&mut self, e: Vec<u8>) {
         if e[0] == INPUT && e[1] == IN_MOVE {
             if let Some(last) = self.q.back_mut() {
-                if last[0] == INPUT && last[1] == IN_MOVE {
+                // the same seat's pointer (the top two bits of mods name the seat)
+                if last[0] == INPUT && last[1] == IN_MOVE && last[2] >> 6 == e[2] >> 6 {
                     *last = e;
                     return;
                 }

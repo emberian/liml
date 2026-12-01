@@ -70,13 +70,16 @@ fn screen_crc() -> u32 {
     crc
 }
 
-fn act(n: u32, r: &[u8]) {
+fn act(_records: u32, r: &[u8]) {
     let h = crc32(r).to_le_bytes();
     match r[0] {
         1 => {
-            let (_, _, at) = g3_core::wide::parse_delivery(r).unwrap();
+            // what is painted depends on the messages and the presses, not on how many other
+            // records (answers from devices) fell between them: a branch gets fewer of those
+            let (_, index, at) = g3_core::wide::parse_delivery(r).unwrap();
+            let n = index as u32;
             let body = &r[at + 2..]; // after the destination, a one-component path
-            if body.starts_with(b"quit") {
+            if body.starts_with(b"quit") && std::env::var_os("G3_PROBE_STAY").is_none() {
                 unsafe { g3_host::libc::_exit(0) }
             }
             // a band of eight rows: solid, then a pattern laid over it, then a blended stripe
@@ -96,6 +99,17 @@ fn act(n: u32, r: &[u8]) {
                 span(&mut c, y, 300, 1200, 4, h[3], &[0, 255, 255, 255]);
             }
             assert_eq!(cmd(&c), 0);
+            if body == b"describe" {
+                cmd(&[0, 1]);
+            }
+            // an effect: a cell named after the message, holding it (status 3 in a branch: refused)
+            let name = format!("msg/{}", n);
+            let mut p = vec![5, 1];
+            p.extend_from_slice(&n.to_le_bytes());
+            p.push(name.len() as u8);
+            p.extend_from_slice(name.as_bytes());
+            p.extend_from_slice(body);
+            cmd(&p);
             let mut f = vec![0]; // to the world
             f.extend_from_slice(&n.to_le_bytes());
             f.extend_from_slice(&screen_crc().to_le_bytes());
@@ -106,7 +120,8 @@ fn act(n: u32, r: &[u8]) {
             if kind == 1 {
                 let mut c = vec![1, 1];
                 for j in 0..16 {
-                    span(&mut c, y + j, x, x + 16, 0, 0, &[0, h[0] | 0x80, h[1], h[2]]);
+                    span(&mut c, y + j, x, x + 16, 0, 0, &[0, 255, 64 * (r[3] >> 6), 0]);
+                    // the seat picks the colour
                 }
                 cmd(&c);
                 cmd(&[4, 2, 0, 0, 0x70, 0x03, 80, 0, 200]); // voice 0, square, 880 Hz, 80 ms

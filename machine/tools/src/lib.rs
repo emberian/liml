@@ -1,5 +1,6 @@
 //! What the tools share: reading a legacy system directory (journals `j.<id>`, spool
 //! `spool/<sender>.<index>`), and the 80 by 24 terminal picture.
+pub mod font;
 pub mod term;
 
 use g3_core::legacy::{parse_spool_name, REC};

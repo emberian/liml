@@ -244,6 +244,7 @@ pub fn boot() -> (usize, usize) {
                 }
             });
         }
+        seats(&dir, sh.clone());
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for l in rx {
@@ -253,6 +254,7 @@ pub fn boot() -> (usize, usize) {
                     Line::Down(s) => (3, s, vec![]),
                 };
                 let mut e = vec![ev::SERIAL, kind];
+                let session = BOOTS.load(std::sync::atomic::Ordering::SeqCst) << 16 | (session & 0xffff);
                 e.extend_from_slice(&session.to_le_bytes());
                 e.extend_from_slice(&data);
                 sh.push(e);
@@ -270,6 +272,38 @@ pub fn boot() -> (usize, usize) {
     (heap * MB, stack * MB)
 }
 
+/// More people at one machine: seats 1 to 3 write their input to the pipe `<dir>/seat`
+/// as 13-byte records `seat, kind, mods, x u16, y u16, code u16, ch u32`. The event a program
+/// gets is the usual one with the seat in the top two bits of `mods`; seat 0 is the
+/// machine's own keyboard and pointer.
+fn seats(dir: &str, sh: Arc<Shared>) {
+    let path = format!("{dir}/seat");
+    let Ok(cpath) = std::ffi::CString::new(path.clone()) else { return };
+    unsafe { libc::mkfifo(cpath.as_ptr(), 0o600) };
+    // read and write: the pipe never reports its end when a writer leaves
+    let Ok(mut pipe) = std::fs::OpenOptions::new().read(true).write(true).open(&path) else { return };
+    std::thread::spawn(move || {
+        let mut b = [0u8; 13];
+        while std::io::Read::read_exact(&mut pipe, &mut b).is_ok() {
+            if (1..=3).contains(&b[0]) && (1..=6).contains(&b[1]) {
+                let mut st = sh.st.lock().unwrap();
+                let t = sh.now();
+                st.events.push(ev::input(
+                    b[1],
+                    (b[2] & 0x3f) | b[0] << 6,
+                    u16le(&b, 3).min(1023),
+                    u16le(&b, 5).min(767),
+                    u16le(&b, 7),
+                    u32le(&b, 9),
+                    t,
+                ));
+                drop(st);
+                sh.cv.notify_all();
+            }
+        }
+    });
+}
+
 /// The first live event: what a program needs to know after any start.
 fn boot_event(c: &mut Console) -> Vec<u8> {
     let boots = c.pram.boot().unwrap_or(c.pram.boots);
@@ -282,8 +316,81 @@ fn boot_event(c: &mut Console) -> Vec<u8> {
     e.extend_from_slice(&c.station);
     e.extend_from_slice(&1024u16.to_le_bytes());
     e.extend_from_slice(&768u16.to_le_bytes());
+    let mouse = shared().st.lock().unwrap().mouse;
+    e.push(is_branch() as u8);
+    e.extend_from_slice(&(mouse.0 as u16).to_le_bytes());
+    e.extend_from_slice(&(mouse.1 as u16).to_le_bytes());
+    e.push(0); // buttons held: none; a start ends every gesture the last one left open
     e.extend_from_slice(&c.pram.bytes);
+    BOOTS.store(boots as u32, std::sync::atomic::Ordering::SeqCst);
     e
+}
+
+static BOOTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// True if this process is a branch of a fork (`G3_BRANCH=1`): it has its own screen and
+/// sound and may ask questions, and every command that would change the world is refused.
+pub fn is_branch() -> bool {
+    std::env::var("G3_BRANCH").as_deref() == Ok("1")
+}
+
+/// What a command does to the world (design/G3.md S6).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Class {
+    /// shown or sounded for whoever is at this machine; each branch of a fork has its own
+    View,
+    /// changes something outside the image; held by a branch until it is enacted
+    Effect,
+    /// asks the world something; the answer is an event, and so an input
+    Question,
+}
+
+/// Every device operation, its class and its name. `DESCRIBE` is this table.
+pub const OPS: [(u8, u8, Class, &str); 27] = [
+    (ev::SYS, 1, Class::Question, "sys.describe"),
+    (ev::VIDEO, 1, Class::View, "video.spans"),
+    (ev::VIDEO, 2, Class::View, "video.cursor"),
+    (ev::VIDEO, 3, Class::View, "video.blit"),
+    (ev::VIDEO, 4, Class::View, "video.read"),
+    (ev::CLOCK, 1, Class::View, "clock.ticks"),
+    (ev::CLOCK, 2, Class::View, "clock.timer"),
+    (ev::CLOCK, 3, Class::Question, "clock.rtc"),
+    (ev::SOUND, 1, Class::View, "sound.pcm"),
+    (ev::SOUND, 2, Class::View, "sound.note"),
+    (ev::SOUND, 3, Class::View, "sound.samples"),
+    (ev::SOUND, 4, Class::View, "sound.input"),
+    (ev::SOUND, 5, Class::View, "sound.watermark"),
+    (ev::SOUND, 6, Class::View, "sound.flush"),
+    (ev::SOUND, 7, Class::Question, "sound.position"),
+    (ev::STORE, 1, Class::Effect, "store.put"),
+    (ev::STORE, 2, Class::Effect, "store.set"),
+    (ev::STORE, 3, Class::Question, "store.get"),
+    (ev::STORE, 4, Class::Question, "store.list"),
+    (ev::STORE, 5, Class::Effect, "store.del"),
+    (ev::PRAM, 1, Class::Effect, "pram.write"),
+    (ev::NET, 1, Class::Effect, "net.send"),
+    (ev::SERIAL, 1, Class::Effect, "serial.dial"),
+    (ev::SERIAL, 2, Class::Effect, "serial.answer"),
+    (ev::SERIAL, 3, Class::Effect, "serial.write"),
+    (ev::SERIAL, 4, Class::Effect, "serial.hangup"),
+    (ev::IR, 1, Class::Effect, "ir.beam"),
+];
+
+/// The machine's account of itself, for a program that asks: one line a fact.
+pub fn describe() -> String {
+    let mut s = String::from(
+        "machine fantasy-g3 1\nvideo 1024 768 rgb24 60hz\nsound 44100 s16 stereo voices 4\ninput seats 4 keys usb-hid\nnet mtu 1400 loses repeats reorders never-forges\nserial ordered prefix-on-hangup\nstore cells atomic durable\npram 256\n",
+    );
+    for (port, op, class, name) in OPS {
+        s.push_str(&format!("op {port} {op} {} {name}\n", format!("{class:?}").to_lowercase()));
+    }
+    s.push_str(&format!("branch {}\ndurability {:?}\n", is_branch() as u8, crate::durability()).to_lowercase());
+    s.push_str(
+        "trusted host-os files-as-synced clock audio-driver window-system udp-delivery keyed-blake3-if-keyed\n\
+         trusted this-library moves-bytes decides-nothing-about-messages\n\
+         replay video-reapplied others-discarded\nmanual design/MACHINE.md\n",
+    );
+    s
 }
 
 /// Writes a record into a reply buffer: `1, len u32, bytes`; or `3, len` if it does not fit.
@@ -365,6 +472,8 @@ pub fn emit(c: &[u8]) {
 const OK: u8 = 0;
 const NO_DEVICE: u8 = 1;
 const MALFORMED: u8 = 2;
+/// an effect asked of a branch: not performed
+const HELD: u8 = 3;
 
 fn store_cmd(c: &mut Console, op: u8, b: &[u8]) -> R<Option<Vec<u8>>> {
     // req u32, name length u8, name, then the operation's bytes
@@ -417,7 +526,23 @@ pub fn cmd(c: &[u8], a: &mut [u8]) {
         if !m.live {
             return OK;
         }
+        if is_branch() && OPS.iter().any(|o| o.0 == port && o.1 == op && o.2 == Class::Effect) {
+            return HELD;
+        }
         match (port, op) {
+            (ev::SYS, 1) if args.is_empty() => {
+                let mut e = vec![ev::SYS, 3];
+                e.extend_from_slice(describe().as_bytes());
+                sh.push(e);
+            }
+            (ev::SOUND, 7) if args.is_empty() => {
+                let st = sh.st.lock().unwrap();
+                let mut e = vec![ev::SOUND, 3];
+                e.extend_from_slice(&st.mixer.played.to_le_bytes());
+                e.extend_from_slice(&(st.mixer.queued() as u32).to_le_bytes());
+                drop(st);
+                sh.push(e);
+            }
             (ev::CLOCK, 1) if args.len() == 1 => sh.st.lock().unwrap().ticks_on = args[0] != 0,
             (ev::CLOCK, 2) if args.len() == 12 => {
                 let due = Instant::now() + Duration::from_micros(u64le(args, 4));
@@ -465,7 +590,7 @@ pub fn cmd(c: &[u8], a: &mut [u8]) {
             }
             (ev::SERIAL, 3) => con.serial.write(args),
             (ev::SERIAL, 4) if args.is_empty() => con.serial.hangup(),
-            (ev::CLOCK | ev::SOUND | ev::PRAM | ev::NET | ev::SERIAL, 1..=6) => return MALFORMED,
+            (ev::SYS | ev::CLOCK | ev::SOUND | ev::PRAM | ev::NET | ev::SERIAL, 1..=7) => return MALFORMED,
             _ => return NO_DEVICE,
         }
         OK

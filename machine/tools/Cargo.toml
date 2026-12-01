@@ -25,3 +25,7 @@ path = "src/bin/g3.rs"
 [[bin]]
 name = "g3probe"
 path = "src/bin/g3probe.rs"
+
+[[bin]]
+name = "g3light"
+path = "src/bin/g3light.rs"

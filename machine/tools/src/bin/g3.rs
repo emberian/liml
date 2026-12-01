@@ -83,6 +83,18 @@ fn run(args: &[String]) -> Result<i32, String> {
             println!("{}", r.map_err(|e| e.what)?);
             Ok(0)
         }
+        "seat" => {
+            // input from another seat of a running machine: g3 seat DIR SEAT KIND X Y CODE CH
+            let n = |i: usize| -> Result<u32, String> { a(i)?.parse().map_err(|_| "a number".to_string()) };
+            let mut d = vec![n(3)? as u8, n(4)? as u8, 0];
+            d.extend_from_slice(&(n(5)? as u16).to_le_bytes());
+            d.extend_from_slice(&(n(6)? as u16).to_le_bytes());
+            d.extend_from_slice(&(n(7)? as u16).to_le_bytes());
+            d.extend_from_slice(&n(8)?.to_le_bytes());
+            let mut pipe = std::fs::OpenOptions::new().write(true).open(format!("{}/seat", a(2)?)).map_err(io)?;
+            pipe.write_all(&d).map_err(io)?;
+            Ok(0)
+        }
         "wlog" => {
             let recs = g3_core::log::records(&std::fs::read(a(2)?).map_err(io)?).ok_or("not a log")?;
             for (i, r) in recs.iter().enumerate() {

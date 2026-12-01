@@ -58,3 +58,31 @@ size=$(wc -c < "$W/bad/j/0.g3j"); "$T/g3" flip "$W/bad/j/0.g3j" $((size / 2)) 1
 set +e; G3_DIR=$W/bad "$T/g3probe" >> "$W/probe.log" 2>&1; code=$?; set -e
 if [ "$code" = 6 ]; then echo "3. tooth ok: a journal with one byte changed is refused (exit 6): $(tail -1 "$W/probe.log")"
 else echo "TOOTH FAILED: the changed journal ran (exit $code)"; exit 1; fi
+
+# 4. two desktops from one moment. The directory is copied while nothing runs (one vat: its
+#    journal is the cut) and started twice more: once as itself, once as a branch
+#    (G3_BRANCH=1). Both rebuild the same screen by replay and then take the same new
+#    message; the branch's screen follows, and the effect its program asks for is refused.
+fork() { rm -rf "$W/$1"; cp -R "$D" "$W/$1"; "$T/g3" flip "$W/$1/j/0.g3j" 0 0; }
+last() { "$T/g3" wlog "$1/out/0.g3s" | tail -1 | awk '{print $4}'; }
+for b in trunk branch; do
+  fork $b
+  ( G3_PROBE_STAY=1 G3_DIR=$W/$b G3_BRANCH=$([ $b = branch ] && echo 1 || echo 0) nohup "$T/g3probe" >> "$W/probe.log" 2>&1 & echo $! > "$W/$b.pid" )
+done
+for b in trunk branch; do
+  "$T/g3" winject "$W/$b" 0 "describe" > /dev/null
+  "$T/g3" seat "$W/$b" 2 1 300 200 0 0 2>/dev/null || { sleep 0.3; "$T/g3" seat "$W/$b" 2 1 300 200 0 0; }
+done
+sleep 1
+for b in trunk branch; do "$T/g3" winject "$W/$b" 0 "after the fork" > /dev/null; done
+sleep 1
+for b in trunk branch; do kill "$(cat "$W/$b.pid")" 2>/dev/null || true; done
+a=$(last "$W/trunk"); b=$(last "$W/branch")
+cells() { ls "$1/disk/msg" 2>/dev/null | wc -l | tr -d ' '; }
+if [ -n "$a" ] && [ "${a:10}" = "${b:10}" ]; then echo "4. SAME screen in trunk and branch after the same message (checksum ${a:10})"
+else echo "FAILED: trunk and branch screens differ: $a $b"; exit 1; fi
+t=$(cells "$W/trunk"); c=$(cells "$W/branch"); d=$(cells "$D")
+if [ "$t" -gt "$d" ] && [ "$c" = "$d" ]; then echo "   effects: the trunk stored $((t - d)) new cells; the branch was refused and stored none"
+else echo "FAILED: cells trunk $t branch $c before $d"; exit 1; fi
+"$T/g3" wlog "$W/trunk/j/0.g3j" | grep ' 0202018[0-9a-f]2c01c800' > /dev/null && echo "5. seat 2's press at (300,200) arrived as an input event with the seat in its mods" || { echo "FAILED: no seat event"; exit 1; }
+"$T/g3" wlog "$W/trunk/j/0.g3j" | grep ' 0200036d616368696e652066616e746173792d6733' > /dev/null && echo "6. the machine described itself to the program that asked" || { echo "FAILED: no description"; exit 1; }
