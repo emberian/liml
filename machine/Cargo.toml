@@ -1,7 +1,7 @@
 # The fantasy G3's hardware. Manual: ../design/MACHINE.md
 [workspace]
 resolver = "2"
-members = ["core", "host", "tools", "link/vat", "link/display", "link/ws", "link/board", "link/evat"]
+members = ["core", "host", "av", "tools", "link/vat", "link/display", "link/ws", "link/board", "link/evat", "link/machine"]
 
 [workspace.package]
 version = "0.1.0"

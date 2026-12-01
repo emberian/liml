@@ -8,6 +8,9 @@
 pub use g3_core as core;
 pub use libc;
 
+pub mod machine;
+pub mod net;
+pub mod serial;
 pub mod tty;
 
 use g3_core::fs::{Durability, Exit, RealFs, R};

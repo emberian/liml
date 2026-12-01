@@ -60,6 +60,37 @@ fn run(args: &[String]) -> Result<i32, String> {
             println!("{bad}");
             Ok(0)
         }
+        "winject" => {
+            // one frame from the outside world to a vat of the machine: enc_vid dest ++ bytes
+            let (dir, dest) = (a(2)?, g3_core::codec::parse_vid(a(3)?).ok_or("VID is a path such as 0.3.1")?);
+            let mut frame = vec![];
+            g3_core::codec::enc_vid(&dest, &mut frame);
+            frame.extend_from_slice(a(4)?.as_bytes());
+            let fs = g3_host::real_fs();
+            std::fs::create_dir_all(format!("{dir}/out")).map_err(io)?;
+            // one writer at a time: the lock is a name only one process can make
+            let lock = format!("{dir}/out/w.lock");
+            let mut tries = 0;
+            while std::fs::OpenOptions::new().write(true).create_new(true).open(&lock).is_err() {
+                tries += 1;
+                if tries > 2000 {
+                    let _ = std::fs::remove_file(&lock); // its holder died
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let r = g3_core::wide::inject(&fs, dir, &frame);
+            let _ = std::fs::remove_file(&lock);
+            println!("{}", r.map_err(|e| e.what)?);
+            Ok(0)
+        }
+        "wlog" => {
+            let recs = g3_core::log::records(&std::fs::read(a(2)?).map_err(io)?).ok_or("not a log")?;
+            for (i, r) in recs.iter().enumerate() {
+                let head: String = r.iter().take(24).map(|b| format!("{b:02x}")).collect();
+                println!("{i}: {} bytes {head}", r.len());
+            }
+            Ok(0)
+        }
         other => Err(format!("unknown command {other}")),
     }
 }

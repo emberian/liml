@@ -1,0 +1,1 @@
+-framework QuartzCore -framework Foundation -framework CoreGraphics -framework CoreFoundation -framework AudioUnit -framework CoreAudio -framework ApplicationServices -framework CoreVideo -framework Carbon -framework AppKit -lobjc -liconv

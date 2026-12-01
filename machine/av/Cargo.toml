@@ -1,0 +1,13 @@
+[package]
+name = "g3-av"
+description = "The fantasy G3's screen, keyboard, mouse and sound on the host: a window and an audio stream"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+g3-core = { path = "../core" }
+g3-host = { path = "../host" }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }
+softbuffer = { version = "0.4", default-features = false, features = ["x11"] }
+cpal = "0.15"

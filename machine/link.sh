@@ -21,6 +21,6 @@ case "$(uname -s)" in
   Darwin) libs="" ;;
   *)      libs="-lpthread -ldl -lm" ;;
 esac
-if [ -f "$here/link/$what/native-libs" ]; then libs="$libs $(cat "$here/link/$what/native-libs.$(uname -s)" 2>/dev/null || true)"; fi
+if [ -f "$here/link/$what/native-libs.$(uname -s)" ]; then libs="$libs $(cat "$here/link/$what/native-libs.$(uname -s)")"; fi
 ${CC:-cc} "$asm" "$here/target/debug/libg3_$what.a" $libs -o "$out" 2>&1 | grep -v 'GNU-stack\|deprecated' || true
 test -x "$out"

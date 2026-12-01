@@ -8,3 +8,4 @@ license.workspace = true
 [dependencies]
 g3-core = { path = "../core" }
 libc = "0.2"
+blake3 = { version = "1", default-features = false, features = ["pure"] }

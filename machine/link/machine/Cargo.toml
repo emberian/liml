@@ -1,0 +1,14 @@
+[package]
+name = "g3-link-machine"
+description = "Static library a compiled CakeML program links against: the whole machine (wide vat link and devices)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "g3_machine"
+crate-type = ["staticlib"]
+
+[dependencies]
+g3-host = { path = "../../host" }
+g3-av = { path = "../../av" }

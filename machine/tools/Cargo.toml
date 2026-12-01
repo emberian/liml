@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 g3-core = { path = "../core" }
 g3-host = { path = "../host" }
+g3-av = { path = "../av" }
 
 [[bin]]
 name = "board_tool"
@@ -20,3 +21,7 @@ path = "src/bin/living_tool.rs"
 [[bin]]
 name = "g3"
 path = "src/bin/g3.rs"
+
+[[bin]]
+name = "g3probe"
+path = "src/bin/g3probe.rs"
