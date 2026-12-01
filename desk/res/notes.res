@@ -3,7 +3,10 @@
 -- follows the window.  The text is one string; layout is prim wrap and prim char_at (desk/hol/qdText:
 -- wrap_flat, char_at_caret), so where a click lands in the text is a function of the string and the font.
 
-object note (clip : ref Clipboard, initial : str) : View = {
+-- A note made by the opener holds the code of a handler; Command-Return installs its text into the
+-- resident it came from (`into`), and what the kernel answers is shown under the text.
+object note (clip : ref Clipboard, initial : str, inst : (ref Installer) option, into : (ref Meta) option) : View = {
+  state said  : str list = []
   state text  : str = initial
   state caret : int = 0
   state mark  : int = 0                     -- the other end of the selection
@@ -44,7 +47,10 @@ object note (clip : ref Clipboard, initial : str) : View = {
          let cx = 8 + prim str_width (0, substring (l, 0, col)) in
            tell s.update (flat [[("ink", [16777215], []), ("rect", [0, 0, w, h], []), ("ink", [0], [])],
                                 rows (ls, 0, min (caret, mark), max (caret, mark), 0),
-                                (if lit = 1 andalso caret = mark then [("rect", [cx, 4 + 14 * row, cx + 1, 17 + 14 * row], [])] else [])]))
+                                (if lit = 1 andalso caret = mark then [("rect", [cx, 4 + 14 * row, cx + 1, 17 + 14 * row], [])] else []),
+                                says (said, h - 14 * List.length said - 4)]))
+  fun says (l, y) = case l of [] => []
+    | t :: r => [("ink", [12597547], []), ("text", [8, y], [t]), ("ink", [0], [])] @ says (r, y + 14)
   fun edit (lo, hi, s) =
     (text := substring (text, 0, lo) ^ s ^ substring (text, hi, size text - hi);
      caret := lo + size s; mark := caret; draw ())
@@ -63,7 +69,13 @@ object note (clip : ref Clipboard, initial : str) : View = {
       Down (s, lx, ly, gx, gy, mods) =>
         (caret := at (lx, ly); (if prim band (mods, 1) = 0 then mark := caret else ()); draw ())
     | Key (s, code, ch, mods) =>
-        if prim band (mods, 8) <> 0 then
+        if prim band (mods, 8) <> 0 andalso (ch = 13 orelse ch = 10) then
+          (case (inst, into) of
+             (Some i, Some m) =>
+               (let r = ask i.install (m, text) in
+                  (said := (case r of [] => ["installed: the resident is running this now"] | x :: y => r); draw ()))
+           | x => ())
+        else if prim band (mods, 8) <> 0 then
           (if ch = 99 then tell self.command ("copy") else if ch = 120 then tell self.command ("cut")
            else if ch = 118 then tell self.command ("paste") else if ch = 97 then tell self.command ("all") else ())
         else if ch = 8 orelse ch = 127 then

@@ -29,7 +29,7 @@ fi
 mkdir -p "$dir/pid"
 rm -f "$dir/stop"
 if [ ! -f "$dir/j/0.g3j" ] && [ ! -f "$dir/out/w.g3s" ]; then
-  src="$here/res/toolbox.res $here/res/living.res $here/res/notes.res $here/res/desk.res"
+  src="$here/res/toolbox.res $here/res/notes.res $here/res/living.res $here/res/desk.res"
   "$RES_BUILD/resboot" check desk $src
   "$RES_BUILD/resboot" frame desk 0,1,3,4,5 $src > "$dir/install.bin"
   "$g3" winject "$dir" 0 --file "$dir/install.bin" >/dev/null

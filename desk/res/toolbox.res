@@ -25,6 +25,7 @@ interface Surface = { update : (str * int list * str list) list -> unit latest ;
                       make : (int * int * (str * int list * str list) list * ref View) -> ref Surface ;
                       keys_to : ref View -> unit ; ticks_to : ref View -> unit ; seats_to : ref View -> unit }
 interface Comp    = { device : (int * int * str) -> unit ; flush : unit -> unit ; repaint : unit -> unit }
+interface Installer = { install : (ref Meta * str) -> str list }
 interface Clipboard = { put : (str * (str * int list * str list) list) -> unit ;
                         query get : unit -> (str * (str * int list * str list) list) }
 

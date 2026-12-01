@@ -13,7 +13,8 @@
 -- each class (`about`, a field of the opener, which its own back shows).
 
 interface Opener = { back : (ref Surface * ref Meta * ref Ctl * int * int * str * str * int * int) -> unit ;
-                     press : (int * ref Meta * ref Ctl * int * int * int * int) -> unit }
+                     query pick : (ref Meta * int * int * int * int) -> (int * int) ;
+                     edit : (ref Meta * int * str) -> unit ; shell : ref Wm -> unit }
 interface Wm     = { window : (str * str * int * int * int * int * ref View * ref Meta * ref Ctl) -> ref Surface ;
                      opener : ref Opener -> unit ; gate : ref View -> unit ;
                      chose : (int * int) -> unit ; redraw : unit -> unit }
@@ -29,7 +30,12 @@ fun ons src = case src of [] => []
 
 -- The opener draws the back of a surface.  It is a resident with a window, so it has a back too, and
 -- pressing its own corner sends it its own Meta: it opens itself with the code that is then on screen.
-object opener (ctl : ref Ctl) : View + Opener = {
+-- rows a back of height h has under its headings
+fun back_rows h = (h - 75) div 13
+
+object opener (ctl : ref Ctl, clip : ref Clipboard) : View + Opener + Installer = {
+  state wm   : (ref Wm) option = None
+  state pads : int = 0
   state surf : (ref Surface) option = None
   state last : str = ""
   state n    : int = 0
@@ -74,7 +80,7 @@ object opener (ctl : ref Ctl) : View + Opener = {
     let cls = (case List.filter (fn o => o.meta = m) (ask c.objects ()) of o :: r => o.class | [] => "") in
     let hs = ons src in
     let cw = (w div 3 - 14) div 6 in
-    let rows = (h - 75) div 13 in
+    let rows = back_rows h in
     let code = (case nth hs sel of Some t => prim wrap (0, w div 3 - 18, t) | None => []) in
     let pend = ask m.pending () in
       (tell frame.update (prim look_open (w, h, title, who,
@@ -88,8 +94,34 @@ object opener (ctl : ref Ctl) : View + Opener = {
             (if at < 0 then "" else "   (the state shown is now)")));
        last := title; n := n + 1; show ())
 
-  -- a press on a back at (lx, ly): on a verb, show its code
-  on press (id, m, c, w, h, lx, ly) = ()
+  on shell s = wm := Some s
+
+  -- what is under (lx, ly) on a back: (1, k) the k-th verb, (2, k) the k-th wire, (3, 0) the code
+  on pick (m, w, h, lx, ly) =
+    let ns = min (List.length (ask m.state ()), back_rows h div 2) in
+      if ly < 41 orelse ly >= h - 30 then (0, 0)
+      else if lx < w div 3 then (if ly >= 64 + 13 * ns then (1, (ly - 64 - 13 * ns) div 13) else (0, 0))
+      else if lx < (2 * w) div 3 then (3, 0)
+      else (2, (ly - 41) div 13)
+
+  -- the code of a handler, in a note that can install what it holds into the resident it came from
+  on edit (m, sel, title) =
+    (case (nth (ons (ask m.source ())) sel, wm) of
+       (Some t, Some w) =>
+         (let ed = new note (clip, t, Some ((restrict self to Installer tag 0).it), Some m) in
+            (pads := pads + 1;
+             ask w.window ("code of " ^ title, "note", 300 + 24 * pads, 280 + 24 * pads, 420, 200, ed.it, ed.meta, ctl); ()))
+     | x => ())
+
+  -- text into a running resident: parsed, checked against what the resident is and what its
+  -- waiting strands are owed, and installed; or the reasons it was refused
+  on install (m, text) =
+    (case prim parse (text) of
+       Err e => ["syntax: " ^ e]
+     | Ok items =>
+         (case ask m.install (items) of
+            Ok u => ((case wm of Some w => tell w.redraw () | None => ()); [])
+          | Err es => es))
 }
 
 -- The gate: what this desktop has said to the world and the world has not yet been told.
@@ -200,8 +232,8 @@ object shell (root : ref Surface, sound : ref Port, ctl : ref Ctl, w : int, h : 
       (next := next + 1;
        wins := wins @ [{id = id, frame = f, content = cs, doc = doc, meta = m, ctl = c, x = x, y = y, w = ww, h = hh,
                         title = title, who = who, back = 0, at = 0 - 1, sel = 0}];
-       tell doc.attach (cs); activate id; draw_id id; cs)
-  on opener o = open := Some o
+       tell doc.attach (cs); tell doc.resized (ww - 2, hh - 33); activate id; draw_id id; cs)
+  on opener o = (open := Some o; tell o.shell ((restrict self to Wm tag 0).it))
   on gate g = gatev := Some g
   on chose (id, k) = (set (id, fn x => wrec (x, x.x, x.y, x.w, x.h, x.back, x.at, k)); draw_id id)
   on redraw () = (List.app (fn x => draw_id (x.id)) wins; draw_trunk (); draw_desk ())
@@ -244,7 +276,12 @@ object shell (root : ref Surface, sound : ref Port, ctl : ref Ctl, w : int, h : 
                           lay id))
                     else if part = 7 then (ax := x.w - gx; ay := x.h - gy)
                     else if part = 6 andalso x.back = 1 then
-                      (case open of Some o => tell o.press (id, x.meta, x.ctl, x.w, x.h, lx, ly) | None => ())
+                      (case open of None => ()
+                       | Some o =>
+                           (let (kind, k) = ask o.pick (x.meta, x.w, x.h, lx, ly) in
+                              if kind = 1 then (set (id, fn x => wrec (x, x.x, x.y, x.w, x.h, x.back, x.at, k)); draw_id id)
+                              else if kind = 3 then tell o.edit (x.meta, x.sel, x.title)
+                              else ()))
                     else ()))))
     | Move (s, gx, gy, mods) =>
         if act = 1 then

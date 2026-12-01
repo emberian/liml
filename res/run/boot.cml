@@ -148,7 +148,7 @@ fun do_sim outf cls ports files =
 
 val _ =
   case CommandLine.arguments () of
-    "check" :: cls :: files => (do_check cls files; ())
+    "check" :: cls :: files => (if do_check cls files then () else Runtime.exit 1)
   | "frame" :: cls :: ports :: files => do_frame cls (List.map num_of (split_on #"," ports)) files
   | "sim" :: outf :: cls :: ports :: files => do_sim outf cls (List.map num_of (split_on #"," ports)) files
   | _ => TextIO.print "usage: resboot check CLASS FILE... | frame CLASS PORTS FILE... | sim OUT CLASS PORTS FILE...\n";

@@ -1,5 +1,0 @@
-val src = TextIO.inputAll (TextIO.openStdIn ());
-val ts = lex_text src;
-val (ds, r) = p_items (pfuel ts) ts;
-fun show n l = if n = 0 then "" else case l of [] => "" | t :: q => tok_str t ^ " " ^ show (n - 1) q;
-val _ = print (Int.toString (List.length ds) ^ " items; " ^ (if err_of r = "" then "parsed" else "ERROR: " ^ err_of r ^ " NEAR: " ^ show 14 r) ^ "\n");
