@@ -1,0 +1,20 @@
+(* a stand-in for machine's framebuffer, for previews only: applies spans to an array, writes a BMP *)
+val fbw = 1024; val fbh = 768;
+val vram = Array.array (fbw * fbh) 0;
+fun dev_span (y, (x0, (x1, (pt, m)))) =
+  let fun go x = if x >= x1 then () else
+        (if x >= 0 andalso x < fbw andalso y >= 0 andalso y < fbh then
+           Array.update vram (y * fbw + x) (xfer m (paint_at pt x y) (Array.sub vram (y * fbw + x)))
+         else (); go (x + 1))
+  in go x0 end;
+fun dev_spans ss = List.app dev_span ss;
+fun le32 n = String.implode [Char.chr (n mod 256), Char.chr ((n div 256) mod 256), Char.chr ((n div 65536) mod 256), Char.chr ((n div 16777216) mod 256)];
+fun bmp_row y x acc = if x < 0 then acc else
+  let val c = Array.sub vram (y * fbw + x) in
+    bmp_row y (x - 1) (Char.chr (c mod 256) :: Char.chr ((c div 256) mod 256) :: Char.chr ((c div 65536) mod 256) :: acc) end;
+fun write_bmp () =
+  let val size = fbw * fbh * 3
+      val hdr = "BM" ^ le32 (54 + size) ^ le32 0 ^ le32 54 ^ le32 40 ^ le32 fbw ^ le32 fbh ^
+                String.implode [Char.chr 1, Char.chr 0, Char.chr 24, Char.chr 0] ^ le32 0 ^ le32 size ^ le32 2835 ^ le32 2835 ^ le32 0 ^ le32 0
+      fun rows y = if y < 0 then () else (print (String.implode (bmp_row y (fbw - 1) [])); rows (y - 1))
+  in print hdr; rows (fbh - 1) end;

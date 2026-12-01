@@ -1,0 +1,28 @@
+fun mono (l : (string * (int list * string list)) list) = l;
+fun win id x y w h act title status = (id, (0, (x, (y, (False, (mono (win_shape w h 0), mono (look_win w h act 0 0 title status)))))));
+val notes_text = ["Fantasy G3", "", "Everything on this screen was drawn by ML:", "regions, text, windows, menus. The device", "copies spans and decides nothing.", "", "Point at anything to open it."];
+fun lines ls y = case ls of [] => [] | l :: r => txt 8 y l :: lines r (y + 14);
+val content1 = (11, (10, (1, (20, (False, (mono [("R", ([0,0,378,223], [])), ("fill", ([], []))], mono (
+      [ink c_white, rc 0 0 378 223, ink 0] @ lines notes_text 8 @
+      [ink c_sel, rc 8 106 9 118] @ look_vscroll 362 0 223 20 60 True 0)))))));
+val content2 = (21, (20, (1, (20, (False, (mono [("R", ([0,0,418,243], [])), ("fill", ([], []))], mono (
+      [ink c_white, rc 0 0 418 243] @ look_icon 30 20 1 False "Documents" @ look_icon 120 20 1 True "Stacks" @
+      look_icon 210 20 2 False "Read Me" @ look_icon 300 20 5 False "Notes" @ look_icon 30 100 2 False "Chores" @
+      look_button 300 200 400 220 0 True "Open" @ look_button 190 200 280 220 0 False "Cancel" @
+      look_check 30 180 True 0 "Show history" @ look_radio 30 200 True 0 "By name" @ look_field 150 150 300 170 True)))))));
+val menu_items0 = [("New Note", (78, 0)), ("Open...", (79, 0)), ("", (0, 0)), ("Close", (87, 0)), ("Save a Moment", (83, 0)), ("", (0,0)), ("Try It First", (84, 2)), ("Send to", (0, 4)), ("Print...", (80, 1))];
+val tbl = [
+  (2, (0, (0, (0, (False, (mono [("R", ([0,0,1024,21], [])), ("fill", ([], []))], mono (look_menubar 1024 [String.implode [Char.chr 6], "File", "Edit", "View", "Special", "History"] 1 "10:42"))))))),
+  (3, (0, (41, (20, (False, (mono (menu_shape menu_items0), mono (look_menu menu_items0 4))))))),
+  win 10 300 130 380 260 True "Notes" "saved 2 moments ago",
+  content1,
+  win 20 90 300 420 280 False "Macintosh HD" "5 items",
+  content2,
+  (1, (0, (0, (0, (False, (mono [("R", ([0,0,1024,768], [])), ("fill", ([], []))], mono (
+     look_desk 1024 768 @ look_icon 950 40 4 False "Store" @ look_icon 950 680 3 False "Trash")))))))];
+val t0 = Runtime.fullGC ();
+val spans = compose 1024 768 0 (tree_of tbl);
+val _ = dev_spans spans;
+val bytes = video_bytes spans;
+val _ = TextIO.output TextIO.stdErr (Int.toString (List.length spans) ^ " spans, " ^ Int.toString (String.size bytes) ^ " bytes\n");
+val _ = write_bmp ();

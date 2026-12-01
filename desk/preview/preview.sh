@@ -1,0 +1,24 @@
+#!/bin/sh
+# Render the desktop scene of scene.cml to a picture, with no window and no vats: the HOL definitions of
+# desk/hol are derived to CakeML (res/derive), compiled by the release compiler res/Makefile fetches, and
+# their spans are applied by device.cml, a stand-in for machine's framebuffer that exists only here.
+#   preview.sh [OUT.bmp]        (default: ./desktop.bmp; `sips -s format png` converts it on a Mac)
+set -eu
+here=$(cd "$(dirname "$0")" && pwd); root=$here/../..
+out=${1:-$here/desktop.bmp}
+arch=$(uname -m | sed 's/arm64/arm8/;s/aarch64/arm8/;s/x86_64/x64/')
+cake=$root/res/build/$arch
+tmp=${TMPDIR:-/tmp}/desk-preview.$$; mkdir -p "$tmp"
+make -s -C "$root/res" "build/$arch/cake" >/dev/null
+derive=${CARGO_TARGET_DIR:-$root/machine/target}/release/res-derive
+h=$root/desk/hol
+"$derive" "$tmp/qd.cml" "$root/res/derive/prelude.cml" "$root/res/hol/resBaseScript.sml" \
+  "$root/res/hol/resSyntaxScript.sml" $h/qdRowScript.sml $h/qdRegionScript.sml $h/qdPictScript.sml \
+  $h/qdSurfScript.sml $h/qdTextScript.sml $h/qdFontScript.sml $h/qdDrawScript.sml $h/tbLookScript.sml \
+  $h/deskPrimScript.sml
+cat "$tmp/qd.cml" "$here/device.cml" "$here/scene.cml" > "$tmp/all.cml"
+CML_HEAP_SIZE=2000 CML_STACK_SIZE=1000 "$cake/cake" --target=$arch < "$tmp/all.cml" > "$tmp/all.S"
+cc "$tmp/all.S" "$cake/basis_ffi.o" -o "$tmp/preview" -lm 2>/dev/null
+CML_HEAP_SIZE=2000 CML_STACK_SIZE=1000 "$tmp/preview" > "$out"
+rm -r "$tmp"
+echo "wrote $out"
