@@ -1,0 +1,65 @@
+(* The correspondence res-derive assumes between HOL constants and CakeML.
+   It is the part of this route that the CakeML translator's std_prelude and
+   its mlstring/integer certificates will replace at the box build: each line
+   below is "the HOL constant on the left of the name is this CakeML code".
+
+   HOL num and int are both CakeML int; a num is never negative because the
+   fragment has no num subtraction except nsub.  mlstring is string. *)
+
+(* supplies: nsub isub idiv imod ilt ile n2i i2n band bor bxor shl shr *)
+
+datatype nat_view = Zero | Suc int;
+fun h_natcase n = if n <= 0 then Zero else Suc (n - 1);
+
+(* arithmetic defined in resBaseScript.sml by HOL operators outside the fragment *)
+fun nsub a b = if a < b then 0 else a - b;
+fun isub a b = a - b;
+fun idiv a b = a div b;
+fun imod a b = a mod b;
+fun ilt a b = a < b;
+fun ile a b = a <= b;
+fun n2i n = n;
+fun i2n i = if i < 0 then 0 - i else i;
+fun band a b = Word64.toInt (Word64.andb (Word64.fromInt a) (Word64.fromInt b));
+fun bor a b = Word64.toInt (Word64.orb (Word64.fromInt a) (Word64.fromInt b));
+fun bxor a b = Word64.toInt (Word64.xorb (Word64.fromInt a) (Word64.fromInt b));
+fun shl a n = if n >= 62 then 0 else Word64.toInt (Word64.<< (Word64.fromInt a) n);
+fun shr a n = if n >= 64 then 0 else Word64.toInt (Word64.>> (Word64.fromInt a) n);
+
+(* HOL list constants *)
+fun h_MAP f l = case l of [] => [] | x :: r => f x :: h_MAP f r;
+fun h_FILTER p l = case l of [] => [] | x :: r => if p x then x :: h_FILTER p r else h_FILTER p r;
+fun h_FOLDL f a l = case l of [] => a | x :: r => h_FOLDL f (f a x) r;
+fun h_FOLDR f a l = case l of [] => a | x :: r => f x (h_FOLDR f a r);
+fun h_LENGTH l = List.length l;
+fun h_REVERSE l = List.rev l;
+fun h_FLAT l = case l of [] => [] | x :: r => x @ h_FLAT r;
+fun h_EXISTS p l = case l of [] => False | x :: r => p x orelse h_EXISTS p r;
+fun h_EVERY p l = case l of [] => True | x :: r => p x andalso h_EVERY p r;
+fun h_MEM x l = case l of [] => False | y :: r => x = y orelse h_MEM x r;
+fun h_ALOOKUP l k = case l of [] => None | (a, b) :: r => if a = k then Some b else h_ALOOKUP r k;
+fun h_TAKE n l = if n <= 0 then [] else case l of [] => [] | x :: r => x :: h_TAKE (n - 1) r;
+fun h_DROP n l = if n <= 0 then l else case l of [] => [] | x :: r => h_DROP (n - 1) r;
+fun h_NULL l = case l of [] => True | _ => False;
+fun h_SNOC x l = l @ [x];
+fun h_FST p = case p of (a, b) => a;
+fun h_SND p = case p of (a, b) => b;
+fun h_SUC n = n + 1;
+fun h_MAX a b = if a < b then b else a;
+fun h_MIN a b = if a < b then a else b;
+fun h_OPTION_MAP f x = case x of None => None | Some y => Some (f y);
+fun h_IS_SOME x = case x of None => False | Some y => True;
+fun h_ORD c = Char.ord c;
+fun h_CHR n = Char.chr (n mod 256);
+
+(* mlstring *)
+fun strlen s = String.size s;
+fun strsub s i = String.sub s i;
+fun substring s i n =
+  let val l = String.size s in
+    if i >= l then "" else String.substring s i (if i + n > l then l - i else n)
+  end;
+fun concat l = String.concat l;
+fun strcat a b = a ^ b;
+fun implode l = String.implode l;
+fun explode s = String.explode s;
