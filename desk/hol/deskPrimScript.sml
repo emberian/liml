@@ -250,6 +250,19 @@ Definition ref_parts_def:
     | _ => VTup [VStr «»; VInt (isub 0 1); VStr «»]
 End
 
+(* every reference inside a value, each as ref_parts gives it *)
+Definition rv_refs_def:
+  (rv_refs (VRef vat f ep ifc) = [VTup [VStr (show_vid vat); VInt (n2i f); VStr ifc]]) ∧
+  (rv_refs (VCon c vs) = rv_refs_l vs) ∧
+  (rv_refs (VTup vs) = rv_refs_l vs) ∧
+  (rv_refs (VRec fs) = rv_refs_f fs) ∧
+  (rv_refs v = []) ∧
+  (rv_refs_l [] = []) ∧
+  (rv_refs_l (v::vs) = rv_refs v ++ rv_refs_l vs) ∧
+  (rv_refs_f [] = []) ∧
+  (rv_refs_f ((n, v)::fs) = rv_refs v ++ rv_refs_f fs)
+End
+
 (* ---------- the table of prims ---------- *)
 
 Definition ext_prim_def:
@@ -276,6 +289,7 @@ Definition ext_prim_def:
     else if nm = «rec_text» then SOME (VStr (rec_text (as_ args 0)))
     else if nm = «held_text» then SOME (VStr (held_text (as_ args 0) (as_ args 1)))
     else if nm = «ref_parts» then SOME (ref_parts (a_ args 0))
+    else if nm = «refs» then SOME (mk_list (rv_refs (a_ args 0)))
     else if nm = «bytes» then SOME (VStr (implode (MAP (λi. CHR (i2n i MOD 256)) (rv_ints (a_ args 0)))))
     else if nm = «sel_colour» then SOME (VInt 11189247)
     else if nm = «glyph» then SOME (VStr (implode [CHR (i2n (ai args 0))]))
@@ -364,6 +378,7 @@ Definition ext_prim_ty_def:
     else if nm = «rec_text» then SOME «str -> str»
     else if nm = «held_text» then SOME «(str * str) -> str»
     else if nm = «ref_parts» then SOME «value -> (str * int * str)»
+    else if nm = «refs» then SOME «value -> (str * int * str) list»
     else if nm = «bytes» then SOME «int list -> str»
     else if nm = «sel_colour» then SOME «unit -> int»
     else if nm = «glyph» then SOME «int -> str»

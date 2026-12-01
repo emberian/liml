@@ -65,7 +65,13 @@ fn run(args: &[String]) -> Result<i32, String> {
             let (dir, dest) = (a(2)?, g3_core::codec::parse_vid(a(3)?).ok_or("VID is a path such as 0.3.1")?);
             let mut frame = vec![];
             g3_core::codec::enc_vid(&dest, &mut frame);
-            frame.extend_from_slice(a(4)?.as_bytes());
+            // the bytes after the destination: text, or with --file the contents of a file (an
+            // Install is binary: `resboot frame` makes one)
+            if a(4)? == "--file" {
+                frame.extend_from_slice(&std::fs::read(a(5)?).map_err(io)?);
+            } else {
+                frame.extend_from_slice(a(4)?.as_bytes());
+            }
             let fs = g3_host::real_fs();
             std::fs::create_dir_all(format!("{dir}/out")).map_err(io)?;
             // one writer at a time: the lock is a name only one process can make
@@ -151,6 +157,42 @@ fn run(args: &[String]) -> Result<i32, String> {
             d.extend_from_slice(&n(8)?.to_le_bytes());
             let mut pipe = std::fs::OpenOptions::new().write(true).open(format!("{}/seat", a(2)?)).map_err(io)?;
             pipe.write_all(&d).map_err(io)?;
+            Ok(0)
+        }
+        "vshow" => {
+            // the picture after a file of video commands (`length u32, op, arguments`, as
+            // `resboot sim` writes them), as a BMP: a screen without a window
+            let data = std::fs::read(a(2)?).map_err(io)?;
+            let mut v = g3_core::video::Vram::default();
+            let (mut i, mut n, mut bad) = (0usize, 0, 0);
+            while i + 4 <= data.len() {
+                let len = u32::from_le_bytes(data[i..i + 4].try_into().unwrap()) as usize;
+                let end = (i + 4 + len).min(data.len());
+                let mut reply = [0u8];
+                if !v.command(&data[i + 4..end], &mut reply) || reply[0] != 0 {
+                    bad += 1;
+                }
+                n += 1;
+                i = end;
+            }
+            let (w, h) = (g3_core::video::W, g3_core::video::H);
+            let mut out = Vec::with_capacity(54 + w * h * 3);
+            out.extend_from_slice(b"BM");
+            for x in [(54 + w * h * 3) as u32, 0, 54, 40, w as u32, h as u32] {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+            out.extend_from_slice(&[1, 0, 24, 0]);
+            for x in [0u32, (w * h * 3) as u32, 2835, 2835, 0, 0] {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+            for y in (0..h).rev() {
+                for x in 0..w {
+                    let p = v.px[y * w + x];
+                    out.extend_from_slice(&[p as u8, (p >> 8) as u8, (p >> 16) as u8]);
+                }
+            }
+            std::fs::write(a(3)?, out).map_err(io)?;
+            println!("{n} commands, {bad} refused");
             Ok(0)
         }
         "wlog" => {

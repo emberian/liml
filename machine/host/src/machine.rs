@@ -247,6 +247,7 @@ pub fn boot() -> (usize, usize) {
             });
         }
         seats(&dir, sh.clone());
+        shots(&dir, sh.clone());
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for l in rx {
@@ -304,6 +305,39 @@ fn seats(dir: &str, sh: Arc<Shared>) {
                 sh.cv.notify_all();
             }
         }
+    });
+}
+
+/// The machine room's camera: when the file `<dir>/shot` appears, video memory is written to
+/// `<dir>/shot.bmp` (24-bit, without the pointer) and the file is removed. Nothing a program
+/// can observe: it reads the device's state and changes none of it.
+fn shots(dir: &str, sh: Arc<Shared>) {
+    let (req, out) = (format!("{dir}/shot"), format!("{dir}/shot.bmp"));
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(50));
+        if !std::path::Path::new(&req).exists() {
+            continue;
+        }
+        let px = sh.st.lock().unwrap().vram.px.clone();
+        let (w, h) = (g3_core::video::W, g3_core::video::H);
+        let mut b = Vec::with_capacity(54 + w * h * 3);
+        b.extend_from_slice(b"BM");
+        for x in [(54 + w * h * 3) as u32, 0, 54, 40, w as u32, h as u32] {
+            b.extend_from_slice(&x.to_le_bytes());
+        }
+        b.extend_from_slice(&[1, 0, 24, 0]);
+        for x in [0u32, (w * h * 3) as u32, 2835, 2835, 0, 0] {
+            b.extend_from_slice(&x.to_le_bytes());
+        }
+        for y in (0..h).rev() {
+            for x in 0..w {
+                let p = px[y * w + x];
+                b.extend_from_slice(&[p as u8, (p >> 8) as u8, (p >> 16) as u8]);
+            }
+        }
+        let tmp = format!("{out}.tmp");
+        let _ = std::fs::write(&tmp, b).and_then(|_| std::fs::rename(&tmp, &out));
+        let _ = std::fs::remove_file(&req);
     });
 }
 
