@@ -69,7 +69,8 @@ fun about_text () =
   "  every resident you see, and the Rust devices behind the glass.\n"
 
 -- The first object.  It is handed the ports and builds the desktop.
-object desk (screen : ref Port, sound : ref Port) : View = {
+object desk (screen : ref Port, sound : ref Port) : View + Input = {
+  state inp  : (ref Input) option = None      -- device records go to the compositor
   state wmr  : (ref Wm) option = None
   state clip : (ref Clipboard) option = None
   state docs : (ref Catalog) option = None
@@ -89,6 +90,7 @@ object desk (screen : ref Port, sound : ref Port) : View = {
           (let f = new finder (wm, here, trash, self, v) in ask wm.window (v, 90, 300, 420, 280, 0, f.it, finder_menus ()); ())
         else open_note (wm, c, v, "")
     | _ => ()
+  on device d = (case inp of Some c => c ! device d | None => ())
   on boot () =
     let comp = new compositor (screen, 1024, 768) in
     let root = restrict comp.it to Surface tag 0 in
@@ -97,7 +99,7 @@ object desk (screen : ref Port, sound : ref Port) : View = {
     let wm = new wm (root.it, sound, 1024, 768, None) in
     let here = new catalog ([("Documents", 1), ("Stacks", 1), ("Read Me", 2), ("Chores", 2), ("Notes", 5)]) in
     let trash = new catalog ([]) in
-      (wmr := Some wm.it; clip := Some c.it; docs := Some here.it; bin := Some trash.it;
+      (inp := Some comp.it; wmr := Some wm.it; clip := Some c.it; docs := Some here.it; bin := Some trash.it;
        let f = new finder (wm.it, here.it, trash.it, self, "Macintosh HD") in
          (ask wm.it.window ("Store", 90, 300, 420, 280, 0, f.it, finder_menus ());
           open_note (wm.it, c.it, "Read Me", "Fantasy G3\n\nEverything on this screen was drawn by ML.\nPoint at anything to open it.\n")))
