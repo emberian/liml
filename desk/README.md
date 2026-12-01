@@ -58,7 +58,7 @@ that changed.
 |---|---|
 | The definitions of `desk/hol` | Run on the Mac as CakeML through `res/derive`. A full 1024 by 768 frame is about 10,000 spans and 140 KB of video commands, computed in under 0.2 s; a window-drag frame in about a millisecond. Checked by eye and by `preview`'s comparisons (damage redraw equals full redraw on a moved window; hit test against the picture). |
 | The theorems of `desk/hol` | Unbuilt. Nobody has run HOL on them. `BUILD-QUEUE.md`. |
-| The residents of `desk/res` | Written, not run: the resident language machine did not execute objects yet when they were written. They will need corrections when it does. |
+| The residents of `desk/res` | They parse with the language's own parser (`desk/res/check.sh`: 33 items). They have not been type-checked or run: the resident language machine did not execute objects yet when they were written. They will need corrections when it does. |
 | A desktop a person can drive with the mouse | Not yet. It needs the residents running on `res`'s machine and `machine`'s framebuffer window; both were in progress. |
 
 Run the picture: `desk/preview/preview.sh out.bmp` (needs `make -C res` once for the compiler and

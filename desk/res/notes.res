@@ -1,4 +1,4 @@
--- Notes: a text document.  One object per open note.  NOT YET RUN (see desk/README.md).
+-- Notes: a text document.  One object per open note.  PARSES with the language's parser (desk/res/check.sh); NOT YET RUN (see desk/README.md).
 -- Typing, a caret, selection by click and shift-click, cut, copy, paste, select all, word wrap that
 -- follows the window, a status line.  The text is one string; layout is prim wrap and prim char_at
 -- (desk/hol/qdText: wrap_flat, char_at_caret), so where a click lands in the text is a function of the
@@ -14,7 +14,7 @@ object note (wm : ref Wm, clip : ref Clipboard, initial : str) : View = {
   state w     : int = 376
   state h     : int = 223
   state surf  : (ref Surface) option = None
-  state on    : int = 1
+  state lit   : int = 1
 
   fun lines () = prim wrap (0, w - 34, text)
   -- the line and column of a position, walking the wrapped lines
@@ -37,21 +37,20 @@ object note (wm : ref Wm, clip : ref Clipboard, initial : str) : View = {
     | l :: r =>
         let a = max (lo - pos, 0) in
         let b = min (hi - pos, size l) in
-          (if a < b then
+          append (if a < b then
              [("ink", [prim sel_colour ()], []),
               ("rect", [8 + prim str_width (0, substring (l, 0, a)), 4 + 14 * k,
                         8 + prim str_width (0, substring (l, 0, b)), 18 + 14 * k], []), ("ink", [0], [])]
-           else []) @
-          (("text", [8, 6 + 14 * k], [l]) :: rows (r, k + 1, lo, hi, pos + size l))
+           else []) (("text", [8, 6 + 14 * k], [l]) :: rows (r, k + 1, lo, hi, pos + size l))
   fun draw () = case surf of None => ()
     | Some s =>
         let ls = lines () in
         let (row, col, l) = where (ls, caret, 0) in
         let cx = 8 + prim str_width (0, substring (l, 0, col)) in
-          (s ! update ([("ink", [16777215], []), ("rect", [0, 0, w, h], []), ("ink", [0], [])] @
-                       rows (ls, 0, min (caret, mark), max (caret, mark), 0) @
-                       (if on = 1 andalso caret = mark then [("rect", [cx, 4 + 14 * row, cx + 1, 17 + 14 * row], [])] else []) @
-                       prim look_vscroll (w - 16, 0, h, 0, max (h - 32, 0), 0, 0));
+          (s ! update (flat [[("ink", [16777215], []), ("rect", [0, 0, w, h], []), ("ink", [0], [])],
+                             rows (ls, 0, min (caret, mark), max (caret, mark), 0),
+                             (if lit = 1 andalso caret = mark then [("rect", [cx, 4 + 14 * row, cx + 1, 17 + 14 * row], [])] else []),
+                             prim look_vscroll (w - 16, 0, h, 0, max (h - 32, 0), 0, 0)]);
            wm ! status (Int.toString (size text) ^ " characters"))
   fun put (lo, hi, s) =
     (text := substring (text, 0, lo) ^ s ^ substring (text, hi, size text - hi);
@@ -60,7 +59,7 @@ object note (wm : ref Wm, clip : ref Clipboard, initial : str) : View = {
 
   on attach s = (surf := Some s; draw ())
   on resized (nw, nh) = (w := nw; h := nh; draw ())
-  on active a = (on := a; draw ())
+  on active a = (lit := a; draw ())
   on command v =
     if v = "copy" then clip ! put (selection (), [])
     else if v = "cut" then (clip ! put (selection (), []); put (min (caret, mark), max (caret, mark), ""))
@@ -85,7 +84,7 @@ object note (wm : ref Wm, clip : ref Clipboard, initial : str) : View = {
           (let (row, col, l) = where (lines (), caret, 0) in
            let cx = 8 + prim str_width (0, substring (l, 0, col)) in
              (caret := at (cx, 6 + 14 * (if code = 82 then row - 1 else row + 1)); mark := caret; draw ()))
-        else if ch >= 32 andalso ch < 127 then put (min (caret, mark), max (caret, mark), prim glyph ch)
+        else if ch >= 32 andalso ch < 127 then put (min (caret, mark), max (caret, mark), prim glyph (ch))
         else ()
 }
 
